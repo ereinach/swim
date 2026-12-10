@@ -1,0 +1,184 @@
+'use strict';
+
+/* How a thread's title reads, here and in the thread list: bold when it waits on the owner (a card to answer, an
+   approval), italic when it looks finished and ready to archive, white while it is not finished, muted once archived. */
+const STALE = 7 * 24 * 3600 * 1000;   /* untouched this long: red, not bold */
+function threadLook(t) {
+  if (!t.archived && !t.running && !t.approval && Date.now() - new Date(t.updated) > STALE) return 'stale';
+  if (t.approval || (t.needs_you && !t.running)) return 'asks';
+  if (t.archived) return 'gone';
+  if (t.suggest_archive && !t.running) return 'ready';
+  return 'open';
+}
+
+/* What a thread needs of the owner, as one small icon (`why` from swim/blocks.py, set when its turn ends): a reply to
+   give (the return key), something blocked, a lock (a permission to give, a sign-in missing), a go-ahead waited for (an
+   hourglass), something broken. Shown left of the title in the Home list and the thread list; nothing when it needs nothing. */
+const WHY = {
+  reply: 'Needs your answer', blocked: 'Something is blocked', lock: 'Needs a permission or a sign-in',
+  waiting: 'Waiting for your go-ahead', error: 'Something broke: the turn did not complete',
+};
+function whyIcon(t) {
+  const k = t.approval ? 'lock' : t.needs_you && !t.running ? (t.why || 'reply') : '';
+  if (!WHY[k]) return '';
+  const label = t.approval ? `Wants to use ${t.approval}` : WHY[k];
+  return `<span class="why why-${k}" title="${esc(label)}" aria-label="${esc(label)}" role="img">${ICON['why_' + k]}</span>`;
+}
+
+/* ----------------------------------------------------------------- inbox */
+function inboxRows(threads, convs = []) {
+  const at = (x) => x.key ? x.date : x.updated;   /* a mail conversation has a key; a thread does not */
+  const calm = (t) => !t.running && !t.needs_you && !t.later && !t.approval;
+  const dated = (old) => [...threads.filter((t) => calm(t) && !t.focus && isToday(t.updated) !== old), ...convs.filter((c) => !c.focus && isToday(c.date) !== old)]
+    .sort((a, b) => (at(b) > at(a) ? 1 : -1));
+  const groups = [
+    ['Needs you', threads.filter((t) => (t.needs_you && !t.running) || t.approval), true],
+    ['Focus', [...threads.filter((t) => calm(t) && t.focus), ...convs.filter((c) => c.focus)].sort((a, b) => (at(b) > at(a) ? 1 : -1)), true],   /* picked every hour (focus.py) */
+    ['Working', threads.filter((t) => t.running && !t.approval)],
+    ['Later', threads.filter((t) => t.later && !t.running && !t.needs_you)],   /* sent with !!later: they wait for the 5-hour window to have room */
+    ['Today', dated(false)],
+    ['Earlier', dated(true)],
+  ].filter((g) => g[1].length);
+  if (!groups.length) return `<div class="empty">${Life.icon('sending', { size: 36, board: true })}<span>Nothing here yet. Start a thread to talk to ${esc(agentName())}.</span></div>`;
+  return groups.map(([label, rows, hot]) => `
+    <div class="section ${hot ? 'hot' : ''}"><div class="label">${label}</div>
+    ${rows.map((t) => {
+      if (t.key) return mailRow(t);   /* mail.js */
+      const meta = t.focus && calm(t) ? esc(t.focus) : t.approval ? `Wants to use ${esc(t.approval)}` : t.running ? esc(t.activity || 'Working') : t.later ? 'Waits for room' : t.tasks_total ? (t.tasks_done === t.tasks_total ? 'Done' : `${t.tasks_done} of ${t.tasks_total}`) : '';
+      const state = t.running && !t.approval ? Life.icon('working', { size: 10, label: 'Working' })
+        : t.approval ? Life.icon('asking', { size: 10, label: 'Waiting for permission' })
+        : t.needs_you ? Life.icon('waiting', { size: 10, label: 'Needs you' })
+        : t.unmerged ? `<span style="color:${t.unread ? 'var(--ac)' : 'var(--mu)'}">${Life.icon('idle', { size: 8, label: 'Work waiting to be merged' })}</span>`
+        : t.agent ? `<span style="color:${t.unread ? 'var(--ac)' : 'var(--faint)'}">${Life.icon('done', { size: 6 })}</span>` : '';
+      const row = `<button class="row ${t.unread ? 'unread' : ''} look-${threadLook(t)}" data-go="${threadAt(t)}">
+        <span class="from"><span class="mark">${state}</span>${t.across ? `<span class="wstag" style="--tag:${accent(t.across.colour)}" title="${esc('Kept in ' + t.across.num + ' ' + t.across.name)}">${esc(t.across.num)}</span>` : ''}<span class="nm">${esc(t.from)}</span>${ctxBadge(t.context)}${countBadge(t.messages)}${projBadge(t.projections)}${artBadge(t.artefacts)}</span>
+        <span class="text">${whyIcon(t)}<span class="title">${esc(t.title)}</span><span class="preview">${esc(t.preview.replace(/[`*#]/g, ''))}</span></span>
+        <span class="cond">${meta}</span><span class="time cond">${when(t.updated)}</span></button>`;
+      /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Dream's countdown (archive.js) */
+      return archLine(t, row);
+    }).join('')}</div>`).join('');
+}
+/* Mail's panels, Gmail's tabs, Outlook's Other and the owner's own Gmail labels (mail.panel): Primary shows the threads and the Primary mail, with the focus picked
+   from every panel; each other panel shows only its mail. The tabs show once mail falls in a panel other than
+   Primary, each with its unread count; the one picked is kept per workspace. */
+const INBOX_PANELS = [['primary', 'Primary'], ['updates', 'Updates'], ['promotions', 'Promotions'], ['social', 'Social'], ['forums', 'Forums'], ['other', 'Other']];   /* Other: Outlook's, beside its Focused inbox */
+const panelKey = (wid) => `swim.panel.${wid}`;
+/* How many of a panel's conversations the Home list shows, newest first: a page more at each Show more, back to one
+   page on another panel. A mailbox holds thousands: all of them were megabytes asked for and drawn at each refresh. */
+const MAIL_PAGE = 200, MAIL_SHOWN = {};
+const MAIL_Q = {};   /* the search typed, per workspace */
+const mailShown = (wid) => MAIL_SHOWN[wid] || MAIL_PAGE;
+function panelOf(wid, panels) {
+  const p = localStorage.getItem(panelKey(wid)) || 'primary';
+  return (panels || {})[p] ? p : 'primary';
+}
+function panelTabs(panels, on) {
+  if (!Object.keys(panels || {}).some((p) => p !== 'primary')) return '';
+  const own = Object.keys(panels).filter((p) => p.startsWith('label:')).sort().map((p) => [p, p.slice(6)]);   /* the owner's own Gmail labels */
+  return `<div class="panels" role="tablist">${[...INBOX_PANELS.filter(([p]) => p === 'primary' || panels[p]), ...own].map(([p, label]) => {
+    const n = (panels[p] || {}).unread || 0;
+    return `<button role="tab" aria-selected="${p === on}" class="${p === on ? 'on' : ''}" data-panel="${esc(p)}">${esc(label)}${n ? `<span class="cond">${n}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+function panelRows(threads, convs, on) {
+  if (on === 'primary') return inboxRows(threads, convs.filter((c) => c.panel === 'primary' || c.focus));
+  return inboxRows([], convs.filter((c) => c.panel === on).map((c) => ({ ...c, focus: '' })));
+}
+/* History: the workspace's changelog, read as an overview. A past day, week, month or year shows its digest, a few lines;
+   a click opens what it was made of, down to the entries. An entry shows two lines, and a click opens its whole text. */
+const histOpen = new Set();
+const inlineMd = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+/* The past a reply looked into: history entries and digests, and the whole conversations it opened. */
+function recalled(m) {
+  const r = m.recalled || [];
+  if (!r.length) return '';
+  const link = (x) => x.thread ? `<a href="${base()}/t/${esc(x.thread)}" title="Open the thread">${esc(x.title)}</a>` : esc(x.title);
+  const say = (kind, words) => { const xs = r.filter((x) => x.kind === kind); return xs.length ? `${words} ${xs.map(link).join(', ')}` : ''; };
+  return `<div class="learned cond">${[say('history', 'Looked into the history:'), say('conversation', 'Read the past conversation')].filter(Boolean).join(' · ')}</div>`;
+}
+/* The skills a reply used (agents.used): a click reads its SKILL.md (sources.js). */
+function skillsUsed(m) {
+  const r = m.skills || [];
+  if (!r.length) return '';
+  const link = (x) => x.path ? `<a href="#" data-skill="${esc(x.path)}" title="Read this skill">${esc(x.name)}</a>` : `<span title="${esc(x.id)}">${esc(x.name)}</span>`;
+  return `<div class="learned cond">Skill${r.length > 1 ? 's' : ''} used: ${r.map(link).join(', ')}</div>`;
+}
+function historyNode(n) {
+  if (n.kind !== 'entry') {
+    const inside = `<div class="in">${n.inside.map(historyNode).join('')}</div>`;
+    if (!n.lines.length) return `<div class="hper"><div class="label">${esc(n.label)}</div>${inside}</div>`;   /* no digest yet: what is inside shows */
+    return `<details class="hper" data-open="${esc(n.key)}" ${histOpen.has(n.key) ? 'open' : ''}>
+      <summary><div class="label">${esc(n.label)}</div><ul>${n.lines.map((l) => `<li>${inlineMd(l)}</li>`).join('')}</ul></summary>${inside}</details>`;
+  }
+  if (n.state !== 'done') return `<div class="hist"><div class="two"><strong>${esc(n.title)}</strong></div>
+      ${n.state === 'writing' ? `<div class="note" role="status">Writing what this thread decided and did.</div>`
+        : `<div class="note">The entry was not written. ${esc(n.error || '')} <button class="link" data-history="${esc(n.thread)}">Try again</button></div>`}</div>`;
+  return `<details class="hist" data-open="${esc(n.thread)}" ${histOpen.has(n.thread) ? 'open' : ''}>
+      <summary title="${esc(n.title)}"><span class="two">${inlineMd(n.text.split('\n\n')[0])}</span><strong class="full">${esc(n.title)}</strong><span class="cond">${n.at ? when(n.at) : ''}</span></summary>
+      <div class="body">${md(n.text)}<p><button class="link" data-go="${base()}/t/${n.thread}">Open the thread</button></p></div></details>`;
+}
+function historyRows(nodes) {
+  if (!nodes.length) return `<div class="empty">${Life.icon('done', { size: 36, board: true })}<span>No history yet. Archiving a thread writes here what it decided and what it did.</span></div>`;
+  return nodes.map(historyNode).join('');
+}
+async function inbox(fresh) {
+  const view = ['dashboard', 'archived', 'history'].includes(S.route.arg) ? S.route.arg : 'home';
+  const wid = S.route.wid, arg = S.route.arg, dash = view === 'dashboard';
+  const [got, mailbox] = await Promise.all([
+    dash ? null : api(view === 'history' ? `/ws/${wid}/history/overview` : `/ws/${wid}/threads${view === 'archived' ? '?archived=true' : ''}`),
+    view === 'home' || view === 'archived' ? api(`/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel: localStorage.getItem(panelKey(wid)) || 'primary', limit: mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}`).catch(() => null) : null]);   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
+  if (S.route.page !== 'inbox' || S.route.wid !== wid || S.route.arg !== arg) return;   /* the owner moved on while it loaded */
+  if (wid === 'zero' && Array.isArray(got)) PULSE.far = [...new Set(got.filter((t) => t.across).map((t) => t.across.workspace))];   /* the projects whose changes move Zero's list (pulse.js) */
+  if (fresh) {
+    S.last = '';
+    $('#main').innerHTML = `<div class="page" style="padding-left:10px">
+      <div class="head" style="padding:0 14px 40px">
+        <div class="inline" style="gap:28px">
+          <button class="${view === 'dashboard' ? 'on' : ''}" data-go="${base()}/dashboard" data-layer="ctrl" data-key="d">Dashboard</button>
+          <button class="${view === 'home' ? 'on' : ''}" data-go="${base()}" data-layer="ctrl" data-key="h">Home</button>
+          <button class="${view === 'archived' ? 'on' : ''}" data-go="${base()}/archived" data-layer="ctrl" data-key="a">Archived</button>
+          <button class="${view === 'history' ? 'on' : ''}" data-go="${base()}/history" data-layer="ctrl" data-key="y">History</button>
+        </div>
+        <div class="inline"><span class="inline mailbar" id="mailbar"></span><button class="pill" data-go="${base()}/new" data-layer="ctrl" data-key="n">New thread</button></div>
+      </div>${dash ? '<div id="dash"></div>' : `${view === 'home' || view === 'archived' ? `<div class="msearch"><input id="msearch" type="search" placeholder="Search mail and threads" aria-label="Search mail and threads" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
+    const qi = $('#msearch'); let qt;
+    if (qi) qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { MAIL_Q[wid] = qi.value.trim(); delete MAIL_SHOWN[wid]; inbox(false); }, 200); };
+  }
+  if (dash) return dashboard(fresh).catch(() => {});   /* dashboard.js */
+  const bar = view === 'home' ? mailBar(mailbox) : '';
+  if ($('#mailbar') && $('#mailbar').dataset.html !== bar) { $('#mailbar').innerHTML = bar; $('#mailbar').dataset.html = bar; mailBarWire(); }
+  const panels = (mailbox || {}).panels, on = (mailbox || {}).panel || panelOf(wid, panels);
+  const more = (mailbox || {}).more ? `<button class="more mu" id="mailmore">Show ${Math.min(MAIL_PAGE, mailbox.more)} more of ${mailbox.more} older conversations</button>` : '';
+  const q = (MAIL_Q[wid] || '').toLowerCase().split(/\s+/).filter(Boolean);   /* a search: every panel's mail and the threads, no tabs */
+  const found = q.length && view !== 'history' && view !== 'dashboard';
+  const hit = (t) => q.every((w) => `${t.title} ${t.preview || ''}`.toLowerCase().includes(w));
+  const html = view === 'history' ? historyRows(got) : found
+    ? (inboxRows((got || []).filter(hit), ((mailbox || {}).conversations || []).map((c) => ({ ...c, focus: '' }))) || '<div class="empty"><span>Nothing matches.</span></div>') + more
+    : panelTabs(panels, on) + panelRows(got, (mailbox || {}).conversations || [], on) + more;
+  if (html === S.last || !$('#list')) return;
+  $('#list').innerHTML = html; S.last = html;
+  document.querySelectorAll('#list [data-panel]').forEach((b) => {
+    b.onclick = () => { localStorage.setItem(panelKey(wid), b.dataset.panel); delete MAIL_SHOWN[wid]; inbox(false); };
+  });
+  if ($('#mailmore')) $('#mailmore').onclick = () => guard(async () => { MAIL_SHOWN[wid] = mailShown(wid) + MAIL_PAGE; await inbox(false); });
+  document.querySelectorAll('#list details[data-open]').forEach((d) => {   /* what is open stays open when the list is drawn again */
+    d.ontoggle = () => { histOpen[d.open ? 'add' : 'delete'](d.dataset.open); };
+  });
+  document.querySelectorAll('#list [data-tarchive]').forEach((b) => {
+    b.onclick = () => guard(async () => {
+      b.disabled = true;
+      const one = got.find((t) => t.id === b.dataset.tarchive);
+      try { if (await archiveThread(one.across ? one.across.workspace : wid, one)) await inbox(false); } finally { b.disabled = false; }
+    });
+  });
+  document.querySelectorAll('#list [data-tkeep]').forEach((b) => {
+    b.onclick = () => guard(async () => {
+      b.disabled = true;
+      const one = got.find((t) => t.id === b.dataset.tkeep);
+      await keepThread(one.across ? one.across.workspace : wid, one.id); await inbox(false);
+    });
+  });
+  document.querySelectorAll('[data-history]').forEach((b) => {
+    b.onclick = () => guard(async () => { b.disabled = true; await api(`/ws/${wid}/threads/${b.dataset.history}/history`, 'POST'); await inbox(false); });
+  });
+}

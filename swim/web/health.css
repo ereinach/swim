@@ -1,0 +1,11 @@
+/* The line above a workspace's pages when a connection is refused (health.js). */
+#health { grid-column: 2; grid-row: 2; display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 16px 0 40px; }
+#health[hidden] { display: none; }
+#health .healthfix { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 14px 4px 8px; max-width: 100%;
+  border: .5px solid var(--adv); border-radius: 10px; color: var(--fg); text-align: left; }
+#health .healthfix:hover { background: color-mix(in srgb, var(--adv) 10%, transparent); }
+#health .appicon { flex: 0 0 auto; }
+#health b { font-weight: 500; white-space: nowrap; }
+#health span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#health span:not(.go):not(.appicon) { color: var(--adv); }
+#health .go { color: var(--mu, inherit); text-decoration: underline; }

@@ -1,0 +1,47 @@
+/* Files a conversation names (files.js): the link in the text, and the explorer and editor in the projector. */
+.fpath.fok { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.fpath.fok:hover, .fpath.fok:focus-visible { color: var(--ac); text-decoration-color: var(--ac); }
+
+.fx { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 0 1fr; }
+.fx.tree { grid-template-columns: minmax(160px, 30%) 1fr; }
+.ftree { min-width: 0; display: flex; flex-direction: column; border-right: .5px solid var(--line); overflow: hidden; visibility: hidden; }
+.fx.tree .ftree { visibility: visible; }
+.fthead { display: flex; align-items: center; gap: 4px; padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--soft); }
+.fthead .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fthead button { flex: none; width: 24px; height: 24px; border-radius: 6px; color: var(--mu); }
+.fthead button:hover { background: var(--tint); color: var(--fg); }
+.ftlist { flex: 1 1 auto; overflow: auto; padding-bottom: 12px; }
+.fti { display: flex; align-items: center; gap: 5px; width: 100%; min-height: 24px; padding: 0 8px; font-size: 12.5px; color: var(--soft); text-align: left; white-space: nowrap; }
+.fti:hover { background: var(--tint); color: var(--fg); }
+.fti.on { background: var(--tint); color: var(--fg); font-weight: 500; }
+.fti .ar { flex: none; width: 10px; font-size: 10px; color: var(--mu); }
+.fti svg { flex: none; color: var(--mu); }
+.fti .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.fed { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.fhead { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: .5px solid var(--line); font-size: 12.5px; }
+.fhead button { flex: none; min-height: 28px; padding: 0 9px; border-radius: 7px; color: var(--mu); display: flex; align-items: center; }
+.fhead button:hover { background: var(--tint); color: var(--fg); }
+.fhead button.pill { color: inherit; }
+.fhead button:disabled { opacity: .35; pointer-events: none; }
+.fname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'IBM Plex Mono', monospace; }
+.fstate { flex: none; font-size: 12px; }
+.fnote { padding: 8px 12px; font-size: 12.5px; border-top: .5px solid var(--line); }
+.fnote[hidden] { display: none; }
+
+/* The editor: a text area, its text transparent, over the same text highlighted; both scroll as one. */
+.fcode { flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden; font: 12.5px/1.6 'IBM Plex Mono', ui-monospace, monospace; tab-size: 4; }
+.fgut { flex: none; min-width: 44px; padding: 10px 10px 10px 6px; text-align: right; color: var(--mu); opacity: .6; white-space: pre; user-select: none; border-right: .5px solid var(--line); }
+.fwrap { position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.fhl, .fta { margin: 0; padding: 10px 14px; font: inherit; tab-size: inherit; white-space: pre; letter-spacing: 0; word-spacing: 0; }
+.fhl { position: absolute; top: 0; left: 0; min-width: 100%; color: var(--fg); pointer-events: none; }
+.fta { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; border-radius: 0; outline: none; background: transparent;
+  color: transparent; caret-color: var(--fg); overflow: auto; }
+.fta::selection { background: color-mix(in srgb, var(--ac) 30%, transparent); color: transparent; }
+.fta:disabled { cursor: default; }
+.hc { color: var(--mu); font-style: italic; }
+.hs { color: var(--adv); }
+.hn { color: var(--adv); }
+.hw { color: var(--ac); font-weight: 500; }
+.hk { color: var(--ac); }
+.ht { color: var(--ac); }

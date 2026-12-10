@@ -1,0 +1,15 @@
+/* Connecting a service where it is needed (connect.js): a row per thing, in a reply's card and in Preferences. */
+.conn { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: .5px solid var(--line); }
+.conn:first-of-type { border-top: 0; }
+.conn .line { border: 0; padding: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
+.conn .line .on { flex: none; color: var(--fg); }
+.conn .line .what { flex: 1 1 160px; min-width: 0; }
+.conn .acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; flex: none; max-width: 100%; font-size: 13px; }
+.conn .ok { color: var(--ac); }
+.conn .bad, .conn .note.bad { color: var(--adv); }
+.conn.busy { opacity: .7; }
+.conn .inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.conn .inline .field { flex: 1 1 220px; padding: 8px 12px; border-radius: 10px; }
+.conn .note { font-size: 12.5px; color: var(--mu); }
+.block.connect { gap: 4px; }
+.block.connect > .inline { margin-top: 8px; }

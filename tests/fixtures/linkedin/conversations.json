@@ -1,0 +1,161 @@
+{
+ "data": {
+  "data": {
+   "messengerConversationsBySyncToken": {
+    "*elements": [
+     "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-one==)",
+     "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-group==)",
+     "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-page==)",
+     "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-empty==)"
+    ],
+    "metadata": {
+     "nextCursor": null
+    }
+   }
+  }
+ },
+ "included": [
+  {
+   "$type": "com.linkedin.messenger.MessagingParticipant",
+   "entityUrn": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+   "hostIdentityUrn": "urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+   "participantType": {
+    "member": {
+     "firstName": {
+      "text": "Owner"
+     },
+     "lastName": {
+      "text": "Example"
+     },
+     "profileUrl": "https://www.linkedin.com/in/owner-example",
+     "headline": {
+      "text": "Runs things"
+     }
+    },
+    "organization": null
+   }
+  },
+  {
+   "$type": "com.linkedin.messenger.MessagingParticipant",
+   "entityUrn": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAada",
+   "hostIdentityUrn": "urn:li:fsd_profile:ACoAAada",
+   "participantType": {
+    "member": {
+     "firstName": {
+      "text": "Ada"
+     },
+     "lastName": {
+      "text": "Sample"
+     },
+     "profileUrl": "https://www.linkedin.com/in/ada-sample",
+     "headline": {
+      "text": "Engineer at Example"
+     }
+    },
+    "organization": null
+   }
+  },
+  {
+   "$type": "com.linkedin.messenger.MessagingParticipant",
+   "entityUrn": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAbob",
+   "hostIdentityUrn": "urn:li:fsd_profile:ACoAAbob",
+   "participantType": {
+    "member": {
+     "firstName": {
+      "text": "Bob"
+     },
+     "lastName": {
+      "text": "Specimen"
+     },
+     "profileUrl": "https://www.linkedin.com/in/bob-specimen",
+     "headline": {
+      "text": "Designer"
+     }
+    },
+    "organization": null
+   }
+  },
+  {
+   "$type": "com.linkedin.messenger.MessagingParticipant",
+   "entityUrn": "urn:li:msg_messagingParticipant:urn:li:fsd_company:1000",
+   "hostIdentityUrn": "urn:li:fsd_company:1000",
+   "participantType": {
+    "member": null,
+    "organization": {
+     "name": {
+      "text": "Example Co"
+     },
+     "pageUrl": "https://www.linkedin.com/company/example-co/"
+    }
+   }
+  },
+  {
+   "$type": "com.linkedin.messenger.Conversation",
+   "entityUrn": "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-one==)",
+   "*conversationParticipants": [
+    "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+    "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAada"
+   ],
+   "lastActivityAt": 1794000003000,
+   "unreadCount": 2,
+   "categories": [
+    "PRIMARY_INBOX",
+    "INBOX"
+   ],
+   "title": null,
+   "headlineText": null,
+   "conversationUrl": "https://www.linkedin.com/messaging/thread/2-one==/"
+  },
+  {
+   "$type": "com.linkedin.messenger.Conversation",
+   "entityUrn": "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-group==)",
+   "*conversationParticipants": [
+    "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+    "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAada",
+    "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAbob"
+   ],
+   "lastActivityAt": 1794000002000,
+   "unreadCount": 0,
+   "categories": [
+    "INBOX"
+   ],
+   "title": {
+    "text": "Project chat"
+   },
+   "headlineText": null,
+   "conversationUrl": "https://www.linkedin.com/messaging/thread/2-group==/"
+  },
+  {
+   "$type": "com.linkedin.messenger.Conversation",
+   "entityUrn": "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-page==)",
+   "*conversationParticipants": [
+    "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+    "urn:li:msg_messagingParticipant:urn:li:fsd_company:1000"
+   ],
+   "lastActivityAt": 1794000001000,
+   "unreadCount": 0,
+   "categories": [
+    "INBOX"
+   ],
+   "title": null,
+   "headlineText": null,
+   "conversationUrl": null
+  },
+  {
+   "$type": "com.linkedin.messenger.Conversation",
+   "entityUrn": "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-empty==)",
+   "*conversationParticipants": [
+    "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+    "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAbob"
+   ],
+   "lastActivityAt": null,
+   "unreadCount": 0,
+   "categories": [
+    "INBOX"
+   ],
+   "title": null,
+   "headlineText": null,
+   "conversationUrl": "https://www.linkedin.com/messaging/thread/2-empty==/"
+  }
+ ]
+}

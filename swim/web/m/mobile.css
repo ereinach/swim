@@ -1,0 +1,245 @@
+/* The phone app (/m): one column, a bar on top, the page between, the box and the tabs at the bottom.
+   Loaded after the desktop page's styles, for the conversation and its cards; this file only lays them out for a
+   small screen. Inputs are 16px at least: iOS zooms into a smaller one. */
+body.mobile {
+  display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden;
+  font-size: 15px; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.mobile input, .mobile textarea, .mobile select { font-size: 16px; }
+.mobile a { text-decoration: none; }
+
+/* ---- top bar */
+#mhead { flex: 0 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 4px; min-height: 52px; padding: 4px 8px; border-bottom: .5px solid var(--line); }
+#mhead .mside { display: flex; align-items: center; gap: 4px; }
+#mhead .mside.right { justify-content: flex-end; }
+#mhead .icon { width: 44px; height: 44px; color: var(--fg); }
+#mhead .mtitle { min-width: 0; text-align: left; display: flex; flex-direction: column; line-height: 1.25; }
+#mhead .mtitle span { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mhead .mtitle small { font-size: 12px; color: var(--mu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mhead .mmerge { min-height: 32px; padding: 0 12px; font-size: 13px; }
+
+/* ---- the page: it alone scrolls */
+#main { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 16px 24px; }
+
+/* ---- bottom: queued messages, the box, the tabs */
+#mfoot { flex: 0 0 auto; border-top: .5px solid var(--line); background: var(--bg); padding-bottom: calc(env(safe-area-inset-bottom) * .35); }
+body[data-page="threads"] #mcompose, body[data-page="chats"] #mcompose { display: none; }
+body[data-home="1"] #saytalk { display: none; }
+/* In a thread the keyboard needs the room: the tabs step aside. */
+body[data-page="thread"] #mtabs { display: none; }
+.mqueue { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.mqueue li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcompose { padding: 8px 10px; }
+.mcompose .files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 4px 8px; }
+.mcompose .mrow { display: flex; align-items: flex-end; gap: 4px; padding: 3px; border-radius: 22px; background: var(--tint); }
+.mcompose textarea { flex: 1 1 0; min-width: 0; min-height: 40px; max-height: 40vh; padding: 9px 4px; border: 0; background: transparent;
+  resize: none; outline: none; color: var(--fg); line-height: 1.4; }
+.mbtn, .msend { flex: 0 0 40px; width: 40px; height: 40px; min-height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--mu); cursor: pointer; }
+.msend { background: var(--fill); color: var(--onfill); }
+.msend:hover { color: var(--onfill); }
+.msend:disabled { opacity: .5; }
+.voiceslot { display: contents; }
+#mtabs { display: none; /* no bottom icons on the phone */  justify-content: space-around; padding: 0 8px; }
+#mtabs a { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 3px; color: var(--mu); font-size: 11px; }
+#mtabs a.on { color: var(--fg); }
+#mtabs a.on svg { color: var(--ac); }
+#mtabs svg { width: 20px; height: 20px; }
+#mtabs .badge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
+  background: var(--fill); color: var(--onfill); font: 500 11px/17px 'IBM Plex Sans', sans-serif; text-align: center; }
+
+/* ---- lists */
+.mseg { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; margin: 0 -16px; padding: 10px 16px; background: var(--bg); }
+.mseg button { flex: 1 1 0; min-height: 34px; border-radius: 999px; font-size: 13px; color: var(--mu); }
+.mseg button[aria-pressed="true"] { background: var(--tint); color: var(--fg); font-weight: 500; }
+.mfind { display: flex; flex-direction: column; gap: 6px; margin: 0 0 4px; }
+.mfind input, .mfind select { min-height: 36px; padding: 0 12px; border: .5px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; font-size: 16px; }
+.mfind-row { display: flex; gap: 6px; }
+.mfind-row select { flex: 1 1 0; min-width: 0; }
+.msec { display: flex; align-items: baseline; gap: 8px; margin: 18px 0 4px; font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); }
+.msec small { font-weight: 400; }
+.mlist { display: flex; flex-direction: column; }
+.mrow-t { display: flex; flex-direction: column; gap: 3px; padding: 12px 0; border-bottom: .5px solid var(--line); color: var(--fg); }
+.mrow-t:active { background: var(--tint); }
+.mrow-t .l1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+.mrow-t .time { color: var(--mu); font-size: 12px; }
+.mrow-t .l2 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mrow-t .l2 .st { display: inline-flex; flex: 0 0 auto; color: var(--ac); }
+.mrow-t .l2 .st:empty { display: none; }
+.mrow-t .l2 .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.mrow-t.unread .l2 .nm { font-weight: 600; }
+.mrow-t .l3 { font-size: 13px; color: var(--mu); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mrow-t .l3 b { font-weight: 500; color: var(--soft); }
+.mrow-t .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ac); }
+.mswipe { position: relative; overflow: hidden; max-height: 240px; }   /* swipe left to archive (mobile.js) */
+.mswipe .march { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 20px;
+  background: var(--tint); color: var(--mu); font-size: 14px; font-weight: 500; }
+.mswipe.go .march { background: var(--ac); color: var(--bg); }
+.mswipe .mrow-t { position: relative; background: var(--bg); transition: transform .2s ease; touch-action: pan-y; }
+.mswipe.dragging .mrow-t { transition: none; }
+.mswipe.gone { max-height: 0; transition: max-height .25s ease .15s; }
+#mtoast { position: fixed; z-index: 30; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 84px); display: flex;
+  align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); font-size: 14px; }
+#mtoast span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mtoast button { background: none; border: 0; color: inherit; font: inherit; font-weight: 600; padding: 4px; }
+.wchip { display: inline-flex; align-items: center; gap: 6px; color: var(--wc, var(--mu)); font-weight: 500; }
+.wchip .num { font-size: 11px; }
+.mempty { padding: 48px 0; text-align: center; color: var(--mu); }
+
+/* ---- Home: ⌘K, the big voice button, the box, the latest threads */
+.mhome { display: flex; flex-direction: column; align-items: stretch; gap: 20px; padding-top: 16px; }
+.mk { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 16px; border-radius: 999px; border: .5px solid var(--line); color: var(--mu); }
+.mk kbd { font: 500 12px 'IBM Plex Mono', monospace; padding: 2px 8px; border-radius: 6px; background: var(--tint); color: var(--soft); }
+.mtalk { align-self: center; width: 112px; height: 112px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--fill); color: var(--onfill); }
+.mtalk svg { width: 44px; height: 44px; }
+.mtalk.on { box-shadow: 0 0 0 8px color-mix(in srgb, var(--ac) 35%, transparent); }
+#homebox .mcompose { padding: 0; }
+#homelist:empty { display: none; }
+
+/* ---- new thread */
+.mnew { padding-top: 16px; }
+.mnew .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; padding-bottom: 8px; }
+.mpick { display: flex; flex-wrap: wrap; gap: 8px; }
+.mpick button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: .5px solid var(--line); color: var(--soft); }
+.mpick button .num { color: var(--wc); font-size: 12px; }
+.mpick button[aria-checked="true"] { border-color: var(--ac); background: var(--tint); color: var(--fg); }
+.mnew .note { font-size: 13px; padding-top: 16px; }
+
+/* ---- a conversation: the desktop's, closer together */
+.mobile .msgs { padding-top: 16px; gap: 24px; }
+.mobile .msg .body { font-size: 15px; line-height: 1.55; }
+.mobile .msg.you { max-width: 92%; padding: 10px 14px; }
+.mobile .msg.agent { padding-left: 12px; }
+.mobile .msg.agent.main { padding-left: 0; }
+.mobile .msgs > .working, .mobile .msgs > .signin, .mobile .approval { margin-left: 0; }
+.mobile .msgs > .suggest, .mobile .msgs > .closing { margin: -10px 0 0; }
+/* Another model rewriting a reply is the desktop's: on the phone the model is only named. */
+.mobile .msg .who select { display: none; }
+.mobile .msg .body pre { overflow-x: auto; max-width: 100%; }
+.mobile .msg .body .table { overflow-x: auto; }
+.mobile .msg .body img, .mobile .msg .body svg { max-width: 100%; height: auto; }
+.mobile .approval { padding: 14px; }
+.mobile .approval .inline { flex-wrap: wrap; }
+.mobile .approval button { min-height: 40px; }
+.mobile .working button { min-height: 36px; padding: 0 12px; border-radius: 999px; border: .5px solid var(--line); }
+/* Cards are tapped: bigger targets, never wider than the screen. */
+.mobile .block { max-width: 100%; overflow-x: auto; }
+.mobile .block button:not(.dot) { min-height: 40px; }
+.mobile .block .inline { flex-wrap: wrap; }
+.mobile .file { max-width: 100%; }
+
+/* ---- the plan, folded at the top */
+/* a thread's artefacts: the switch above it, and the artefact shown in the conversation's place (artsDraw) */
+.marts { overflow-x: auto; scrollbar-width: none; }
+.marts[hidden] { display: none; }
+.marts button { flex: 0 0 auto; min-width: 84px; max-width: 60vw; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.marts button .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marts button svg { flex: 0 0 auto; }
+#martview { display: none; }
+body.arting #main { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+body.arting #msgs, body.arting #plan { display: none; }
+body.arting #martview { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0 -16px; border-top: .5px solid var(--line); }
+.martbody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.martopen { flex: 0 0 auto; padding: 8px 16px; font-size: 13px; text-align: right; }
+.mplan { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 0 16px; background: var(--bg); border-bottom: .5px solid var(--line); }
+.mplan summary { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px; cursor: pointer; list-style: none; }
+.mplan summary::-webkit-details-marker { display: none; }
+.mplan summary > span:first-child { font-weight: 500; }
+.mplan .meter { flex: 1 1 auto; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.mplan .meter span { display: block; height: 100%; background: var(--ac); }
+.mplan .plan { max-height: 45vh; overflow-y: auto; padding-bottom: 10px; }
+.mplan .plan .top, .mplan .plan .meter { display: none; }
+.mplan .task { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 13px; }
+.mplan .task span { flex: 1 1 auto; min-width: 0; }
+.mplan .task.sub { padding-left: 18px; }
+.mplan .task.done span { color: var(--mu); }
+
+/* ---- modals the renderers open (archive, a document, a source) take the whole screen */
+.mobile .mailsheet, .mobile .sheet { width: 100% !important; max-width: 100% !important; max-height: 100% !important; border-radius: 0 !important; }
+/* The voice pill (voice.css) sits under the top bar on the phone, not over it. */
+.voicepill { top: calc(env(safe-area-inset-top) + 60px); max-width: calc(100vw - 24px); }
+#saytalk[hidden] { display: none; }
+#saytalk.on { color: var(--ac); }
+
+.mmodel { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.mmodel select { min-height: 40px; padding: 0 10px; border-radius: 10px; border: .5px solid var(--line); background: var(--bg); color: var(--fg); }
+.mhomemodel { padding: 4px 16px 0; }
+
+/* ---- the browser page: the workspace's browser, seen and touched from the phone (browser.js).
+   The address and its tools stay on top, the box to type in at the bottom; the picture and the activity scroll between. */
+body[data-page="browser"] #mcompose { display: none; }
+body[data-page="browser"] #main { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.mbr { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.mbr [hidden] { display: none !important; }
+.mbr button { display: inline-flex; align-items: center; justify-content: center; }
+.mbr button:active { color: var(--fg); }
+.mbtop { flex: 0 0 auto; padding: 10px 16px 2px; }
+.mbaddr { display: flex; align-items: center; height: 44px; border-radius: 22px; background: var(--tint); border: .5px solid transparent; }
+.mbaddr:focus-within { border-color: var(--ac); }
+.mbsite { flex: 0 0 auto; display: flex; padding: 0 2px 0 14px; color: var(--mu); }
+.mbsite svg { width: 16px; height: 16px; }
+.mbaddr input { flex: 1 1 0; min-width: 0; height: 100%; padding: 0 6px; border: 0; background: transparent; outline: none; color: var(--fg); text-overflow: ellipsis; }
+.mbaddr input::placeholder, .mbkeys input::placeholder { color: var(--mu); opacity: 1; }
+.mbgo { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; }
+.mbaddr:focus-within .mbgo { color: var(--ac); }
+.mbbar { display: flex; align-items: center; margin: 0 -8px; }
+.mbbar button { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; }
+.mbbar button:active { background: var(--tint); }
+.mbtitle { flex: 1 1 0; min-width: 0; padding: 0 6px; text-align: center; font-size: 13px; color: var(--mu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mbr.busy [data-do="refresh"] svg { animation: mbspin .9s linear infinite; }
+
+.mbscroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px 16px 24px; }
+.mberr { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--tint); font-size: 13px; line-height: 1.4; color: var(--soft); overflow-wrap: anywhere; }
+.mberr svg { margin-top: 1px; }
+
+/* The picture, in a card. */
+.mbr .shot { position: relative; overflow: hidden; border-radius: 14px; border: .5px solid var(--line); background: var(--tint); transition: box-shadow .3s; }
+.mbr .shot.live { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 45%, transparent); }
+.mbr .shot img { display: block; width: 100%; height: auto; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.mbr .shot.loading { aspect-ratio: 16 / 10; background: linear-gradient(100deg, var(--tint) 30%, color-mix(in srgb, var(--fg) 7%, var(--tint)) 50%, var(--tint) 70%) 0 0 / 300% 100%; animation: mbshimmer 1.6s linear infinite; }
+.mbprog { position: absolute; top: 0; left: 0; width: 35%; height: 2px; border-radius: 2px; background: var(--ac); opacity: 0; pointer-events: none; }
+.mbr.busy .mbprog { opacity: 1; animation: mbprog 1.1s ease-in-out infinite; }
+.mbtap { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; pointer-events: none;
+  background: color-mix(in srgb, var(--ac) 40%, transparent); box-shadow: 0 0 0 1.5px var(--ac); animation: mbtap .7s ease-out forwards; }
+.mbstate { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 44px 24px; text-align: center; font-size: 13px; line-height: 1.45; color: var(--mu); }
+.mbstate > svg { width: 30px; height: 30px; margin-bottom: 6px; stroke-width: 1.3; }
+.mbstate b { font-size: 15px; font-weight: 500; color: var(--fg); }
+.mbstate span { max-width: 30ch; overflow-wrap: anywhere; }
+
+/* What was done there lately: a line down the left, a dot per action. */
+.mbr .msec { align-items: center; margin-top: 22px; }
+.mbwork { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--ac); }
+.mbwork i { width: 8px; height: 8px; border-radius: 50%; background: var(--ac); animation: mbpulse 1.4s ease-out infinite; }
+.mbr .act { list-style: none; margin: 0; padding: 0; }
+.mbr .act li { position: relative; display: flex; align-items: baseline; gap: 8px; padding: 9px 0 9px 20px; font-size: 13px; line-height: 1.4; color: var(--soft); }
+.mbr .act li::before { content: ''; position: absolute; left: 3.5px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.mbr .act li:first-child::before { top: 16px; }
+.mbr .act li:last-child::before { bottom: calc(100% - 16px); }
+.mbr .act li:only-child::before { display: none; }
+.mbr .act li::after { content: ''; position: absolute; left: 0; top: 14px; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; background: var(--bg); border: 1.5px solid var(--mu); }
+.mbr .act li.agent::after { background: var(--ac); border-color: var(--ac); }
+.mbr .act .who { flex: 0 0 auto; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; background: var(--tint); color: var(--soft); }
+.mbr .act .agent .who { background: color-mix(in srgb, var(--ac) 16%, transparent); color: var(--ac); }
+.mbr .act .what { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mbr .act .what b { font-weight: 500; color: var(--fg); }
+.mbr .act .what small { display: block; font-size: 12px; color: var(--mu); }
+.mbr .act time { flex: 0 0 auto; font-size: 12px; color: var(--mu); }
+.mbr .act .none { padding: 8px 0; color: var(--mu); }
+.mbr .act .none::before, .mbr .act .none::after { display: none; }
+
+/* The box to type in, as the composer's. */
+.mbkeys { flex: 0 0 auto; padding: 8px 10px; }
+.mbkeys .mrow { display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 25px; background: var(--tint); }
+.mbkeys input { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 4px 0 14px; border: 0; background: transparent; outline: none; color: var(--fg); }
+.mbkeys .mbtn, .mbkeys .msend { flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; }
+
+@keyframes mbspin { to { transform: rotate(360deg); } }
+@keyframes mbshimmer { to { background-position: -300% 0; } }
+@keyframes mbprog { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@keyframes mbtap { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+@keyframes mbpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ac) 55%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .mbr.busy [data-do="refresh"] svg, .mbr .shot.loading, .mbr.busy .mbprog, .mbwork i { animation: none; }
+  .mbr.busy .mbprog { width: 100%; }
+}

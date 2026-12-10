@@ -1,0 +1,24 @@
+/* Calls: a recorded call as a chat (calls.js) */
+.msg.call { display: flex; flex-direction: column; gap: 10px; }
+.msg.call .who { display: flex; align-items: center; gap: 8px; }
+.msg.call .chat { display: flex; flex-direction: column; gap: 8px; }
+.msg.call .said { max-width: 80%; align-self: flex-start; padding: 8px 14px; border-radius: 14px 14px 14px 4px; border: .5px solid var(--line); }
+.msg.call .said.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--tint); border-color: transparent; }
+.msg.call .said .by { font-size: 11px; margin-bottom: 2px; }
+.msg.call .said .body { white-space: pre-wrap; }
+.msg.call details summary { cursor: pointer; font-size: 12px; }
+.msg.call mark.unsure { background: color-mix(in srgb, var(--adv) 22%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; border-bottom: 1.5px dotted var(--adv); cursor: help; }
+.msg.call .block.route { padding: 12px 16px; gap: 8px; border-color: var(--line); background: transparent; }
+.msg.call .block.route .picks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.msg.call .block.route .rule b { font-weight: 500; }
+.block .callword { margin: 0; padding: 8px 12px; border-left: 2px solid var(--adv); background: var(--bg); border-radius: 0 8px 8px 0; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.block .callword span { font-size: 11.5px; }
+.block .callword mark { background: color-mix(in srgb, var(--adv) 28%, transparent); color: var(--fg); border-radius: 3px; padding: 0 2px; }
+.msg.call .block.route .warn { color: var(--adv); font-size: 13px; }
+.msg.call .block.route textarea.field { width: 100%; resize: vertical; }
+.routeedit { display: flex; flex-direction: column; gap: 8px; }
+.routeedit label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.routeedit label input.field { flex: 1; }
+.routeedit .cond { display: flex; gap: 6px; align-items: center; }
+.routeedit .cond input.field { flex: 1; min-width: 0; }
+.routeedit .picks { display: flex; flex-wrap: wrap; gap: 6px 16px; }

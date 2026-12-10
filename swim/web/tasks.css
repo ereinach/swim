@@ -1,0 +1,51 @@
+/* Tasks: the backlog. A goal heads a section, a group is a quiet line, a task is a row with its status mark. */
+.bk { display: flex; align-items: center; gap: 12px; min-height: 40px; padding-right: 14px; border-radius: 10px; color: var(--soft); }
+.bk:hover { background: var(--tint); }
+.bk .tt { flex: 1 1 0; min-width: 0; text-align: left; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk .tt:hover { color: var(--fg); }
+.bk .mk { flex: 0 0 22px; display: flex; align-items: center; justify-content: center; }
+.bk .mk i { width: 10px; height: 10px; border-radius: 2.5px; border: 1.5px solid var(--faint); }
+.bk .mk:hover i { border-color: var(--fg); }
+.bk .cond { flex: 0 0 auto; font-size: 12px; color: var(--mu); min-height: 0; }
+.bk .who { flex-basis: 34px; text-align: right; }
+.bk .why { color: var(--ac); font-weight: 500; }
+.bk .add { flex: 0 0 22px; min-height: 28px; visibility: hidden; }
+.bk:hover .add, .bk .add:focus-visible { visibility: visible; }
+.bk .meter { flex: 0 0 64px; }
+.bk.run { color: var(--fg); font-weight: 500; }
+.bk.done { color: var(--mu); } .bk.done .life { color: var(--faint); }
+.bk.block .mk { color: var(--ac); }
+.bk.group { min-height: 36px; margin-top: 10px; font-size: 12px; letter-spacing: .02em; color: var(--mu); }
+.bk.goalhead { min-height: 48px; padding-left: 14px; font-size: 19px; font-weight: 500; letter-spacing: -.01em; color: var(--fg); }
+.section.goal.done .goalhead { color: var(--mu); }
+.tkrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.bk .due.late { color: var(--adv); }
+.bk .out { flex: 0 0 auto; display: none; gap: 4px; }
+.bk:hover .out, .bk .out:focus-within { display: inline-flex; }
+.bk .out button { font-size: 12px; color: var(--mu); min-height: 28px; padding: 0 8px; border-radius: 8px; }
+.bk .out button:hover { color: var(--fg); background: var(--tint); }
+.bk .after { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk .after:hover { color: var(--fg); }
+.bk .open { color: var(--ac); }
+.tknote { padding: 12px 14px; border-radius: 10px; background: var(--tint); max-height: 480px; overflow: auto; }
+.tklink { text-align: left; } .tklink:hover { color: var(--fg); }
+.tkwait { justify-content: space-between; }
+/* Select, drag and drop. The square shows the status at rest and becomes a box to tick on hover, or while some are picked. */
+.bk .mk i { display: none; }
+.bk .mk:not(:has(.life)) i, .bk:hover .mk i, .tkpicking .bk .mk i { display: block; }
+.bk:hover .mk .life, .tkpicking .bk .mk .life { display: none; }
+.bk.sel { background: var(--tint); color: var(--fg); }
+.bk.sel .mk i { border-color: var(--ac); background: var(--ac); box-shadow: inset 0 0 0 1.5px var(--bg); }
+.bk[draggable="true"] { position: relative; }
+.bk.lifted { opacity: .4; }
+.bk.before { box-shadow: inset 0 2px 0 var(--ac); }
+.bk.after { box-shadow: inset 0 -2px 0 var(--ac); }
+.bk.into { box-shadow: inset 0 0 0 1.5px var(--ac); }
+.bk .ants { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.bk .ants rect { x: 1px; y: 1px; width: calc(100% - 2px); height: calc(100% - 2px); fill: none; stroke: var(--ac); stroke-width: 1.5;
+  stroke-dasharray: 5 5; animation: tkants 1.6s linear infinite; }
+@keyframes tkants { to { stroke-dashoffset: -20; } }
+.tkloose { display: none; justify-content: center; margin-top: 16px; min-height: 48px; border: 1px dashed var(--faint); font-size: 12px; color: var(--mu); }
+.tkdrag .tkloose { display: flex; }
+.tkbar { display: flex; align-items: center; gap: 16px; margin: 0 14px 16px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--tint); font-size: 13px; }
+.tkbar .inline { margin-left: auto; }

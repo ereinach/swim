@@ -1,0 +1,18 @@
+/* The sources a reply drew on (consulted.js): one line per category, opened into its list. */
+.consulted { padding-top: 10px; display: flex; flex-direction: column; gap: 2px; color: var(--mu); }
+.srccat > summary { list-style: none; cursor: pointer; display: flex; gap: 10px; align-items: baseline; padding: 2px 0; min-width: 0; }
+.srccat > summary::-webkit-details-marker { display: none; }
+.srccat > summary::before { content: '›'; width: 8px; transition: transform .15s; }
+.srccat[open] > summary::before { transform: rotate(90deg); }
+.srccat.outer:first-of-type, .srccat.inner + .srccat.outer { margin-top: 6px; }
+.srclabel { color: var(--fg, currentColor); min-width: 120px; }
+.srccat.outer .srclabel::after { content: ' ↗'; color: var(--mu); }
+.srccount { white-space: nowrap; }
+.srcpeek { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; opacity: .75; }
+.srccat[open] .srcpeek { visibility: hidden; }
+.srccat ul { list-style: none; margin: 2px 0 8px 18px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.srccat li { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.srccat li > a, .srccat li > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srccat a { color: var(--ac); }
+.srcmark { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--mu); }
+.srcmark.read { background: var(--ac); border-color: var(--ac); }

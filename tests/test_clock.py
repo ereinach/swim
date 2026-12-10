@@ -1,0 +1,121 @@
+import shutil
+from datetime import datetime, timedelta
+
+import pytest
+
+from swim import agent, auth, clock, records, store
+
+H = {"X-Swim": "1"}
+REAL_WHICH = shutil.which
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("SWIM_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(auth, "peek", lambda: None)
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **kw: None if name == "claude" else REAL_WHICH(name, *a, **kw))
+    store.init()
+    return tmp_path
+
+
+def at(s: str) -> datetime:
+    return records.when(s)
+
+
+def test_a_task_has_a_due_day(home):
+    t = records.create("zero", "task", {"title": "Send the deck", "due": "2026-11-20"})
+    assert t["fields"]["due"] == "2026-11-20"
+    with pytest.raises(records.Refused, match="due"):
+        records.create("zero", "task", {"title": "Send the deck", "due": "next friday"})
+
+
+def test_an_event_is_a_record_that_must_make_sense(home):
+    e = records.create("zero", "event", {"title": "Call Paul", "start": "2026-11-14T10:00"})
+    assert e["fields"]["owner"] == "you" and e["fields"]["alert"] == 0 and e["fields"]["done"] is False
+    for fields, why in [({"title": "Call Paul", "start": "Thursday"}, "a time is written"),
+                        ({"title": "Call Paul", "start": "2026-11-14T10:00", "end": "2026-11-14T09:00"}, "ends after"),
+                        ({"title": "Call Paul", "start": "2026-11-14T10:00", "alert": -5}, "alert"),
+                        ({"title": "Call Paul", "start": "2026-11-14T10:00", "owner": "paul"}, "owner")]:
+        with pytest.raises(records.Refused, match=why):
+            records.create("zero", "event", fields)
+
+
+def test_an_owners_alert_fires_once_and_waits_for_an_answer(home):
+    t = store.create_thread("zero", "Prepare the call")
+    e = records.create("zero", "event", {"title": "Call Paul", "start": "2026-11-14T10:00", "alert": 15, "thread": t["id"]})
+    assert clock.tick(at("2026-11-14T09:44")) == 0
+    assert clock.tick(at("2026-11-14T09:45")) == 1
+    assert clock.tick(at("2026-11-14T09:46")) == 0  # once
+    [a] = clock.alerts()
+    assert a["id"] == e["id"] and a["title"] == "Call Paul" and not a["late"]
+    assert store.get_thread("zero", t["id"])["needs_you"]
+    clock.answer("zero", e["id"], "seen")
+    assert clock.alerts() == []
+
+
+def test_a_snoozed_alert_comes_back_and_done_ends_it(home, monkeypatch):
+    now = datetime.now().astimezone()
+    e = records.create("zero", "event", {"title": "Water the plants", "start": now.strftime("%Y-%m-%dT%H:%M")})
+    assert clock.tick(now + timedelta(minutes=1)) == 1
+    clock.answer("zero", e["id"], "snooze", 10)
+    assert clock.alerts() == []
+    clock.tick(datetime.now().astimezone() + timedelta(minutes=11))
+    assert [a["id"] for a in clock.alerts()] == [e["id"]]
+    clock.answer("zero", e["id"], "done")
+    assert clock.alerts() == [] and records.get("zero", "event", e["id"])["fields"]["done"]
+
+
+def test_moving_an_event_makes_it_due_again(home):
+    e = records.create("zero", "event", {"title": "Call Paul", "start": "2026-11-14T10:00"})
+    clock.tick(at("2026-11-14T10:00"))
+    clock.answer("zero", e["id"], "seen")
+    records.update("zero", "event", e["id"], {"start": "2026-11-15T10:00"})
+    assert clock.tick(at("2026-11-14T12:00")) == 0
+    assert clock.tick(at("2026-11-15T10:00")) == 1
+
+
+def test_missed_while_asleep_fires_late_but_not_when_days_old(home):
+    records.create("zero", "event", {"title": "Call Paul", "start": "2026-11-14T10:00"})
+    records.create("zero", "event", {"title": "Old meeting", "start": "2026-11-01T10:00"})
+    records.create("zero", "event", {"title": "Just shown", "start": "2026-11-14T08:00", "alert": None})
+    assert clock.tick(at("2026-11-14T12:00")) == 1
+    [a] = clock.alerts()
+    assert a["title"] == "Call Paul" and a["late"]
+
+
+def test_an_agents_event_comes_back_to_it_in_its_thread(home, monkeypatch):
+    started = []
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: started.append(tid))
+    t = store.create_thread("zero", "Watch the client")
+    records.create("zero", "event", {"title": "Has the client answered?", "start": "2026-11-14T10:00",
+                                     "owner": "agent", "note": "Check the inbox; tell the owner if not.", "thread": t["id"]})
+    assert clock.tick(at("2026-11-14T10:00")) == 1
+    m = store.get_thread("zero", t["id"])["messages"][-1]
+    assert m["who"] == clock.WHO and m["pending"] and "Check the inbox" in m["text"]
+    assert started == [t["id"]] and clock.alerts() == []  # not the owner's
+
+
+def test_an_agents_event_with_no_thread_starts_one(home, monkeypatch):
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: None)
+    e = records.create("zero", "event", {"title": "Recheck the build", "start": "2026-11-14T10:00", "owner": "agent"})
+    clock.tick(at("2026-11-14T10:05"))
+    tid = records.get("zero", "event", e["id"])["fields"]["thread"]
+    assert tid and "Recheck the build" in store.get_thread("zero", tid)["messages"][0]["text"]
+
+
+def test_alerts_api(home):
+    from fastapi.testclient import TestClient
+    from swim import server
+    with TestClient(server.app) as c:
+        r = c.post("/api/ws/zero/records/event", json={"fields": {"title": "Call Paul", "start": "2026-11-14T10:00"}}, headers=H)
+        assert r.status_code == 200, r.text
+        clock.tick(at("2026-11-14T10:00"))
+        [a] = c.get("/api/alerts").json()
+        assert c.post(f"/api/ws/zero/alerts/{a['id']}", json={"do": "maybe"}, headers=H).status_code == 400
+        assert c.post(f"/api/ws/zero/alerts/{a['id']}", json={"do": "seen"}, headers=H).json() == {"ok": True}
+        assert c.get("/api/alerts").json() == []
+
+
+def test_agents_are_told_where_events_go(home):
+    p = agent.system_prompt(store.workspace("zero"), 4747)
+    assert "## Calendar" in p and "records/event" in p and "nowhere else" in p and "due" in p

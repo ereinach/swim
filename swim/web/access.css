@@ -1,0 +1,33 @@
+.page.wide { max-width: none; }
+.gridbox { --what: 340px; --cell: 104px; }
+.gridbox .line.grid { min-width: calc(var(--what) + var(--n) * var(--cell)); }
+/* #main's padding is 44px on top: the header sticks to its very top edge. Its names follow the lines sideways (--x). */
+.gridhead { position: sticky; top: -44px; z-index: 2; overflow: hidden; background: var(--bg); }
+.gridhead .cells { transform: translateX(var(--x, 0)); }
+.gridhead .line.grid > .what { position: relative; align-self: stretch; }
+.line.grid > .what { box-shadow: 12px 0 10px var(--bg); }   /* a column half under the names fades out */
+.gridbody { overflow-x: auto; }
+.line.grid { align-items: center; padding: 10px 0; }
+.line.grid > .what { flex: 1 0 var(--what); position: sticky; left: 0; z-index: 1; background: var(--bg); display: flex; flex-direction: column; gap: 4px; padding-right: 12px; }
+.line.grid .top, .line.grid .sub { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line.grid .top > span[data-alias] { overflow: hidden; text-overflow: ellipsis; }
+.line.grid .top > span[data-alias]:has(input) { overflow: visible; flex: 1; }
+.line.grid .sub { font-size: 13px; }
+.line.grid .sub > .mu { overflow: hidden; text-overflow: ellipsis; }
+.line.grid .sub > .fix.via { margin-left: -10px; padding: 0 2px; }
+.line.grid > .cells { flex: 0 0 auto; display: flex; }
+.line.grid .cell { width: var(--cell); display: flex; justify-content: center; }
+.line.grid label.cell { cursor: pointer; }
+.line.grid label.cell:has(input:disabled) { cursor: default; opacity: .45; }
+.line.grid.names { min-height: 0; padding: 12px 0 6px; border-top: 0; }
+.line.grid.names .cell { display: block; padding: 0 6px; font-size: 12px; color: var(--mu); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the accounts of one identity, under its name: the tick on that line ticks them all */
+.line.grid.group { min-height: 0; padding: 22px 0 8px; }
+.line.grid.group .top b { font-weight: 600; }
+.line.grid.group .top .mu { font-size: 13px; }
+.gridbody > .line.grid:first-child { border-top: 0; }
+/* one column: no header, the tick before the name */
+.gridbox.one { --what: 0px; --cell: 36px; }
+.gridbox.one .line.grid > .cells { order: -1; }
+.gridbox.one .line.grid .cell { justify-content: flex-start; }
+.gridbox.one .line.grid > .what { box-shadow: none; }

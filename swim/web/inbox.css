@@ -1,0 +1,51 @@
+/* inbox */
+.section { padding-bottom: 32px; }
+.section > .label { padding: 0 14px 10px; font-size: 12px; letter-spacing: .02em; color: var(--mu); }
+.section.hot > .label { color: var(--ac); font-weight: 500; }
+.row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: 10px; text-align: left; color: var(--mu); }
+.row:hover { background: var(--tint); color: var(--mu); }
+.section.hot .row { background: var(--tint); }
+.section.hot .row + .row { margin-top: 6px; }
+.row .from { flex: 0 0 140px; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.row .mark { flex: 0 0 10px; display: flex; align-items: center; justify-content: center; }
+.row .from .nm, .row .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .ctxb { flex: 0 0 auto; display: none; align-items: center; gap: 5px; margin-left: -2px; color: var(--mu); }
+.row .ctxb .cond { font-size: 12px; }
+.row .ctxb .warnicon { width: 12px; height: 12px; }
+.row .ctxb.warn .cond { color: var(--adv); }
+.row .msgb { flex: 0 0 auto; display: none; align-items: center; gap: 4px; margin-left: -4px; color: var(--mu); }
+.row .msgb .cond { font-size: 12px; }
+.row .text { flex: 1 1 0; min-width: 0; }
+.row .text { display: flex; gap: 12px; }
+.row .title { flex: 0 1 auto; max-width: 55%; color: var(--soft); }
+.row .title, .row .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .preview { flex: 1 1 0; min-width: 0; }
+.row.unread .from, .row.unread .title { color: var(--fg); font-weight: 500; }
+/* A thread's title (threadLook, inbox.js): white while not finished, bold when it waits on the owner, italic when ready to archive. */
+.row.look-open .title, .row.look-asks .title { color: var(--fg); }
+.row.look-asks .title { font-weight: 700; }
+.row.look-ready .title { font-style: italic; font-weight: 400; }
+/* untouched for 7 days: red, never bold (even when it waits on the owner) */
+.row.look-stale .title { color: var(--adv); font-weight: 400; }
+.row .time { flex: 0 0 72px; text-align: right; }
+.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding: 0 14px; color: var(--mu); }
+/* Mail's panels, Gmail's tabs, above the list */
+.panels { display: flex; gap: 6px; padding: 0 8px 28px; }
+.panels button { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; color: var(--mu); }
+.panels button:hover { background: var(--tint); }
+.panels button.on { background: var(--tint); color: var(--fg); font-weight: 500; }
+.panels .cond { font-size: 12px; color: var(--ac); }
+#list #mailmore { display: block; margin: 14px auto 8px; padding: 6px 14px; font-size: 13px; }   /* the older conversations of a panel, a page at a time (inbox.js) */
+
+body.ctrl .row .ctxb, body.ctrl .row .msgb { display: flex; }
+/* the row's service icon (mail, LinkedIn, an agent's state) is one colour: the workspace's accent; Life's icons move while an agent works */
+.row .mark, .row .mark .life { color: var(--ac); }
+.row:not(.unread) .mark { opacity: .7; }
+/* What a thread needs of the owner (whyIcon, inbox.js): a small icon left of the title, in the workspace's colour; red when it broke. */
+.why { flex: 0 0 auto; display: inline-flex; align-items: center; align-self: center; color: var(--ac); }
+.why svg { width: 12px; height: 12px; }
+.why-error, .why-blocked { color: var(--adv); }
+.trow .nm .why { margin-right: 6px; vertical-align: -1px; }
+.msearch { padding: 0 8px 18px; }
+.msearch input { width: 100%; max-width: 420px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; }
+.msearch input:focus { outline: none; border-color: var(--ac); }

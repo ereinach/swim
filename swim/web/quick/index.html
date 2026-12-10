@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Swim · Quick bar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Kode+Mono:wght@400;500&display=swap">
+<!-- The desktop page's styles for a conversation and its cards, then the bar's own. -->
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/thread.css">
+<link rel="stylesheet" href="/across.css">
+<link rel="stylesheet" href="/blocks.css">
+<link rel="stylesheet" href="/actions.css">
+<link rel="stylesheet" href="/figures.css">
+<link rel="stylesheet" href="/compose.css">
+<link rel="stylesheet" href="/cards.css">
+<link rel="stylesheet" href="/sources.css">
+<link rel="stylesheet" href="/consulted.css">
+<link rel="stylesheet" href="/voice.css">
+<link rel="stylesheet" href="/quick/quick.css">
+</head>
+<body class="quick">
+<div class="qbar" id="qbar">
+  <form class="qask" id="qask">
+    <span class="qface" id="qface" aria-hidden="true"></span>
+    <div class="qmain">
+      <div id="files" class="files" hidden></div>
+      <textarea id="say" rows="1" placeholder="Ask Zero" aria-label="Ask Zero" spellcheck="true"></textarea>
+    </div>
+    <button type="button" class="qmic" id="qattach" title="Attach files (⌘U) · Shift: a folder" aria-label="Attach files or a folder">+</button>
+    <input type="file" id="qfile" multiple hidden>
+    <input type="file" id="qdir" webkitdirectory hidden>
+    <button type="button" class="qmic" id="qmic" title="Talk (⌘N)" aria-label="Talk"></button>
+  </form>
+  <!-- Go to: what the words typed match across Swim, before anything is asked (quick.js, quick.find) -->
+  <ol class="qgo" id="qgo" role="listbox" aria-label="Go to" hidden></ol>
+  <div class="qbody" id="qbody" hidden>
+    <div class="msgs" id="msgs" aria-live="polite"></div>
+  </div>
+  <footer class="qfoot" id="qfoot">
+    <span class="mu" id="qhint">Zero sees every workspace · ⌘N talk · esc close</span>
+    <span class="qacts" id="qacts" hidden>
+      <button type="button" class="pill" id="qnew" title="Start a new conversation">New</button>
+      <button type="button" class="pill" id="qopen" title="Open it in Swim">Open in Swim</button>
+      <button type="button" class="pill on" id="qkeep" title="Zero starts a thread in the workspace it is about, or keeps it in Zero">Make it a thread</button>
+    </span>
+  </footer>
+</div>
+<div id="alerts" role="region" aria-label="Alerts" aria-live="polite"></div>
+<!-- The desktop page's renderers, as the phone's page loads them (m/index.html). quick.js comes last. -->
+<script src="/life.js"></script>
+<script src="/sources.js"></script>
+<script src="/consulted.js"></script>
+<script src="/commands.js"></script>
+<script src="/projector.js"></script>
+<script src="/figures.js"></script>
+<script src="/compose.js"></script>
+<script src="/cards.js"></script>
+<script src="/blocks.js"></script>
+<script src="/actions.js"></script>
+<script src="/calls.js"></script>
+<script src="/core.js"></script>
+<script src="/inbox.js"></script>
+<script src="/agents.js"></script>
+<script src="/signin.js"></script>
+<script src="/approvals.js"></script>
+<script src="/thread.js"></script>
+<script src="/across.js"></script>
+<script src="/archive.js"></script>
+<script src="/attachments.js"></script>
+<script src="/pulse.js"></script>
+<script src="/voice.js"></script>
+<script src="/quick/quick.js"></script>
+</body>
+</html>

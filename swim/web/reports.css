@@ -1,0 +1,13 @@
+/* A report to Swim's makers (reports.js). The rows are the email's (compose.css). */
+.block.report { gap: 0; }
+.block.report .lab { margin-bottom: 8px; }
+.block.report textarea { width: 100%; margin: 12px 0; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14px;
+  line-height: 1.55; resize: vertical; outline: none; field-sizing: content; min-height: 5em; }
+.block.report .rctx { font-size: 12px; color: var(--soft); padding: 6px 0; border-top: .5px solid var(--line); }
+.block.report .rtaken { font-size: 12px; padding: 4px 0 8px; color: var(--ac); }
+.block.report .rtaken.none { color: var(--mu); }
+.block.report .rlike { display: flex; flex-direction: column; gap: 4px; font-size: 13px; padding: 4px 0 8px; }
+.block.report .rlike .pill { padding: 1px 10px; font-size: 12px; }
+.block.report .rtoken { display: flex; flex-direction: column; gap: 6px; font-size: 13px; padding: 4px 0 10px; }
+.block.report .rtoken input { flex: 1 1 220px; min-width: 0; padding: 6px 8px; border: .5px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; }
+.block.report .rstate { font-size: 12px; }

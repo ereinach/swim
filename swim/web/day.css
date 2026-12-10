@@ -1,0 +1,47 @@
+/* The owner's day (day.js): the morning box and the take-over on the hour, over everything; the page "My day",
+   alone in its window; the guardian's words, as they are said. */
+#dayover { position: fixed; z-index: 40; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.daysheet { gap: 16px; }
+.daysheet button:disabled { opacity: .35; cursor: not-allowed; }
+.daysheet textarea, .daypage textarea { resize: vertical; font: inherit; flex: 0 0 auto; height: auto; min-height: 0; width: 100%; }
+.dayin { position: relative; }
+.dayin .cmdmenu { left: 0; top: calc(100% + 6px); bottom: auto; width: 420px; }
+.daygoals, .daychecks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.daygoals label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.daygoals input { margin-top: 4px; }
+.daygoals li.done > label > span > span:first-child,
+.daygoals label:has(input:checked) > span > span:first-child { text-decoration: line-through; color: var(--mu); }
+.daygoals .small, .daychecks .small { font-size: 12px; }
+.daygoals .dayseen { color: var(--ac); }
+.daychecks li { display: flex; gap: 12px; }
+/* the day's list grouped under the goals of the week; a row with its buttons; the postponed, counted */
+.daygroup { display: flex; flex-direction: column; gap: 10px; }
+.daygroup > .daygoals { padding-left: 14px; border-left: 1px solid var(--line); }
+.dayweek { display: flex; align-items: center; gap: 10px; }
+.dayweek label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.dayweek b { font-weight: 600; }
+.daygroup.done .dayweek label b, .dayweekdone { text-decoration: line-through; color: var(--mu); }
+.dayweekdo { display: inline-flex; gap: 2px; opacity: 0; }
+.dayweek:hover .dayweekdo, .dayweekdo:focus-within { opacity: 1; }
+.dayweekdo button { width: 24px; height: 24px; border-radius: 6px; color: var(--mu); }
+.dayweekdo button:hover { background: var(--tint); color: var(--fg); }
+.daygoals li.dayrow { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.dayfate { display: inline-flex; gap: 12px; flex-wrap: wrap; }
+.daygoals .dayfate label { align-items: center; gap: 5px; font-size: 13px; }
+.daygoals .dayfate input { margin: 0; }
+.daychip { min-height: 26px; padding: 0 10px; font-size: 12px; }
+.daycount { color: var(--ac); }
+h2 .daycount { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--tint); font-size: 13px; font-weight: 500; }
+.daysaid { position: fixed; z-index: 39; right: 20px; bottom: 20px; max-width: 380px; display: flex; flex-direction: column; gap: 4px;
+  padding: 12px 16px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 8px 30px rgb(0 0 0 / .15); cursor: pointer; }
+
+/* My day, alone: no bar, no rail, no dock, no projector */
+body.solo #app { display: block; }
+body.solo #bar, body.solo #rail, body.solo #dock, body.solo #projector, body.solo #health { display: none !important; }
+body.solo #main { height: 100vh; height: 100dvh; padding-top: 32px; }
+
+/* its settings, in the Guardian tab of Settings */
+#aprefs textarea { height: 84px; min-height: 0; font: inherit; resize: vertical; width: 100%; }
+#aprefs .line:has(textarea) { align-items: flex-start; }
+#aprefs .line:has(textarea) > .on { padding-top: 10px; }

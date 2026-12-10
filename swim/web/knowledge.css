@@ -1,0 +1,35 @@
+/* Knowledge: a narrow tree of markdown files on the left, the open file on the right.
+   Rows are the thread list's (.trow); a folder is a <details> whose summary is a row. */
+.kpage { flex-grow: 1; display: flex; min-width: 0; }
+.kpage > .page { min-width: 0; }
+.ktree { flex: 0 0 240px; min-width: 0; align-self: flex-start; position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px;
+  max-height: calc(100dvh - 130px); overflow-y: auto; scrollbar-width: none; padding: 0 8px 16px 8px; margin-right: 24px; }
+.ktree::-webkit-scrollbar { display: none; }
+.ktree > * { flex-shrink: 0; }   /* a tree taller than the pane scrolls; it never squeezes its labels */
+.ktree .label { padding: 10px; font-size: 12px; letter-spacing: .02em; color: var(--mu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ktree .trow { min-height: 30px; padding-left: calc(28px + var(--depth, 0) * 14px); }
+.ktree summary.trow { padding-left: calc(10px + var(--depth, 0) * 14px); gap: 8px; cursor: pointer; list-style: none; }
+.ktree summary.trow::-webkit-details-marker { display: none; }
+.ktree .trow[aria-current] { background: var(--tint); }
+.ktree .trow[aria-current] .nm { color: var(--fg); }
+.ktree .chev { flex: 0 0 auto; width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+  opacity: .6; transition: transform .12s; }
+.ktree details[open] > summary .chev { transform: rotate(90deg); }
+.kname { flex: 1 1 200px; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpick { padding-top: 32px; }
+.kimg { max-width: 100%; border-radius: 10px; align-self: flex-start; }
+.kpre { margin: 0; padding: 14px 16px; border-radius: 10px; background: var(--tint); overflow-x: auto; font: 13px/1.6 'IBM Plex Mono', monospace; white-space: pre-wrap; }
+a.pill { display: inline-flex; align-items: center; text-decoration: none; }
+.ktree .kdrophint { display: none; }
+.kpage.kdrop .ktree { outline: 1.5px dashed var(--ac); outline-offset: -2px; border-radius: 10px; }
+.kpage.kdrop .kdrophint { display: flex; }
+.ktree .kinto { background: color-mix(in srgb, var(--ac) 22%, transparent); }
+.kback { display: none; }
+@media (max-width: 760px) {   /* small screens: the tree alone, or the file alone */
+  .ktree { flex: 1 1 auto; margin-right: 0; position: static; max-height: none; }
+  .kpage > .page { display: none; }
+  .kpage.open > .page { display: flex; }
+  .kpage.open > .ktree { display: none; }
+  .kback { display: inline-flex; }
+}
+.body.doc { color: var(--fg); }

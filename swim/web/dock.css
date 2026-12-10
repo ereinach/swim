@@ -1,0 +1,192 @@
+/* dock: the chat and the process panel float together at the bottom of every page.
+   Opened things (a terminal's output, the shortcut form) sit above them. */
+#dock {
+  position: fixed; z-index: 5; left: calc(var(--vw) / 2); bottom: 16px; transform: translateX(-50%);
+  width: max-content; max-width: min(1060px, calc(var(--vw) - 32px));
+  display: flex; flex-direction: column; gap: 8px;
+}
+#dock.wide { width: min(1060px, calc(var(--vw) - 32px)); max-width: none; }
+#dockrow { display: flex; align-items: stretch; justify-content: center; gap: 8px; }
+#chat, #dockbar, #dockview:not(:empty), #dockadd:not(:empty) {
+  border: .5px solid var(--frame); border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 34px rgb(0 0 0 / .16);
+}
+#chatcol { flex: 0 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }   /* the queue, then the chat */
+#chatcol:has(> #chat[hidden]) { display: none; }
+#chat { flex: 1 1 auto; min-width: 0; gap: 8px; padding: 4px 5px 4px 16px; }
+#dock.wide #chatcol { flex: 1 1 58%; }
+#dock.wide #dockbar { flex: 0 1 auto; max-width: 42%; }
+/* Placed by dock.js place(): from the page's left edge to the right margin. The chat part is
+   as wide as the conversation in a chat and small elsewhere; the process panel takes the rest. */
+#dock.fit { left: var(--cl); transform: none; width: calc(var(--vw) - var(--cl) - 16px); max-width: none; }
+#dock.fit #dockrow { justify-content: flex-start; }
+#dock.fit #chatcol { flex: 0 0 var(--cw); }
+#dock.fit #dockbar { flex: 1 1 0; max-width: none; }
+#dock.fit.stack #dockrow { flex-direction: column-reverse; align-items: stretch; }
+#dock.fit.stack #chatcol { flex: 0 0 auto; width: var(--cw); }
+#dock.fit.stack #dockbar { flex: 0 0 auto; }
+#dock.fit #dockview:not(:empty), #dock.fit #dockadd:not(:empty) { align-self: stretch; width: auto; }
+#dockbar { flex: 0 1 auto; min-width: 0; min-height: 44px; }
+/* Beside the chat, the process panel keeps the height of a one-line chat (.composer: 44px + padding and border),
+   on its bottom edge: it does not grow with the box, nor with the queue above it. */
+#dock:not(.stack) #dockbar { align-self: flex-end; height: 53px; }
+@media (max-width: 640px) {
+  #dock, #dock.wide { width: calc(var(--vw) - 32px); }
+  #dockrow { flex-direction: column-reverse; align-items: stretch; }
+  #chatcol, #dock.wide #chatcol { flex: 0 0 auto; }
+  #dock #dockbar { align-self: stretch; height: auto; }
+  #dock.wide #dockbar { max-width: none; }
+}
+#dock[hidden] { display: none; }
+/* One line: when there are too many terminals to fit, the panel scrolls sideways. */
+#dockbar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 13px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#dockbar::-webkit-scrollbar { display: none; }
+#dockbar .act { position: relative; display: flex; align-items: center; justify-content: center; width: 10px; height: 10px; }
+#dockbar .kill { display: none; position: absolute; inset: -9px; align-items: center; justify-content: center; border-radius: 6px; font-size: 22px; font-weight: 400; line-height: 1; color: var(--adv); }
+#dockbar .kill:hover { background: color-mix(in srgb, var(--adv) 18%, transparent); }
+.hold-opt #dockbar .act .life { visibility: hidden; }
+.hold-opt #dockbar .act .kill { display: flex; }
+#dockbar button { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 32px; max-width: 280px; padding: 0 10px; border-radius: 8px; white-space: nowrap; }
+#dockbar button:hover, #dockbar button.on { background: var(--tint); }
+#dockbar .term.run .nm, #dockbar button.on .nm { color: var(--fg); }
+#dockbar .term.run .nm { font-weight: 500; }
+#dockbar .nm, #dockbar .where { overflow: hidden; text-overflow: ellipsis; }
+#dockbar .where { flex: 0 1 auto; max-width: 130px; font-size: 12px; color: var(--mu); }
+#dockbar .num { font-size: 12px; color: var(--ac); }
+#dockbar .pulse { flex: 0 0 7px; }
+#dockbar .cut svg { flex: 0 0 auto; opacity: .7; }
+#dockbar .plus { position: sticky; right: 0; background: var(--bg); margin-left: auto; width: 32px; justify-content: center; padding: 0; font-size: 18px; line-height: 1; }
+#dockview:not(:empty), #dockadd:not(:empty) { align-self: center; width: min(920px, calc(var(--vw) - 32px)); }
+#dockview .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding: 8px 12px 4px 16px; font-size: 13px; }
+#dockview .what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+#dockview .what b { font-weight: 500; }
+#dockview code, #dockadd code { font: 12px 'IBM Plex Mono', monospace; }
+#dockview .what code { color: var(--soft); overflow-wrap: anywhere; }
+#dockview .acts { display: flex; gap: 20px; margin-left: auto; }
+#dockview .link { color: var(--ac); min-height: 0; }
+#dockterm { height: min(360px, 46vh); padding: 4px 6px 12px 16px; overflow: hidden; }
+#dockterm .xterm { height: 100%; }
+#dockterm .xterm-viewport { background: transparent !important; scrollbar-width: thin; }
+#dockadd .apps { display: flex; flex-wrap: wrap; gap: 8px; }
+#dockadd:not(:empty) {
+  border: .5px solid var(--frame); border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 34px rgb(0 0 0 / .16);
+}
+#dockout {
+  margin: 0; padding: 8px 16px 14px; height: min(320px, 42vh); overflow: auto; outline-offset: -3px;
+  font: 12px/1.55 'IBM Plex Mono', monospace; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+#dockadd:not(:empty) { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; font-size: 13px; }
+#dockadd .line { min-height: 40px; border-top: 0; border-bottom: 1px solid var(--line); }
+#dockadd form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+#dockadd .field { flex: 3 1 260px; width: auto; padding: 9px 14px; border-radius: 10px; }
+#dockadd .field[name="name"] { flex: 1 1 130px; }
+#dockadd label { display: flex; align-items: center; gap: 8px; color: var(--soft); white-space: nowrap; }
+#dockadd input[type="checkbox"] { accent-color: var(--ac); }
+#dockadd .note { max-width: none; }
+
+/* the chat: documents going with the next message, the model, and where to drop a document */
+#chat { position: relative; z-index: 1; flex-wrap: wrap; }   /* above the process panel: the model menu opens over it */
+#chat .files { order: -1; flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 2px; }
+#chat .files[hidden] { display: none; }
+/* the queue: replies waiting for the turn to end, numbered, in a card of its own just above the chat and a little narrower.
+   On hover a line shows its actions: send now, edit, delete, and the handle to drag it to another place. */
+#queue { align-self: center; width: calc(100% - 28px); margin: 0; padding: 4px 4px 4px 28px; color: var(--mu); font-size: 12.5px;
+  border: .5px solid var(--frame); border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 6px 20px rgb(0 0 0 / .12); }
+#queue[hidden] { display: none; }
+#queue li { padding-left: 2px; }
+#queue .row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 1px 2px 1px 6px; border-radius: 6px; color: var(--soft); }
+#queue li:hover .row, #queue li:focus-within .row { background: var(--tint); color: var(--fg); }
+#queue .tx { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#queue small { flex: 0 0 auto; color: var(--mu); font-size: 11px; }
+#queue .acts { flex: 0 0 auto; display: flex; gap: 1px; visibility: hidden; }
+#queue li:hover .acts, #queue li:focus-within .acts { visibility: visible; }
+#queue .acts button { display: flex; align-items: center; justify-content: center; width: 24px; min-height: 24px; padding: 0; border-radius: 6px; color: var(--mu); }
+#queue .acts button:hover { background: var(--frame); color: var(--fg); }
+#queue .acts .grip { cursor: grab; }
+#queue li.dragging { opacity: .4; }
+#queue li.over-up .row { box-shadow: inset 0 2px 0 var(--ac); }
+#queue li.over-down .row { box-shadow: inset 0 -2px 0 var(--ac); }
+.file { display: inline-flex; align-items: center; gap: 8px; max-width: 240px; min-height: 32px; padding: 3px 4px 3px 8px;
+  border: .5px solid var(--frame); border-radius: 8px; background: var(--bg); color: var(--soft); font-size: 12.5px; text-decoration: none; }
+.file img { width: 24px; height: 24px; object-fit: cover; border-radius: 4px; }
+.file .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.file small { flex: 0 0 auto; color: var(--mu); font-size: 11px; }
+.file button { min-height: 24px; width: 24px; border-radius: 6px; font-size: 16px; line-height: 1; }
+.file button:hover { background: var(--tint); }
+.file.busy { opacity: .6; }
+a.file { padding-right: 10px; }
+a.file:hover { border-color: var(--ac); }
+.msg.you .atts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding-top: 4px; }
+.msg.you .body + .atts { padding-top: 10px; }
+.atts a.file img { width: 40px; height: 40px; }
+.pickwrap { position: relative; flex: 0 0 auto; margin-bottom: 4px; }
+#pick { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
+#pick:hover, #pick[aria-expanded="true"] { background: var(--tint); color: var(--fg); }
+#pick.warn { color: var(--adv); }
+.pickwrap .menu { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 10px); width: 270px; padding: 6px;
+  display: flex; flex-direction: column; border: .5px solid var(--frame); border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 96%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 34px rgb(0 0 0 / .18); }
+.pickwrap .menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 7px 10px; border-radius: 8px; text-align: left; }
+.pickwrap .menu button .on { font-weight: 400; }
+.pickwrap .menu button small { font-size: 12px; color: var(--mu); }
+.pickwrap .menu button:hover, .pickwrap .menu button:focus-visible { background: var(--tint); }
+.pickwrap .menu button[aria-checked="true"] { background: var(--tint); }
+.pickwrap .menu button[aria-checked="true"] .on { font-weight: 500; }
+.pickwrap .menu .eff { margin-top: 6px; padding: 8px 4px 2px; border-top: .5px solid var(--line); }
+.pickwrap .menu .eff small { display: block; padding: 0 6px 6px; font-size: 12px; color: var(--mu); }
+.pickwrap .menu .eff [role="group"] { display: flex; flex-wrap: wrap; gap: 4px; }
+.pickwrap .menu .eff button { flex-direction: row; padding: 4px 9px; border-radius: 999px; font-size: 12px; border: .5px solid var(--line); }
+.pickwrap .menu .eff button[aria-checked="true"] { border-color: var(--fg); font-weight: 500; }
+.pickwrap .menu .ctx { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; padding: 10px 10px 6px; border-top: .5px solid var(--line); font-size: 12px; color: var(--mu); line-height: 1.45; }
+.pickwrap .menu .ctx .ring, .pickwrap .menu .ctx .warnicon { margin-top: 1px; }
+.pickwrap .menu .ctx.warn span { color: var(--fg); }
+#chat .dropnote { display: none; position: absolute; inset: 0; z-index: 2; align-items: center; justify-content: center; border-radius: inherit;
+  border: 1.5px dashed var(--ac); background: color-mix(in srgb, var(--bg) 92%, transparent); color: var(--fg); font-weight: 500; pointer-events: none; }
+#chat.dropping .dropnote { display: flex; }
+
+/* !! commands (commands.js): the menu that completes one as it is typed, and the tags on a message */
+.cmdmenu { position: absolute; z-index: 6; left: 8px; bottom: calc(100% + 10px); width: 320px; max-width: calc(100% - 16px); padding: 6px;
+  display: flex; flex-direction: column; border: .5px solid var(--frame); border-radius: 12px; background: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.cmdmenu[hidden] { display: none; }
+.cmdmenu button { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 7px 10px; border-radius: 8px; text-align: left; }
+.cmdmenu button b { font-weight: 500; }
+.cmdmenu button small { font-size: 12px; color: var(--mu); }
+.cmdmenu button.on, .cmdmenu button:hover { background: var(--tint); }
+.cmdmenu button.off b, .msg .cmd.off { text-decoration: line-through; opacity: .6; }
+/* the app's name in Settings, completed from Composio's services (app.js appFind) */
+.appfind { position: relative; display: flex; flex: 1 1 200px; min-width: 0; }
+.appfind .field { flex: 1 1 auto; width: 100%; }
+.appmenu { left: 0; top: calc(100% + 6px); bottom: auto; }
+.appmenu button { display: grid; grid-template-columns: 20px 1fr; column-gap: 10px; align-items: center; }
+.appmenu button img, .appmenu .nologo { grid-row: span 2; width: 20px; height: 20px; object-fit: contain; border-radius: 4px; }
+.msg .cmds { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; }
+.msg .cmd { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--frame); color: var(--mu); }
+
+/* the folder browser (folderpicker.js) */
+.fp-back { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
+.fp { width: min(860px, 94vw); height: min(560px, 88vh); display: flex; flex-direction: column; gap: 10px; background: var(--bg); border: .5px solid var(--frame); border-radius: 14px; padding: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+.fp-bar, .fp-foot { display: flex; align-items: center; gap: 8px; }
+.fp-bar #fppath { flex: 3; } .fp-bar #fpfilter { flex: 1; min-width: 80px; }
+.fp-main { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.fp-places { width: 150px; flex: none; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.fp-places button { text-align: left; padding: 6px 10px; border-radius: 8px; }
+.fp-places button:hover, .fp-places button.cur { background: var(--frame); }
+.fp-list { flex: 1; min-width: 0; display: flex; flex-direction: column; border: .5px solid var(--frame); border-radius: 10px; background: var(--tint); }
+.fp-head, .fp-row { display: grid; grid-template-columns: 1fr 130px; gap: 8px; padding: 6px 12px; }
+.fp-head { color: var(--mu); font-size: 12px; border-bottom: .5px solid var(--frame); }
+.fp-rows { flex: 1; overflow-y: auto; outline: none; }
+.fp-row { cursor: default; } .fp-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-row > span:last-child { color: var(--mu); }
+.fp-row:hover { background: var(--frame); } .fp-row.sel { background: var(--ac); color: var(--bg); } .fp-row.sel > span:last-child { color: inherit; }
+.fp-row.file { color: var(--mu); opacity: .6; }
+.fp-pick { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+/* the new folder's name, typed in its own row: readable on the page's colours, not on the selected row's */
+.fp-row #fpnewname { width: min(260px, 70%); padding: 3px 8px; border: .5px solid var(--frame); border-radius: 6px; background: var(--bg); color: var(--fg); outline: none; }
+.fp-row #fpnewname:focus { border-color: var(--ac); }
+.fp-row #fpnewerr { margin-left: 8px; color: var(--fg); }

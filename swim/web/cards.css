@@ -1,0 +1,20 @@
+/* Cards of a reply (cards.js): an event, a person, a comparison, a text revised. The rows of the event are the email's (compose.css). */
+.block.card.event { gap: 0; }
+.block.card.event .lab { margin-bottom: 8px; }
+.block.card.event textarea { width: 100%; margin: 10px 0; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; resize: vertical; outline: none; field-sizing: content; }
+.emrow.two input { flex: 0 1 auto; width: auto; }
+.emrow.two em { font-style: normal; color: var(--mu); font-size: 13px; }
+.block.card :disabled { color: var(--soft); opacity: 1; }
+.block.card .pill:disabled { opacity: .45; }
+.block.card .inline { display: flex; flex-wrap: wrap; align-items: center; }
+.block.contact .who2 { display: flex; align-items: center; gap: 12px; }
+.block.contact .links { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--soft); }
+.block.revise .text { font-size: 14px; line-height: 1.55; white-space: pre-wrap; display: flex; flex-direction: column; gap: 8px; }
+.block.revise .same { color: var(--soft); }
+.block.revise .change { padding: 8px 10px; border-radius: 8px; border: .5px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.block.revise .before { color: var(--mu); text-decoration: line-through; background: color-mix(in srgb, var(--adv) 8%, transparent); border-radius: 4px; padding: 2px 4px; }
+.block.revise .after { background: color-mix(in srgb, var(--ac) 12%, transparent); border-radius: 4px; padding: 2px 4px; }
+.block.revise .change.ok { border-color: var(--ac); }
+.block.revise .change.ok .before { display: none; }
+.block.revise .change.no .after { display: none; }
+.block.revise .change.no .before { text-decoration: none; color: var(--fg); background: transparent; }

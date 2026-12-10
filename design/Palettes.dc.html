@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workspace palettes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kode+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 1180px; box-sizing: border-box; padding: 48px 56px; display: flex; flex-direction: column; gap: 28px; background: #0E0E10; color: #ECECEE; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+  <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 24px">
+    <div style="font-size: 22px; font-weight: 500">One palette per workspace colour</div>
+    <div style="font-size: 13px; color: #A6A6AE">Left: the colour from the bank. It fades through a near-grey to a dark tone of the opposite hue.</div>
+  </div>
+  <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 18px">
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="11">
+      <div style="flex: 1 1 0; display: flex; align-items: stretch; gap: 28px">
+        <div style="flex: 0 0 170px; display: flex; flex-direction: column; justify-content: center; gap: 2px">
+          <div style="display: flex; align-items: baseline; gap: 10px"><span style="font-family: 'Kode Mono', monospace; font-size: 15px; font-weight: 500; color: {{r.label}}">{{r.num}}</span><span style="font-size: 15px; font-weight: 600">{{r.name}}</span></div>
+          <div style="font-family: 'Kode Mono', monospace; font-size: 12px; color: #A6A6AE">{{r.hex}}</div>
+        </div>
+        <div style="flex: 1 1 0; display: flex; border-radius: 12px; overflow: hidden">
+          <sc-for list="{{r.steps}}" as="s" hint-placeholder-count="10">
+            <div style="flex: 1 1 0; background: {{s}}"></div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    function h2r(hex) { var n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+    function css(c) { return 'rgb(' + Math.round(c[0]) + ', ' + Math.round(c[1]) + ', ' + Math.round(c[2]) + ')'; }
+    function hueOf(c) {
+      var r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, h = 0;
+      if (d === 0) return 0;
+      if (mx === r) h = ((g - b) / d) % 6; else if (mx === g) h = (b - r) / d + 2; else h = (r - g) / d + 4;
+      return (h * 60 + 360) % 360;
+    }
+    function hsl2rgb(h, s, l) {
+      var a = s * Math.min(l, 1 - l);
+      function f(n) { var k = (n + h / 30) % 12; return (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255; }
+      return [f(0), f(8), f(4)];
+    }
+    var names = ['Lambi', 'Kestrel', 'Paloma', 'Orso', 'Vela', 'Nori', 'Tamber', 'Quill', 'Brava', 'Fennel'];
+    var BANK = ['#C2F970', '#F72585', '#FBFF12', '#2EC4B6', '#6FFFE9', '#F6AE2D', '#B9FAF8', '#7209B7', '#4F772D', '#F95738'];
+    var dim = { '#7209B7': '#C08BEA', '#4F772D': '#9CC47A' };
+    var rows = [{ num: '00', name: 'Zero', hex: 'Neutral', pure: null, label: '#ECECEE' }].concat(names.map(function (n, i) {
+      return { num: ('0' + (i + 1)).slice(-2), name: n, hex: BANK[i], pure: BANK[i], label: dim[BANK[i]] || BANK[i] };
+    })).map(function (r) {
+      var A = r.pure ? h2r(r.pure) : [138, 138, 138];
+      var B = r.pure ? hsl2rgb((hueOf(A) + 172) % 360, 0.53, 0.17) : [43, 43, 43];
+      var steps = [];
+      for (var i = 0; i < 10; i++) steps.push(css(mix(A, B, i / 9)));
+      return Object.assign({}, r, { steps: steps });
+    });
+    return { rows: rows };
+  }
+}
+</script>
+</body>
+</html>

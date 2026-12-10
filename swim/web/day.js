@@ -1,0 +1,336 @@
+/* The owner's day (swim/day.py): the morning box that asks for the day's goals, the page "My day" (#/day, alone,
+   without the rail: a window of its own can show it), the take-over on the hour, and the guardian's voice.
+   Every half minute while the owner is here, the page asks the server what to show (`/day/look`).
+   Its settings are a group of the Guardian tab, in Settings only (dayPrefs). */
+'use strict';
+
+const DAY = { open: '', look: 0 };   /* the overlay on screen: 'morning' or 'hour' */
+
+/* ------------------------------------------------------------ the line's marks: #workspace, +task, @person, *goal of the week */
+/* The mark the caret is in, with what is typed after it, or null. A workspace is one word; a task or a person may
+   be several, up to the next mark. */
+function dayWord(el) {
+  const upto = el.value.slice(0, el.selectionStart);
+  const m = /(^|\s)(#)([\w-]*)$/.exec(upto) || /(^|\s)([+@*])([^#+@*\n]*)$/.exec(upto);
+  return m ? { start: upto.length - m[3].length - 1, mark: m[2], word: m[3].toLowerCase() } : null;
+}
+/* The workspace a line names, for the tasks `+` lists: those of it, or of all. */
+const dayLineWs = (line) => (/(^|\s)#([\w-]+)/.exec(line) || [])[2] || '';
+async function dayHits(el, w) {
+  const line = el.value.slice(0, el.selectionStart).split('\n').pop();
+  if (w.mark === '#') return S.workspaces.filter((x) => (x.id + ' ' + x.name).toLowerCase().includes(w.word))
+    .map((x) => ({ put: '#' + x.id, shown: '#' + x.id, about: x.name }));
+  if (w.mark === '*') {
+    const k = await api('/day/week').catch(() => ({ goals: [] }));
+    return k.goals.filter((g) => !g.done && g.text.toLowerCase().includes(w.word.trim())).map((g) => ({ put: '*' + g.text, shown: '*' + g.text, about: 'goal of the week' }));
+  }
+  if (w.mark === '+') {
+    const ws = dayLineWs(line);
+    const tasks = await api(`/day/tasks?ws=${encodeURIComponent(ws)}&q=${encodeURIComponent(w.word.trim())}`).catch(() => []);
+    return tasks.map((t) => ({ put: '+' + t.title, shown: '+' + t.title, about: `${t.workspace}${t.due ? ' · due ' + t.due : ''}`, ws: ws ? '' : t.workspace }));
+  }
+  const r = await api(`/people?q=${encodeURIComponent(w.word.trim())}&limit=8`).catch(() => ({ people: [] }));
+  return r.people.map((p) => ({ put: '@' + p.name, shown: '@' + p.name, about: [p.company, p.role].filter(Boolean).join(' · ') }));
+}
+/* Hook a text box to its menu: the arrows move, Tab or Enter takes the one picked, Escape closes. */
+function dayAttach(el, box) {
+  const M = { hits: [], pick: 0, at: -1 };
+  const close = () => { M.hits = []; box.hidden = true; };
+  const draw = () => {
+    if (!M.hits.length) return close();
+    box.innerHTML = M.hits.map((c, i) => `<button type="button" role="option" data-i="${i}" aria-selected="${i === M.pick}" class="${i === M.pick ? 'on' : ''}"><b>${esc(c.shown)}</b><small>${esc(c.about)}</small></button>`).join('');
+    box.hidden = false;
+    box.querySelectorAll('button').forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); M.pick = +b.dataset.i; take(); }; });
+  };
+  const take = () => {
+    const c = M.hits[M.pick];
+    if (!c) return close();
+    const end = el.selectionStart, rest = el.value.slice(end);
+    const put = c.put + (rest.startsWith(' ') ? '' : ' ');
+    let before = el.value.slice(0, M.at);
+    if (c.ws) {   /* a task of another workspace, on a line that names none: the line names it */
+      const cut = before.lastIndexOf('\n') + 1;
+      before = before.slice(0, cut) + `#${c.ws} ` + before.slice(cut);
+    }
+    el.value = before + put + rest;
+    el.selectionStart = el.selectionEnd = before.length + put.length;
+    close();
+  };
+  el.addEventListener('input', async () => {
+    const w = dayWord(el);
+    if (!w) return close();
+    const hits = await dayHits(el, w);
+    if (dayWord(el)?.start !== w.start) return;   /* typed on while it was asked */
+    M.hits = hits.slice(0, 8); M.at = w.start; M.pick = 0;
+    draw();
+  });
+  el.addEventListener('blur', close);
+  el.addEventListener('keydown', (e) => {
+    if (!M.hits.length || e.isComposing) return;
+    const n = M.hits.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { M.pick = (M.pick + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; draw(); }
+    else if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) take();
+    else if (e.key === 'Escape') close();
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+}
+const dayInput = (id, rows = 4) => `<div class="dayin"><div class="cmdmenu" id="${id}menu" role="listbox" hidden></div>
+  <textarea class="field" id="${id}" rows="${rows}" spellcheck="true" placeholder="#kestrel +Send the contract @Jane&#10;#paloma finish the deck for the board"></textarea></div>
+  <div class="note">One goal a line. <b>#</b> names its workspace, <b>+</b> a task of its backlog (or a new one), <b>@</b> someone of People, <b>*</b> the goal of the week it is under. Each line becomes a task due today.</div>`;
+const dayLines = (el) => el.value.split('\n').map((x) => x.trim()).filter(Boolean);
+
+/* ------------------------------------------------------------ the goals, as a list to tick */
+const dayTimes = (n) => (n ? `postponed ${n}×` : '');
+const dayGoal = (g, pick) => `<li class="${g.done ? 'done' : ''}"><label>
+    <input type="checkbox" data-goal="${esc(g.id)}" ${g.done ? 'checked' : ''} ${pick && g.done ? 'disabled' : ''}>
+    <span class="stack" style="gap:2px"><span>${esc(g.text)}</span>
+      <span class="mu small"><a href="#/w/${esc(g.workspace)}" data-ws>${esc(g.name)}</a>${g.who.length ? ' · ' + g.who.map(esc).join(', ') : ''}${g.times ? ' · ' + dayTimes(g.times) : ''}${g.seen.length ? ` · <span class="dayseen">${g.seen.map(esc).join(' · ')}</span>` : ''}</span></span></label></li>`;
+/* The day's list, grouped under the goals of the week, then what is under none. `pick`: in a sheet, where only the
+   groups that hold something show and the week's goals are read, not changed. */
+function dayGoals(d, pick) {
+  const week = d.week?.goals || [];
+  if (!d.goals.length && (pick || !week.length)) return '<div class="mu">Nothing on today\'s list yet.</div>';
+  const ids = new Set(week.map((k) => k.id));
+  const list = (gs) => (gs.length ? `<ul class="daygoals">${gs.map((g) => dayGoal(g, pick)).join('')}</ul>` : '');
+  const groups = week.map((k) => {
+    const under = d.goals.filter((g) => g.goal === k.id);
+    if (pick && !under.length) return '';
+    const n = under.filter((g) => g.done).length;
+    return `<div class="daygroup${k.done ? ' done' : ''}"><div class="dayweek">${pick ? `<b>${esc(k.text)}</b>` : `<label title="Tick it when the week's goal is reached"><input type="checkbox" data-week="${esc(k.id)}" ${k.done ? 'checked' : ''}><b>${esc(k.text)}</b></label>`}
+      <span class="mu small num">${under.length ? `${n}/${under.length} today` : 'nothing today'}</span>
+      ${pick ? '' : `<span class="dayweekdo"><button data-weekadd="${esc(k.text)}" title="Add a todo under this goal" aria-label="Add a todo under this goal">+</button><button data-weekdrop="${esc(k.id)}" title="Remove this goal of the week" aria-label="Remove this goal of the week">×</button></span>`}</div>
+      ${list(under)}</div>`;
+  }).join('');
+  const rest = d.goals.filter((g) => !ids.has(g.goal));
+  return groups + (rest.length ? `<div class="daygroup">${week.length ? '<div class="dayweek"><b class="mu">Other</b></div>' : ''}${list(rest)}</div>` : '');
+}
+/* The week's goals as a line to read, in a sheet. */
+const dayWeekLine = (d) => (d.week?.goals.length ? `<div class="mu small">This week: ${d.week.goals.map((k) => `<span class="${k.done ? 'dayweekdone' : ''}">*${esc(k.text)}</span>`).join(' · ')}</div>` : '');
+
+/* ------------------------------------------------------------ the morning box */
+async function dayMorning() {
+  if (DAY.open) return;
+  DAY.open = 'morning';
+  const d = await api('/day').catch(() => ({ carried: [] }));   /* the goals last evening carried here */
+  const noweek = d.week && !d.week.goals.length;   /* the week's first box: it asks for the week's goals too */
+  const box = document.createElement('div');
+  box.id = 'dayover';
+  box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
+    <div class="mu cond">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+    ${noweek ? `<h2>What do you want out of this week?</h2><textarea class="field" id="dayweekbox" rows="3" spellcheck="true" placeholder="One goal a line. Leave empty for none.">${esc(d.week.left.join('\n'))}</textarea>
+      ${d.week.left.length ? `<div class="note">${d.week.left.length} left open last week: keep, change or delete them.</div>` : ''}` : ''}
+    <h2 id="daytitle">What will you get done today?</h2>
+    ${dayWeekLine(d)}
+    ${dayInput('daymorning', 5)}
+    <div class="inline"><button class="pill" id="daygo">Start my day</button><button id="dayskip">Not now</button></div></div>`;
+  document.body.appendChild(box);
+  const el = $('#daymorning');
+  dayAttach(el, $('#daymorningmenu'));
+  if (d.carried.length) {
+    el.value = d.carried.map((c) => c.line).join('\n') + '\n';
+    box.querySelector('.dayin + .note').insertAdjacentHTML('afterbegin', `${d.carried.length} carried from your last day: keep, change or delete them. `);
+  }
+  (noweek ? $('#dayweekbox') : el).focus();
+  el.selectionStart = el.selectionEnd = el.value.length;
+  const done = () => { box.remove(); DAY.open = ''; };
+  $('#daygo').onclick = () => guard(async () => {
+    const lines = dayLines(el);
+    if (!lines.length) return el.focus();
+    const week = noweek ? dayLines($('#dayweekbox')) : [];
+    if (week.length) await api('/day/week', 'POST', { lines: week });   /* first: the day's lines may name them */
+    await api('/day/goals', 'POST', { lines });
+    done();
+    if (S.route.page === 'day') dayPage();
+  });
+  $('#dayskip').onclick = () => guard(async () => { await api('/day/skip', 'POST'); done(); });
+}
+
+/* ------------------------------------------------------------ the evening review */
+/* The day read back: what was done, what is open, the check-ins. A few words, and for each open goal: back on the
+   next day (the default), postponed or deleted. `asked`: shown by itself in the evening, so it can be put off. */
+async function dayEvening(asked, on = '') {
+  if (DAY.open) return;
+  DAY.open = 'evening';
+  const d = await api('/day' + (on ? '?on=' + on : '')).catch(() => null);
+  if (!d || !d.goals.length) { DAY.open = ''; return; }
+  const done = d.goals.filter((g) => g.done), open = d.goals.filter((g) => !g.done);
+  const was = d.review || { text: '', carry: open.map((g) => g.id), postpone: [] };
+  const fate = (g) => (was.carry.includes(g.id) ? 'carry' : (was.postpone || []).includes(g.id) ? 'postpone' : 'drop');
+  const fates = (g) => [['carry', 'Next day'], ['postpone', 'Postpone'], ['drop', 'Delete']].map(([v, label]) => `<label><input type="radio" name="fate-${esc(g.id)}" data-fate="${esc(g.id)}" value="${v}" ${fate(g) === v ? 'checked' : ''}>${label}</label>`).join('');
+  const box = document.createElement('div');
+  box.id = 'dayover';
+  box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
+    <div class="mu cond">Evening review · ${done.length} of ${d.goals.length} done</div>
+    <h2 id="daytitle">${open.length ? 'How did today go?' : 'Everything you set out to do is done.'}</h2>
+    ${done.length ? `<ul class="daygoals">${done.map((g) => `<li class="done"><label><input type="checkbox" checked disabled><span class="stack" style="gap:2px"><span>${esc(g.text)}</span><span class="mu small">${esc(g.name)}</span></span></label></li>`).join('')}</ul>` : ''}
+    ${open.length ? `<div class="stack" style="gap:8px"><div class="mu cond">Still open: back on your next day, postponed (it waits at the bottom of My day, counted), or deleted from your days (it stays in its backlog, with no date)</div>
+      <ul class="daygoals">${open.map((g) => `<li class="dayrow"><span class="stack" style="gap:2px"><span>${esc(g.text)}</span><span class="mu small">${esc(g.name)}${g.times ? ' · ' + dayTimes(g.times) : ''}${g.seen.length ? ` · <span class="dayseen">${g.seen.map(esc).join(' · ')}</span>` : ''}</span></span><span class="dayfate" role="radiogroup" aria-label="What becomes of it">${fates(g)}</span></li>`).join('')}</ul></div>` : ''}
+    ${d.checkins.length ? `<div class="stack" style="gap:4px"><div class="mu cond">Your check-ins</div>${d.checkins.map((c) => `<div class="small"><span class="mu num">${esc(c.at.slice(11, 16))}</span> ${esc(c.text || '—')}</div>`).join('')}</div>` : ''}
+    <textarea class="field" id="dayreview" rows="2" placeholder="A few words on the day: what helped, what got in the way…">${esc(was.text)}</textarea>
+    <div class="inline"><button class="pill" id="dayreviewgo">Close the day</button><button id="dayreviewno">${asked ? 'Later' : 'Cancel'}</button></div></div>`;
+  document.body.appendChild(box);
+  const finish = () => { box.remove(); DAY.open = ''; };
+  $('#dayreview').focus();
+  $('#dayreviewgo').onclick = () => guard(async () => {
+    const picked = (v) => [...box.querySelectorAll(`[data-fate][value="${v}"]:checked`)].map((x) => x.dataset.fate);
+    await api('/day/review', 'POST', { text: $('#dayreview').value.trim(), carry: picked('carry'), postpone: picked('postpone'), on: d.date });
+    finish();
+    if (S.route.page === 'day') dayPage();
+  });
+  $('#dayreviewno').onclick = () => guard(async () => { if (asked) await api('/day/skip?what=evening', 'POST'); finish(); });
+}
+
+/* ------------------------------------------------------------ the take-over on the hour */
+async function dayHour(hour, hold) {
+  if (DAY.open) return;
+  DAY.open = 'hour';
+  const d = await api('/day').catch(() => null);
+  if (!d) { DAY.open = ''; return; }
+  api('/day/shown', 'POST', { hour }).catch(() => {});
+  const box = document.createElement('div');
+  box.id = 'dayover';
+  box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
+    <div class="mu cond">${esc(hour)}:00 · Today's goals</div>
+    <h2 id="daytitle">Where are you?</h2>
+    <div class="stack">${dayGoals(d, true)}</div>
+    <textarea class="field" id="dayanswer" rows="2" placeholder="A few words: done, stuck, switched to something else…"></textarea>
+    <div class="inline"><button class="pill" id="daysave" disabled>Save</button><button id="dayclose" disabled>Close</button><span class="mu" id="dayhold"></span></div></div>`;
+  document.body.appendChild(box);
+  const done = () => { box.remove(); DAY.open = ''; clearInterval(timer); };
+  let left = hold;
+  const count = () => {
+    $('#dayhold').textContent = left > 0 ? `${left} s` : '';
+    if (left <= 0) { $('#daysave').disabled = false; $('#dayclose').disabled = false; clearInterval(timer); }
+    left -= 1;
+  };
+  const timer = setInterval(count, 1000);
+  count();
+  $('#dayanswer').focus();
+  /* Escape does nothing while it holds */
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && left > 0) e.preventDefault(); });
+  $('#daysave').onclick = () => guard(async () => {
+    const ticked = [...box.querySelectorAll('[data-goal]:checked:not(:disabled)')].map((x) => x.dataset.goal);
+    await api('/day/checkin', 'POST', { text: $('#dayanswer').value.trim(), done: ticked, on: d.date });
+    done();
+    if (S.route.page === 'day') dayPage();
+  });
+  $('#dayclose').onclick = done;
+}
+
+/* ------------------------------------------------------------ the guardian's voice: the system's own */
+function daySay(words) {
+  if (!words || !('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(words);
+  if (/[àâçéèêëîïôûùœ]|\b(tu|vous|ton|ta|tes|le|la|les|est|pas)\b/i.test(words)) u.lang = 'fr-FR';
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+  const note = document.createElement('div');
+  note.className = 'daysaid';
+  note.setAttribute('role', 'status');
+  note.innerHTML = `<span class="mu cond">Guardian</span><span>${esc(words)}</span>`;
+  note.onclick = () => note.remove();
+  document.body.appendChild(note);
+  setTimeout(() => note.remove(), 20000);
+}
+
+/* ------------------------------------------------------------ what to show now */
+async function dayLook(first) {
+  if (document.hidden || DAY.open) return;
+  if (!first && (!document.hasFocus() || Date.now() - dashInput > 120000 || Soup.on())) return;   /* dashboard.js, soup.js */
+  if (S.route.page === 'day') return dayPage();   /* the day's own window shows the list: no overlay over it */
+  const r = await api(`/day/look?calling=${typeof voiceLive === 'function' && voiceLive() ? 'true' : 'false'}`).catch(() => null);
+  if (!r) return;
+  if (r.morning) dayMorning();
+  else if (r.hour) dayHour(r.hour, r.hold);
+  else if (r.evening) dayEvening(true);
+  else if (r.say) daySay(r.say);
+}
+setTimeout(() => dayLook(true), 1500);
+setInterval(() => dayLook(false), 30000);
+
+/* ------------------------------------------------------------ the page "My day", #/day */
+async function dayPage() {
+  if (['dayadd', 'dayweekadd'].includes(document.activeElement?.id)) return;   /* typing: the next look draws it */
+  const d = await api('/day');
+  const at = $('#main');
+  const keep = $('#dayadd')?.value || '', keepWeek = $('#dayweekadd')?.value || '';
+  const row = (u, i, kind, about) => `<li class="dayrow"><span class="stack" style="gap:2px"><span>${esc(u.line)}</span><span class="mu small">${about}</span></span>
+      <span class="inline"><button class="outline" data-keep="${kind}${i}">Today</button>${kind === 'u' ? `<button class="outline" data-postpone="${i}">Postpone</button>` : ''}<button data-drop="${kind}${i}">Delete</button></span></li>`;
+  at.innerHTML = `<div class="page gap daypage">
+    <header class="stack" style="gap:6px"><div class="mu cond">My day</div>
+      <h1>${new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h1></header>
+    <section class="stack">${dayGoals(d, false)}
+      ${d.week.left.length ? `<div class="mu small">Left open last week: ${d.week.left.map((t, i) => `<button class="outline daychip" data-weekkeep="${i}" title="Keep it as a goal of this week">+ ${esc(t)}</button>`).join(' ')}</div>` : ''}
+      <div class="inline"><input class="field" id="dayweekadd" placeholder="${d.week.goals.length ? 'Another goal for this week' : 'A goal for this week: your todos group under it'}" aria-label="A goal for this week"><button class="outline" id="dayweekgo">Add to the week</button></div></section>
+    ${d.unfinished.length ? `<section class="stack"><h2>Unfinished from before</h2><div class="mu small">Tasks past their due day, in every workspace: put one back on today, postpone it, or delete it from your days (it stays in its backlog, with no date).</div><ul class="daygoals">${d.unfinished.map((u, i) => row(u, i, 'u', `due ${esc(u.from)}${u.times ? ' · ' + dayTimes(u.times) : ''}`)).join('')}</ul></section>` : ''}
+    <section class="stack"><h2>Add todos</h2>${dayInput('dayadd', 2)}<div class="inline"><button class="outline" id="dayaddgo">Add</button></div></section>
+    ${d.goals.length ? `<section class="stack"><h2>Evening review</h2>${d.review ? `<div>${esc(d.review.text || 'No words.')}</div><div class="mu small">${esc(d.review.at.slice(11, 16))} · ${d.review.carry.length} back on your next day, ${(d.review.postpone || []).length} postponed, ${d.review.drop.length} deleted</div>` : '<div class="mu">Not done yet.</div>'}<div class="inline"><button class="outline" id="dayreviewopen">${d.review ? 'Review again' : 'Review my day'}</button></div></section>` : ''}
+    ${d.checkins.length ? `<section class="stack"><h2>Check-ins</h2><ul class="daychecks">${d.checkins.slice().reverse().map((c) => `<li><span class="mu num">${esc(c.at.slice(11, 16))}</span><span>${esc(c.text || (c.done.length ? 'ticked ' + c.done.length : '—'))}${c.seen.length ? `<span class="mu small"> · ${c.seen.map(esc).join(' · ')}</span>` : ''}</span></li>`).join('')}</ul></section>` : ''}
+    ${d.postponed.length ? `<section class="stack daypostponed"><h2>Postponed <span class="daycount num">${d.postponed.length}</span></h2><div class="mu small">What you put off, the most postponed first. It waits here until you put it back on today or delete it.</div><ul class="daygoals">${d.postponed.map((u, i) => row(u, i, 'p', `<span class="daycount num">${dayTimes(u.times)}</span>`)).join('')}</ul></section>` : ''}
+  </div>`;
+  $('#dayadd').value = keep;
+  $('#dayweekadd').value = keepWeek;
+  dayAttach($('#dayadd'), $('#dayaddmenu'));
+  const of = (key) => (key[0] === 'u' ? d.unfinished : d.postponed)[key.slice(1)];
+  const act = (path, method, body) => guard(async () => { await api(path, method, body); dayPage(); });
+  at.querySelectorAll('[data-goal]').forEach((b) => { b.onchange = () => act(`/day/goals/${b.dataset.goal}`, 'POST', { done: b.checked }); });
+  at.querySelectorAll('[data-week]').forEach((b) => { b.onchange = () => act(`/day/week/${b.dataset.week}`, 'POST', { done: b.checked }); });
+  at.querySelectorAll('[data-weekdrop]').forEach((b) => { b.onclick = () => act(`/day/week/${b.dataset.weekdrop}`, 'DELETE'); });
+  at.querySelectorAll('[data-weekkeep]').forEach((b) => { b.onclick = () => act('/day/week', 'POST', { lines: [d.week.left[b.dataset.weekkeep]] }); });
+  at.querySelectorAll('[data-weekadd]').forEach((b) => { b.onclick = () => {   /* a new line that names the goal, ready to be written */
+    const el = $('#dayadd');
+    el.value = (el.value.trim() ? el.value.replace(/\s+$/, '') + '\n' : '') + ' *' + b.dataset.weekadd;
+    el.focus();
+    el.selectionStart = el.selectionEnd = el.value.length - b.dataset.weekadd.length - 2;
+  }; });
+  at.querySelectorAll('[data-keep]').forEach((b) => { b.onclick = () => act('/day/goals', 'POST', { lines: [of(b.dataset.keep).line] }); });
+  at.querySelectorAll('[data-postpone]').forEach((b) => { b.onclick = () => { const u = d.unfinished[b.dataset.postpone]; act('/day/postpone', 'POST', { workspace: u.workspace, task: u.task }); }; });
+  at.querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => { const u = of(b.dataset.drop); act('/day/drop', 'POST', { workspace: u.workspace, task: u.task }); }; });
+  at.querySelectorAll('[data-ws]').forEach((a) => { a.onclick = (e) => { if (window.opener || window.swimDesktop) return; e.preventDefault(); go(a.getAttribute('href')); }; });
+  if ($('#dayreviewopen')) $('#dayreviewopen').onclick = () => dayEvening(false);
+  const addWeek = () => guard(async () => {
+    const text = $('#dayweekadd').value.trim();
+    if (!text) return $('#dayweekadd').focus();
+    await api('/day/week', 'POST', { lines: [text] });
+    $('#dayweekadd').value = '';
+    $('#dayweekadd').blur();
+    dayPage();
+  });
+  $('#dayweekgo').onclick = addWeek;
+  $('#dayweekadd').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addWeek(); } };
+  $('#dayaddgo').onclick = () => guard(async () => {
+    const lines = dayLines($('#dayadd'));
+    if (!lines.length) return $('#dayadd').focus();
+    await api('/day/goals', 'POST', { lines });
+    $('#dayadd').value = '';
+    $('#dayadd').blur();
+    dayPage();
+  });
+}
+
+/* ------------------------------------------------------------ its settings: a group of the Guardian tab, in Settings */
+function dayPrefs(w) {
+  const a = { goals: false, days: [0, 1, 2, 3, 4], again: 10, hourly: false, hold: 10, voice: false, drift: 20, words: '', evening: '18:00', ...(w.accountability || {}) };
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => `<label class="gday"><input type="checkbox" data-aday value="${i}" ${a.days.includes(i) ? 'checked' : ''}>${d}</label>`).join('');
+  const num = (id, v, min, max, label, unit) => `<span class="inline" style="overflow:visible;flex-grow:3"><input class="field" id="${id}" type="number" min="${min}" max="${max}" step="1" aria-label="${label}" value="${v}" style="flex:0 0 110px"><span class="mu">${unit}</span></span>`;
+  return `<section class="stack" id="aprefs"><h2>Intentionality and accountability</h2><div>
+      <label class="line check"><input class="fix" type="checkbox" id="agoals" ${a.goals ? 'checked' : ''}><span class="on">Goals of the day</span><span class="mu" style="flex-grow:3">The first time you open Swim, a full screen asks what you will get done today</span></label>
+      <div class="line"><span class="on">On</span><span class="gdays" style="overflow:visible;flex-grow:3">${days}</span></div>
+      <div class="line"><span class="on">Skipped, back after</span>${num('aagain', a.again, 1, 240, 'Minutes before the box comes back', 'minutes, until a goal is written')}</div>
+      <label class="line check"><input class="fix" type="checkbox" id="ahourly" ${a.hourly ? 'checked' : ''}><span class="on">On the hour</span><span class="mu" style="flex-grow:3">While you use Swim, it takes the screen on the hour: your list, and where you stand</span></label>
+      <div class="line"><span class="on">Cannot be closed for</span>${num('ahold', a.hold, 0, 120, 'Seconds it cannot be closed', 'seconds')}</div>
+      <label class="line check"><input class="fix" type="checkbox" id="avoice" ${a.voice ? 'checked' : ''}><span class="on">The guardian speaks</span><span class="mu" style="flex-grow:3">Out loud, when the list does not move or your time goes elsewhere. Once an hour at most, never in a meeting</span></label>
+      <div class="line"><span class="on">Elsewhere for more than</span>${num('adrift', a.drift, 1, 100, 'Percent of the day elsewhere', '% of the day, on workspaces none of your goals is for')}</div>
+      <div class="line"><span class="on">Evening review from</span><span class="inline" style="overflow:visible;flex-grow:3"><input class="field" id="aevening" type="time" aria-label="Time of the evening review" value="${esc(a.evening)}" style="flex:0 0 140px"><span class="mu">your day read back, and what goes on to the next one. Empty for none</span></span></div>
+      <div class="line"><span class="on">How to speak to you</span><span style="overflow:visible;flex-grow:3"><textarea class="field" id="awords" rows="3" aria-label="How the guardian speaks to you" placeholder="Your words for it: the tone, the language, what moves you. Used in everything it says.">${esc(a.words)}</textarea></span></div></div>
+      <div class="note">For every workspace. Your goals are kept in Zero, as your day: <a href="#/day">My day</a> shows them on their own, to keep beside your work. Zero's Main reads them and your answers on the hour.</div></section>`;
+}
+function dayPrefsBind(save) {
+  const read = () => ({
+    goals: $('#agoals').checked, days: [...document.querySelectorAll('[data-aday]:checked')].map((x) => +x.value),
+    again: +$('#aagain').value || 10, hourly: $('#ahourly').checked, hold: +$('#ahold').value, voice: $('#avoice').checked,
+    drift: +$('#adrift').value || 20, words: $('#awords').value.trim(), evening: $('#aevening').value,
+  });
+  for (const el of document.querySelectorAll('#aprefs input, #aprefs textarea')) el.onchange = () => save({ accountability: read() });
+}

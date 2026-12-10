@@ -1,0 +1,76 @@
+/* The Markdown viewer and editor (mdview.js): the text is edited as it reads */
+.mdv { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.mdhead { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: .5px solid var(--line); font-size: 12.5px; min-height: 37px; }
+.mdhead button { min-height: 26px; min-width: 26px; padding: 0 7px; border-radius: 7px; color: var(--mu); }
+.mdhead button:hover { background: var(--tint); color: var(--fg); }
+.mdhead button.pill { color: inherit; padding: 0 10px; }
+.mdhead [hidden], .mdbar[hidden] { display: none; }
+.mdbar { display: flex; align-items: center; gap: 1px; opacity: .75; transition: opacity .15s; }
+.mdhead:hover .mdbar, .mdv:focus-within .mdbar { opacity: 1; }
+.mdlevel { min-height: 26px; border-radius: 7px; border: 0; background: transparent; color: var(--mu); font-size: 12.5px; padding: 0 4px; }
+.mdlevel:hover { background: var(--tint); color: var(--fg); }
+.mdhead .fname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-family: inherit; }
+.mdread { flex: 1 1 auto; }
+.mdpage { position: relative; max-width: 760px; margin: 0 auto; }
+.mdpage.withnotes { padding-right: 204px; max-width: 964px; }
+.mdbody { outline: none; min-height: 60vh; caret-color: var(--ac); cursor: text; }
+.mdbody > * { border-radius: 4px; transition: box-shadow .15s; }
+.mdbody h1, .mdbody h2, .mdbody h3, .mdbody h4, .mdbody h5, .mdbody h6 { margin: 1em 0 .4em; line-height: 1.25; font-weight: 600; }
+.mdbody h1 { font-size: 1.7em; } .mdbody h2 { font-size: 1.35em; } .mdbody h3 { font-size: 1.15em; }
+.mdbody h4, .mdbody h5, .mdbody h6 { font-size: 1em; } .mdbody h5, .mdbody h6 { color: var(--mu); }
+.mdbody > :first-child { margin-top: 0; }
+.mdbody blockquote { margin: .7em 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--line); color: var(--mu); }
+.mdbody ::selection { background: color-mix(in srgb, var(--ac) 28%, transparent); }
+.mdbody > .mdon { background: color-mix(in srgb, var(--ac) 7%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ac) 7%, transparent); }
+::highlight(mdnote) { background-color: color-mix(in srgb, var(--ac) 20%, transparent); }
+.mdraw { cursor: default; }
+.mdbody[contenteditable="true"] .mdraw:hover { box-shadow: 0 0 0 1px var(--line); }
+.mdrawsrc { display: block; width: 100%; margin: .6em 0; padding: 10px 12px; resize: vertical; border-radius: 8px; border: .5px solid var(--line); background: var(--tint); color: var(--fg);
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* with a selection: Edit and Annotate */
+.mdpop { position: absolute; z-index: 6; display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg); border: .5px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+.mdpop button { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: var(--mu); }
+.mdpop button:hover { background: var(--tint); color: var(--ac); }
+/* the menu of a right click */
+.mdmenu { position: absolute; z-index: 7; width: 230px; padding: 5px; border-radius: 10px; background: var(--bg); border: .5px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.25); font-size: 13px; }
+.mdmenu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 27px; padding: 0 8px; border-radius: 6px; text-align: left; }
+.mdmenu button:hover { background: var(--tint); }
+.mdmenu button span { flex: 1 1 auto; }
+.mdmenu button svg { flex: none; color: var(--mu); }
+.mdmenu kbd { font: inherit; font-size: 11px; color: var(--mu); }
+.mdmenu hr { border: 0; border-top: .5px solid var(--line); margin: 4px 0; }
+/* the note's card */
+.mdcard { position: absolute; z-index: 8; width: 330px; padding: 10px; border-radius: 12px; background: var(--bg); border: .5px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
+.mdcard textarea, .mdcard input { width: 100%; }
+.mdcard textarea { resize: vertical; }
+.mdcard.link { padding: 6px; }
+.mdwhere { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.mdwhere span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdwhere svg { flex: none; color: var(--ac); }
+.mdacts { display: flex; gap: 6px; align-items: center; font-size: 11.5px; }
+.mdacts span { flex: 1 1 auto; }
+.mdacts [data-c="close"] { color: var(--mu); padding: 0 6px; }
+.mdacts .pill { min-height: 28px; padding: 0 14px; }
+/* the notes, in the margin, each level with its passage: waiting for the next message (dashed), then sent */
+.mdnotes { position: absolute; top: 0; right: 0; width: 188px; }
+.mdnote { position: absolute; left: 0; right: 0; font-size: 12px; line-height: 1.35; padding: 6px 8px; border-radius: 8px; background: var(--tint); border: .5px solid transparent; cursor: default; transition: top .15s; }
+.mdnote.draft { background: transparent; border: .5px dashed var(--line); }
+.mdnote:hover { border-color: var(--ac); border-style: solid; }
+.mdnsaid { display: flex; gap: 4px; align-items: flex-start; }
+.mdnsaid span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mdnsaid button { flex: none; color: var(--mu); line-height: 1; padding: 1px 2px; }
+.mdnsaid button:hover { color: var(--ac); }
+.mdnreply { margin-top: 5px; padding-top: 5px; border-top: .5px solid var(--line); overflow-wrap: anywhere; }
+.mdnreply b { font-weight: 600; color: var(--ac); }
+.mdnstate { margin-top: 3px; font-size: 11px; }
+/* the letters of a passage shuffle, on a copy laid over it (the text itself is not touched) */
+.mdbody > .mdbusy { visibility: hidden; }
+.mdfx { position: absolute; pointer-events: none; z-index: 2; }
+.mdfx .mdbody { min-height: 0; cursor: default; }
+.mdfx .mdbody > * { margin: 0; }
+.mdshuf { color: var(--ac); transition: color .3s; }
+.mdfx.gap .mdshuf { opacity: .55; font-size: .9em; }
+/* a block the agent just changed, drawn again alone: tinted a moment */
+.mdbody > .mdnew { animation: mdnew 2.6s ease-out; }
+@keyframes mdnew { from { background: color-mix(in srgb, var(--ac) 22%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ac) 22%, transparent); } to { background: transparent; box-shadow: 0 0 0 4px transparent; } }
+@media (prefers-reduced-motion: reduce) { .mdbody > .mdnew { animation: none; } }

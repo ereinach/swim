@@ -1,0 +1,17 @@
+/* A code block with Copy and Play on its right (codeblock.js) */
+.codeblock { position: relative; }
+.codeblock pre, .body .codeblock pre { padding-right: 76px; }
+/* Over the text, flush with the block's right edge, whatever its width: the block's own background hides the line
+   that runs on under them (a long line scrolls inside the block), a short fade on their left. The strip is the height of
+   the block's first line, its padding included (12 + 18 + 12, thread.css and below), the buttons centred in it. */
+.codeblock pre code { line-height: 18px; }
+.codebtns { position: absolute; top: 0; right: 0; height: 42px; z-index: 1; display: flex; align-items: center; gap: 4px;
+  padding: 0 7px 0 4px; border-radius: 0 10px 0 0; background: var(--tint); }
+.codebtns::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 18px; pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--tint)); }
+.codebtn { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; border-radius: 7px; border: 1px solid transparent;
+  background: transparent; color: var(--mu); cursor: pointer; opacity: .55; }
+.codeblock:hover .codebtn { opacity: 1; }
+.codebtn:hover { color: currentColor; background: var(--bg); border-color: var(--line); }
+.codebtn.ok { color: var(--ac); opacity: 1; }
+.codebtn:disabled { opacity: .3; cursor: default; }

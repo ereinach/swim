@@ -1,0 +1,14 @@
+/* Figures: an agent's drawings in its reply (figures.js), with the button that enlarges them in the projector. */
+.fig { position: relative; margin: .4em 0 1em; padding: 18px 16px 12px; border: .5px solid var(--line); border-radius: 12px; background: var(--bg); }
+.figbox { display: flex; justify-content: center; overflow-x: auto; color: var(--fg); }
+.figbox svg, .pfig svg { display: block; max-width: 100%; height: auto; font-family: inherit; }
+.fig figcaption { padding-top: 10px; text-align: center; font-size: 12px; color: var(--mu); }
+.figbig { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 7px; display: none; align-items: center; justify-content: center;
+  color: var(--mu); background: var(--bg); opacity: 0; transition: opacity .12s; }
+#msgs .figbig { display: flex; }   /* a figure enlarges in the projector of its thread: elsewhere, there is none */
+.fig:hover .figbig, .figbig:focus-visible { opacity: 1; }
+.figbig:hover { color: var(--fg); background: var(--tint); }
+@media (hover: none) { .figbig { opacity: 1; } }
+/* in the projector, it takes the room it is given */
+.pfig { display: flex; align-items: center; justify-content: center; color: var(--fg); }
+.pfig svg { width: 100%; max-height: 100%; }

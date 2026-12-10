@@ -1,0 +1,19 @@
+/* A window of its own for the projector (windows.js): nothing but the projector, the whole window. */
+html.role-projector #bar, html.role-projector #rail, html.role-projector #health, html.role-projector #main,
+html.role-projector #projgrip, html.role-projector #dock { display: none !important; }
+html.role-projector #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+html.role-projector #projector { grid-column: 1; grid-row: 1; width: auto; margin: 8px 12px 12px; }
+html.role-projector.desk #app { padding-top: 30px; }
+
+/* The exposed projector's left side: a tab per workspace, in its colour, the threads exposed from it under it. */
+#projrail { display: none; }
+html.role-projector #projrail:not([hidden]) { display: flex; flex-direction: column; gap: 10px; position: absolute; left: 0; top: 0; bottom: 0; width: 150px; padding: 10px 6px; overflow-y: auto; border-right: .5px solid var(--frame); }
+html.role-projector #projector:has(#projrail:not([hidden])) { padding-left: 150px; }
+#projrail .rg { display: flex; flex-direction: column; gap: 1px; }
+#projrail button { text-align: left; padding: 5px 8px; border-radius: 7px; color: var(--mu); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#projrail button:hover { background: var(--tint); color: var(--fg); }
+#projrail .rw { font-weight: 600; color: var(--onfill, #fff); background: var(--wc); opacity: .55; }
+#projrail .rg.on .rw { opacity: 1; }
+#projrail .rw:hover { background: var(--wc); color: var(--onfill, #fff); }
+#projrail .rt { padding-left: 14px; border-left: 2px solid var(--wc); border-radius: 0 7px 7px 0; margin-left: 4px; }
+#projrail .rt.on { color: var(--fg); background: var(--tint); }

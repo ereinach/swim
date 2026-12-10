@@ -1,0 +1,89 @@
+/* The projector: a panel beside Swim. A thread's projections and the browser are its tabs. For the browser,
+   Swim draws the frame and the address bar, and the desktop window puts the page on #browserview. */
+#projector { grid-column: 3; grid-row: 2 / -1; position: relative; min-height: 0; width: calc(var(--bw) - 16px); margin: 16px 16px 16px 0;
+  display: flex; flex-direction: column; border: .5px solid var(--frame); border-radius: 12px; background: var(--bg); }
+#projector[hidden], #browserbar[hidden] { display: none; }
+/* Its left edge is dragged to give the projector or the conversation more room. */
+#projgrip { position: absolute; z-index: 2; top: 0; bottom: 0; left: -16px; width: 16px; cursor: col-resize; touch-action: none; }
+#projgrip::after { content: ''; position: absolute; top: calc(50% - 22px); left: 6px; width: 4px; height: 44px; border-radius: 2px; background: var(--line); transition: background-color .12s; }
+#projgrip:hover::after, #projgrip:focus-visible::after, body.resizing #projgrip::after { background: var(--fg); }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing iframe { pointer-events: none; }
+#projbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px 0 8px; font-size: 13px; }
+#projtabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+#projacts { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
+#projbar button, #projacts a { flex: 0 0 auto; min-height: 32px; padding: 0 10px; border-radius: 8px; display: flex; align-items: center; color: var(--mu); white-space: nowrap; }
+#projtabs button { max-width: 200px; gap: 7px; }
+#projtabs button svg { flex: 0 0 auto; }
+#projtabs button .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#projacts a { text-decoration: none; }
+#projbar button:hover, #projacts a:hover { background: var(--tint); color: var(--fg); }
+#projbar #projexpose.old { opacity: .45; }   /* the window's own code is from before Expose: a click says so */
+#projtabs button.on { color: var(--fg); font-weight: 500; background: var(--tint); }
+#projtabs button.fresh .nm::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--ac); vertical-align: middle; }   /* projected while the owner was at work elsewhere */
+#projtabs button .x { flex: 0 0 auto; width: 18px; height: 18px; margin-right: -4px; border-radius: 5px; display: grid; place-items: center; font-size: 14px; line-height: 1; color: var(--mu); opacity: 0; }
+#projtabs button:hover .x, #projtabs button.on .x, #projtabs button:focus-visible .x { opacity: 1; }
+#projtabs button .x.r { display: none; }   /* refresh: on the tab under the pointer only */
+#projtabs button:hover .x.r { display: grid; margin-right: -2px; }
+#projtabs button .x.r svg { width: 12px; height: 12px; }
+#projtabs button .x:hover { background: var(--line); color: var(--fg); }
+/* an artefact (a pinned projection): its tab keeps a pin where the others have their close */
+#projtabs button .x.pin { opacity: 1; color: var(--ac); }
+#projtabs button .x.pin svg, #projacts #projpin svg { width: 13px; height: 13px; }
+#projacts #projpin.on { color: var(--ac); }
+button.file.proj.art { border-color: var(--ac); }
+.artb { flex: 0 0 auto; display: inline-flex; align-items: center; margin-left: 6px; color: var(--ac); vertical-align: middle; }   /* in the lists: the thread has artefacts */
+.artb svg { width: 12px; height: 12px; }
+#projbar button:disabled { opacity: .3; pointer-events: none; }
+#projview { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-top: 6px; border-top: .5px solid var(--line); border-radius: 0 0 11px 11px; overflow: hidden; }
+#projview[hidden] { display: none; }
+.pframe { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
+.pscroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px; }
+.pimg { display: block; max-width: 100%; margin: 0 auto; border-radius: 6px; }
+.ptable { overflow-x: auto; }
+.ptable table { border-collapse: collapse; font-size: 13px; }
+.ptable th, .ptable td { padding: 6px 12px; border-bottom: .5px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+.ptable th { position: sticky; top: 0; font-weight: 600; color: var(--fg); background: var(--bg); }
+.ptable td { color: var(--soft); }
+.ptable .n { text-align: right; font-variant-numeric: tabular-nums; }
+.pfoot { padding-top: 10px; font-size: 12px; }
+/* What a reply projected: cards under it, each opens in the projector. */
+.projs { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; }
+button.file.proj { padding-right: 10px; border-radius: 10px; }
+button.file.proj:hover, button.file.proj:focus-visible { border-color: var(--ac); }
+.projs .file img { width: 40px; height: 40px; }
+@media (max-width: 640px) {   /* no room beside the page: the projector goes over it */
+  body.projecting { --bw: 0px; }
+  #projector { position: fixed; z-index: 30; inset: 16px; width: auto; margin: 0; }
+  #projgrip { display: none; }
+}
+#browserbar { display: flex; align-items: center; gap: 2px; padding: 6px 10px 6px 8px; }
+#browserbar button { flex: 0 0 auto; min-width: 32px; min-height: 32px; padding: 0 8px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+#browserbar button:hover { background: var(--tint); }
+#browserbar button:disabled { opacity: .3; pointer-events: none; }
+#browserurl { flex: 1 1 auto; min-width: 0; width: auto; margin: 0 6px; padding: 6px 12px; border-radius: 8px; font-size: 13px; }
+#projector.loading #browserurl { color: var(--mu); }
+#browsernote { padding: 0 16px 8px; }
+#browserview { flex: 1 1 auto; min-height: 0; margin: 0 1px 1px; }
+/* sound and film (SHOWS: audio, video) */
+.pmedia { display: flex; align-items: center; justify-content: center; }
+.paudio { width: 100%; max-width: 520px; display: grid; gap: 10px; }
+.paudio audio { width: 100%; }
+.pvideo { display: block; max-width: 100%; max-height: 100%; margin: 0 auto; border-radius: 6px; background: #000; }
+/* a sound or a video played in the conversation, under the reply that projected it */
+.pinline { margin-top: 10px; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 10px; max-width: 560px; }
+.pinline .phead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.pinline .phead .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinline .phead small { color: var(--mu); }
+.pinline .popen { min-height: 24px; font-size: 12px; padding: 0 8px; border-radius: 999px; }
+.pinline .popen:hover { color: var(--ac); }
+.pinline audio { display: block; width: 100%; height: 36px; }
+.pinline video { display: block; width: 100%; max-height: 360px; border-radius: 6px; background: #000; }
+
+/* With the projector open, the page keeps the width it needs: when the room left is smaller, its right side is cut off
+   (hidden) rather than the content squeezed to fit. */
+@media (min-width: 641px) {
+  body.projecting #main { overflow-x: hidden; }
+  body.projecting #main > * { min-width: 640px; }
+}
+.pnone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }

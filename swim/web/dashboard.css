@@ -1,0 +1,30 @@
+/* The dashboard, on Zero's home (dashboard.js): a Game of Life board. A cell is a slightly rounded square,
+   dead at a tenth like the boards of life.js, alive in four steps of the workspace's colour. */
+.dash { display: flex; flex-direction: column; gap: 28px; padding: 0 14px 56px; }
+.dash .dtop { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.dash .hero { display: flex; align-items: flex-end; gap: 10px; color: var(--fg); }
+.dash .hero .unit { font-size: 13px; color: var(--mu); margin: 0 8px 0 -2px; line-height: 1; }
+.digits { display: inline-flex; } .digits svg { display: block; }
+.dash .dtop .inline { flex-wrap: nowrap; gap: 12px; }
+.dash select.field { flex: none; width: auto; padding: 8px 32px 8px 14px; background: var(--tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M2 3.5 5 6.5l3-3' fill='none' stroke='%23888' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 14px center; cursor: pointer; }
+.dash .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.dash .tile { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: .5px solid var(--frame); border-radius: 10px; color: var(--fg); }
+.dash .tile span { font-size: 12px; color: var(--mu); }
+.dash .board { display: flex; flex-direction: column; gap: 2px; margin: 0 -14px; }
+.dash .dr { display: grid; grid-template-columns: 150px minmax(120px, 1fr) 64px 64px repeat(5, 66px); align-items: center; gap: 16px;
+  width: 100%; min-height: 40px; padding: 0 14px; border-radius: 10px; text-align: left; color: var(--fg); }
+.dash button.dr:hover { background: var(--tint); }
+.dash .dh { min-height: 24px; font-size: 12px; color: var(--mu); }
+.dash .wn { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dash .wn .num { color: var(--wc); }
+.dash .wn .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash .tm, .dash .ct { text-align: right; font-size: 13px; }
+.dash .ct.zero { color: var(--faint); } .dash .tm.off { color: var(--mu); font-weight: 400; }
+.dash .seg { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--tint); }
+.dash .seg button { min-height: 30px; padding: 0 14px; border-radius: 9px; }
+.dash .seg button.on { background: var(--bg); color: var(--fg); font-weight: 500; }
+.dash .cells { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 14px)); gap: 3px; color: var(--wc); }
+.dash .cells i { aspect-ratio: 1; border-radius: 28%; background: currentColor; opacity: .1; }
+.dash .cells i.l1 { opacity: .32; } .dash .cells i.l2 { opacity: .55; } .dash .cells i.l3 { opacity: .78; } .dash .cells i.l4 { opacity: 1; }
+.dash .cells i:hover { outline: 1.5px solid var(--fg); outline-offset: 1px; }
+@media (max-width: 980px) { .dash .dr { grid-template-columns: 120px minmax(120px, 1fr) 64px 64px; } .dash .ct { display: none; } }

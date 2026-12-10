@@ -1,0 +1,100 @@
+{
+ "data": {
+  "data": {
+   "messengerMessagesBySyncToken": {
+    "*elements": [
+     "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-m1==)",
+     "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-m2==)",
+     "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-m3==)",
+     "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-m4==)"
+    ]
+   }
+  }
+ },
+ "included": [
+  {
+   "$type": "com.linkedin.messenger.MessagingParticipant",
+   "entityUrn": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+   "hostIdentityUrn": "urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+   "participantType": {
+    "member": {
+     "firstName": {
+      "text": "Owner"
+     },
+     "lastName": {
+      "text": "Example"
+     },
+     "profileUrl": "https://www.linkedin.com/in/owner-example",
+     "headline": {
+      "text": "Runs things"
+     }
+    },
+    "organization": null
+   }
+  },
+  {
+   "$type": "com.linkedin.messenger.MessagingParticipant",
+   "entityUrn": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAada",
+   "hostIdentityUrn": "urn:li:fsd_profile:ACoAAada",
+   "participantType": {
+    "member": {
+     "firstName": {
+      "text": "Ada"
+     },
+     "lastName": {
+      "text": "Sample"
+     },
+     "profileUrl": "https://www.linkedin.com/in/ada-sample",
+     "headline": {
+      "text": "Engineer at Example"
+     }
+    },
+    "organization": null
+   }
+  },
+  {
+   "$type": "com.linkedin.messenger.Message",
+   "entityUrn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-m1==)",
+   "*sender": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAada",
+   "deliveredAt": 1794000001000,
+   "body": {
+    "text": "Hello, are you free on Thursday?",
+    "attributes": []
+   },
+   "*conversation": "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-one==)"
+  },
+  {
+   "$type": "com.linkedin.messenger.Message",
+   "entityUrn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-m2==)",
+   "*sender": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+   "deliveredAt": 1794000002000,
+   "body": {
+    "text": "Yes, 10 works.",
+    "attributes": []
+   },
+   "*conversation": "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-one==)"
+  },
+  {
+   "$type": "com.linkedin.messenger.Message",
+   "entityUrn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-m3==)",
+   "*sender": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAada",
+   "deliveredAt": 1794000003000,
+   "body": {
+    "text": "",
+    "attributes": []
+   },
+   "*conversation": "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-one==)"
+  },
+  {
+   "$type": "com.linkedin.messenger.Message",
+   "entityUrn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-m4==)",
+   "*sender": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAada",
+   "deliveredAt": null,
+   "body": {
+    "text": "never delivered",
+    "attributes": []
+   },
+   "*conversation": "urn:li:msg_conversation:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-one==)"
+  }
+ ]
+}

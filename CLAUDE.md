@@ -1,0 +1,529 @@
+# Swim
+
+A local app from which one person runs all their projects with agents. The primitives (workspace, thread, agent,
+blocks, projector, knowledge, records, steps…) are defined in `docs/CONCEPTS.md`; the product vision is in
+`docs/VISION.md`; read both before changing behaviour. A new primitive, or one that changes, is written in
+CONCEPTS.md too. The design reference is `design/Main.dc.html`.
+
+## Layout
+
+- `swim/store.py`: workspaces and threads as plain files in `<folder>/.swim/`. A page's refresh reads the same files and
+  asks git the same questions again and again, so both are kept: `read_json` keeps what a file held until its stat changes and
+  hands out a copy; `_asked` keeps git's answer until the repo's branches move (`_refs`). Read JSON through `read_json`, and
+  put a git question a page asks at each refresh through `_asked`, when only the branches change its answer. What lists
+  threads at each refresh (the rail, the thread list, the phone) reads `thread_heads`: each thread without its conversation,
+  the last message cut short and `count`; `list_threads` gives them whole.
+- `swim/agent.py`: runs Claude Code headless for a thread and follows its event stream.
+- `swim/pulse.py`: the pulse, how a page learns that something changed without asking every second. `store.write_json`
+  announces every file Swim writes (`pulse.changed`, with its workspace and thread); the page listens on `GET /api/events`
+  (server-sent events, `routes/pulse.py`) and refreshes then (`web/pulse.js`, which runs `tick` of `app.js`, one at a time). It says
+  which threads changed: a thread on screen is read again only when it did, or something else in its workspace. A conversation is
+  drawn piece by piece (`piecesDraw` in `web/thread.js`): only the message that changed is replaced. A
+  change made without `write_json` that a page must show at once calls `pulse.changed` itself; the rest (git touched from
+  outside, a terminal ending by itself) shows at the page's full refresh every 10 seconds. A page's reads must never write
+  on every call: each refresh would call the next. Standard library only.
+- `swim/branchoff.py`: Cmd+Shift (Ctrl+Shift elsewhere) in a thread's composer, "Start in a new thread": the message starts a
+  sub-thread (`POST …/threads/<tid>/branch`) that carries the conversation over: a copy of it (the fork) under 8 % of the
+  context window and at rest, else a brief compacted by one step, put in the new agent's prompt (`carried`; it waits, `carrying`,
+  until written). Cmd alone, "Send immediately" (`web/dock.js`).
+- `web/across.js`: Zero delegates, one thread, two views. The owner talks to Zero (the phone, the quick bar, Zero's threads);
+  work that belongs to a project is its own agent's, so Zero's agent starts a thread there (`origin` on it, `started` on
+  Zero's, `agent.projects`: it routes, it does not relay). That thread is kept once, in its project, with its branch, its
+  history and its place in the project's lists. In its project it reads as Zero and the project's agent (the brief and what
+  the owner sent from Zero are signed Zero's, `acrossWho`). From Zero it reads as the owner and that agent
+  (`#/w/zero/t/<project>/<thread>`: `seat` on the route, the data the project's, the bar, rail and lists Zero's, `seatId`,
+  `home` in `core.js`): the owner reads the replies as written and answers them, cards and merge too, and what they send is
+  marked `via: zero` (`acrossVia`, checked by the messages route). Zero's lists show these threads too, under the one they
+  came from (`_delegated` in `routes/threads.py`, `across` on the row), and Zero's conversation has a card per thread it
+  started, under the reply that started it, with how it goes (`_there`, `acrossCard`): no turn of Zero's is spent to follow one.
+  The phone is Zero's from end to end: there every such thread reads as from Zero (`acrossSeat` in `web/m/mobile.js`).
+- `swim/usage.py`: the usage of the subscription, as Claude Code reports it in its event stream; shown in the top bar.
+- `swim/terminal.py`: terminals (commands left running and shells to type in, bound to a thread's
+  worktree or to the folder) and the shortcuts that start them. An agent is told the running ones, one line each (`prompt`),
+  never their output: it reads one when it needs to (`GET …/terminals/<id>?lines=`), and what it types there
+  (`agent_types`) is put to the owner first, each time, whatever the preferences (`permissions.owner_says`, as the pilot's final clicks).
+- `swim/ptyhost.py`: the small detached program that holds one terminal. Standard library only.
+- `swim/setup.py`: sets up a workspace made from a folder that already holds a project: Main reads it in a
+  first thread, writes what it learns to the knowledge base and sets the launch buttons.
+- `swim/projector.py`: the projector, the panel beside a thread. An agent's project block makes
+  projections: a file it made, copied to `.swim/projections/<thread id>/<id>/`, or an address. The owner
+  may keep one in the knowledge base (`references/`), or pin it: an artefact, a central piece of its thread (`artefacts` on the
+  thread, by title; `projector.pin`), its tab first and never closed, the thread's projector held open (`projHeld`), told to the agent (`projector.prompt`). The agent pins one itself with ` | artefact` after the title in its project block (`adopt`), but never one the owner unpinned (`unpinned`). The site on screen in the browser and a file opened from a link are pinned too (`keep`: a projection that is an address, or a file's path, read where it is). A thread with artefacts has a pin in the lists (`artBadge`); on the phone, a switch above the thread shows one in the conversation's place (`artsDraw` in `web/m/mobile.js`). A projection a reply makes opens at once, but never over what the owner
+  works in (a file they opened, a view that says it is `busy`): there its tab comes with a dot. A Markdown file projected again under
+  the same title is one live view of its file (`projLive`): the tab on screen stays as it is, and agents are told not to project it again. `web/projector.js` draws them, one entry of `SHOWS`
+  per kind (image, page, table, document), and holds the browser, which is the projector's own tab.
+- `swim/files.py`: files a conversation names, opened in the projector to read and edit. md() marks text that reads as a
+  path (`isPath` in `core.js`); `web/files.js` asks the server which lead somewhere (the thread's copy, then the folder, then
+  the knowledge base; only under the folder or the owner's home), makes those links, and draws a folder as an explorer beside
+  an editor, a file in the editor with the explorer folded (a text area over its highlighted copy, no dependency). A save is
+  refused when the file changed on disk since it was read. Its routes (`routes/files.py`) are the owner's only.
+- `web/mdview.js`: the Markdown viewer and editor of the projector (one entry of `SHOWS`, `markdown`): every .md text, a file a
+  conversation names or a projection, edited and saved with `stamp` (for a projection, the file it was made from, its `source`, while it is there; else its copy). The text is edited as it reads, never as code:
+  the drawn text is the editor (contenteditable). The source is cut into blocks (`mdBlocks`), each drawn by `md()` as one element
+  that remembers its source; a block not touched is saved as it was, one touched is written back from the screen (`mdOfBlock`).
+  A table, a code block or a drawing is one piece, edited as Markdown from the menu or a double click. Cursor first: a right
+  click gives the menu (edit, annotate, level, lists, quote, bold…; Shift for the system's); a selection shows two icons, Edit and
+  Annotate (Ctrl+E, Ctrl+A on a Mac; Alt elsewhere). Annotate attaches the note to the next message (`annotateAttach`,
+  `docNoteMd`). A note is a comment in the margin, level with its passage, its quoted words tinted, and stays until done: waiting,
+  then sent (kept in the browser's storage, `mdnotes`), done when its passage changed on disk (`mdNoteDone`) or the owner resolves
+  it; the agent's answer, a line `Note <id>: …` of its reply (`mdNoteReply`), shows under it. An Edit is such a note too; Edit sends it now and the agent changes that passage only, keeping its
+  style (`docEditText`); the file is read again when it changes, every few seconds while the text is on screen, and only the blocks that differ are drawn again (`patch`; the owner's place, cursor and unsaved changes kept, `merged`; never under a note being written), and Undo puts back the text from before. The letters of a passage
+  sent for an edit or with a note shuffle (`mdShuffle`), on a copy laid over the text, never in it, for as long as the agent has it
+  (its turn runs, the note not answered); meanwhile that passage cannot be typed in, so both never change the same place at once. The helpers that need
+  no page are tested in `tests/desktop/mdview.test.js`. The phone's page has no editor: it draws the text.
+- `swim/blocks.py`: blocks a reply holds for the owner to answer with a click: `questions` (drawn as an A2UI surface, surfaces.py),
+  `tradeoff` (options with what each one marries us to), `confirm`, `approve` (the plan), `checks`, `habit` (a habit proposed or changed, with conflict warnings, Add or Dismiss) and `later`
+  (what is not for now, added to the backlog with a click, the task keeping its `origin` thread; `backlog.py` sets each
+  item against the backlog, and one that repeats a task there amends it instead). Kept on the
+  message; `web/blocks.js` draws them, and `why` on a thread (`blocks.why`, set when a turn ends: reply, blocked, lock, waiting, error) is one icon left of its title in the lists (`whyIcon`, `web/inbox.js`), and the cards Swim makes itself: files changed (`changed` on a message, from
+  `store.changes`), the session limit (`limit` on a thread) and an error (`failed`), both carried on by
+  `agent.limit_routine`, and context almost full (compacted in place, `agent.compact`: Claude Code's `/compact` alone as the turn's prompt,
+  also from the model menu; or carried on in a fresh sub-thread, `agent.fresh`).
+- `swim/catalog.py`: the catalog, the MCP servers an agent can reach (Figma, Resend, Supabase, Google Cloud…), as data in
+  `catalog.json`, one entry each with its routes: a remote MCP server, or a local one this computer runs. Settings adds
+  one in a click (`web/catalog.js`), which makes a connection (`settings.py`). A Composio account is never a route: Apps
+  (`web/access.js`) is the one place to connect one.
+- `swim/clis.py`: command-line tools an agent runs from its shell (railway, gh, vercel, fly, supabase, wrangler), as data in
+  `clis.json`, one entry each: the names of its program, the tokens it reads from its environment, and the read-only command
+  that says whose a token is (`check`, the one thing Swim runs itself; kept in the workspace's `runs/clis.json`). Per workspace
+  only: a tool is a workspace's once it holds its token as a key of its own; for the others an agent's run gets a token that
+  is none (`guard`, `NONE`), so the owner's own login on the computer is never an agent's. Standard library only.
+- `swim/connect.py`: the `connect` block, an agent asking in its reply for an outside service its workspace lacks, whatever the
+  kind (one entry of `CONN_KINDS` in `web/connect.js` each): a command-line tool (a token pasted), an MCP server of the catalog
+  (added, then ticked for this workspace), an app (an account ticked, or Composio's sign-in page). Kept on the message as
+  `connect`, ids and reasons only; what is connected is asked when the card is drawn. The owner's click only
+  (`routes/connect.py`); once all is connected the card tells the agent in a message. `web/connect.js` also draws
+  "Command-line tools" in a workspace's Preferences, under Access.
+- `swim/reports.py`: reports to Swim's makers. An agent of any workspace that meets a bug in Swim, or sees a piece it lacks,
+  writes a `report` block (kind, title, where, then the text); it becomes an issue on Swim's GitHub (`REPO`), which will be public.
+  Nothing private goes: the agent is told to describe Swim and never the owner's project, and `scrub` takes out what Swim can find
+  (key values and what looks like a token, addresses, phones, the home folder and the workspaces' folders, the workspaces' and
+  People's names, private hosts and addresses) before the card is drawn, and again when it goes; `context` adds the version and
+  the system. `web/reports.js` draws the card: edited in place, what was taken out said, issues alike (`similar`) to add it to
+  instead, sent with the owner's click only (`routes/reports.py` refuses an agent). The token (`GITHUB_REPORTS_TOKEN`) is
+  pasted once on the card, a key of Settings in `settings.PRIVATE`: never given to an agent.
+- `swim/mcpcheck.py`: checks a connection: starts its MCP server as an agent would and lists its tools, or says
+  why it cannot (not installed, key refused, wants a sign-in, nothing at the address). Standard library only.
+- `swim/apps.py`: "Open in": hands a folder to another app on this computer (only for the page on its own screen).
+- `swim/remote.py`: remote mode, Swim on an always-on machine (`docs/HOSTING.md`). A request is local when it comes from
+  loopback, names it and went through no proxy; one from the network (Tailscale Serve, `SWIM_BIND`) is the owner's only
+  with the owner token (`swim token`, a cookie or `Authorization: Bearer`) or a `Tailscale-User-Login` in `SWIM_OWNERS`.
+  `request.state.local` tells a route which; `/api/state` gives it to the page as `host`, and what needs the Mac itself
+  (Open in, Contacts, the folder picker, the sign-in's browser) says so. `swim/relocate.py`: `swim relocate`, the
+  old paths named again after the folders moved to another machine. `scripts/test-linux.sh` runs the suite on Linux.
+- `swim/devproxy.py`, `desktop/devproxy.js`: the dev proxy. With Swim on another machine, a project's dev server listens on
+  that machine's localhost. `/dev/<port>/…` carries HTTP and WebSocket (hot reload) to `127.0.0.1:<port>`, the owner's only, and
+  leaves a `swim_dev` cookie: with it, a path Swim does not answer itself (`/src/main.tsx`) goes to the same server, so no `base` is
+  needed (`/dev/off` clears it). The window rewrites `http://localhost:<port>` to `<swim>/dev/<port>` (`through`) when Swim is not
+  here: the pilot's `open`, the pane's address bar; the projector frames an address the same way (`devUrl`). The window's code is the Mac's checkout, which may be behind: the server (`pilot.act`, from where the window asked, `_far`) and the page (`devFar`) rewrite too. Needs `websockets`.
+- `swim/deps.py`: what a thread's worktree lacks, since git carries only tracked files. `deps.bring` (when a worktree is made and
+  at each terminal start in it, `terminal.place`) links the folder's `node_modules` (root and packages two levels down) when the
+  lockfile is the same, else the branch installs its own, and copies ignored `.env*` files that are missing. The link is put in git's
+  `info/exclude` (a symlink is no directory to `node_modules/`), so a commit never takes it. Standard library only.
+- `swim/buildhost.py`: the build machine, another computer of the owner's where a workspace's agents build and run what the
+  server cannot (a macOS app), off until set in Preferences → Access (`buildhost` in workspace.json; `web/buildhost.js`). An agent
+  calls `POST …/build` (`routes/buildhost.py`): its thread's folder is copied there (rsync, less what git ignores: its .gitignore rules passed one by one, `excludes`, since the Mac's openrsync reads none; to
+  `~/swim-builds/<workspace>/<thread>/`) and one command runs in it over SSH. A command starting with one of the owner's `allow`
+  lines runs at once; any other is put to the owner first (`permissions.owner_says`). Swim's own key (`$SWIM_HOME/buildhost_ed25519`)
+  may only call the gate there (`GATE`, installed by the line the owner pastes, `install`): copies into `swim-builds/`, runs from a
+  thread's folder, a log. gate.py asks before an agent's own ssh there. Standard library only.
+- `swim/legacy.py`: Swim was called Swarmy. What still answers to the old name (the `SWARMY_*` variables, the <!-- legacy-name -->
+  `X-Swarmy` headers, `swarmy:` pointers, the `swarmy` command and the `swarmy/` shims that the old code and agents <!-- legacy-name -->
+  started before the rename still call) and the one move from the old places (`~/.swarmy`, each `.swarmy/`, the <!-- legacy-name -->
+  `swarmy/<id>` branches, Claude Code's conversations), run by `store.init`, links left at the old places until no agent <!-- legacy-name -->
+  works. The one place that names the old name, with `desktop/legacy.js` and the lines marked `legacy-name`;
+  `scripts/rename-to-swim.py` renames a checkout and leaves them, and brings a branch started before the rename up to it.
+- `swim/desktop.py`: `swim app`, which starts the desktop window (and the server if it is not running), or shows a
+  Swim on another machine (`--server`, `--token`, kept in `$SWIM_HOME/desktop.json`).
+- `desktop/windows.js`, `desktop/layouts.js`: Swim's windows and the screens they go on. Each window has a role (`main`,
+  `projector`: the projector alone, which then holds the browser pane; `day`: the owner's day, `#/w/zero/day`, a simple page
+  until it is built), and they pass each other messages (`win:send`; `web/windows.js`: the projector's window follows the main
+  one's page, an annotation goes to the main composer, a link of the day's opens in the main window). A layout is a set of
+  screens plugged in and each window's place on them, kept in `$SWIM_HOME/screens.json`; recognized at the start and when a
+  screen is plugged in or out (by ids, else by sizes left to right), unknown: one window as always. Settings → Screens
+  (`web/screens.js`) keeps the places of the layout plugged in, renames and removes the others. `layouts.js` is pure, tested.
+- Expose (`web/projector.js`, `desktop/windows.js`): with two screens or more the projector's bar has an Expose icon. That place's
+  projector goes to the `projector` window on the screen it was last on (`layouts.exposeAt`; moved, resized or closed, it is
+  remembered as `last` in the layout, `layouts.remember`). Exposure is per place (`projexposed` in the browser's storage): the
+  window follows the main window only to a place that is exposed, else it stays as it was; its left rail has a tab per
+  workspace in its colour, the exposed threads under it. A screen gone: the window closes and the projector is back in the main
+  window (never a second window on one screen); the owner closing the window clears every exposure (`win:dismissed`). The
+  browser pane is in one window at a time, the one that showed it last.
+- `desktop/server.js`: the tray's Server entries: which Swim the window shows (kept in `desktop.json`, as `swim app --server`
+  keeps it). A switch quits with code 75 and `swim app` (`desktop.main`) starts the window again; `swim app --autostart on` opens it at login.
+- `desktop/`: the desktop window, an Electron shell around the web app, which gives the projector a real browser. Plain
+  JavaScript, no build step. The web app draws the pane's frame; `desktop/main.js` puts the page on it. A right click gives
+  a browser's menu (`desktop/contextmenu.js`, pure, tested: by what is under the pointer, a link, an image, a field, text, the page);
+  on a link, the owner's own browsers and each of their profiles (`desktop/browsers.js`, one entry of `BROWSERS` per browser).
+  The browser's Console button opens the pane's DevTools; Annotate (`desktop/annotate.js`, `web/annotate.js`) lets the owner
+  point at a part of the page (a script put in the page outlines it, a click picks it and reaches nothing of the page),
+  comment on it in a tray, and attaches it to the next message: a note (the comment, a unique selector, its parents, tag,
+  text, HTML, the component and source file a development build names, styles, box, the console's last warnings and errors)
+  and its picture, outlined. The box is context only: the selector finds it.
+  An HTML page projected is annotated the same way: the picker is one file, `swim/pick.js`, that the pane sends as text and the
+  server adds to a projected page with `web/framepick.js` (`projector.with_find`); `web/annotate.js` asks it by postMessage, and
+  the desktop window takes its picture (`DESK.shot`). The note names the file the projection was made from.
+  Holding Option does it too, while held (`annotateOption`): pressed alone a moment (an accent, Option+E, never), in Swim's page,
+  a projected page (framepick.js) or the pane (`browser:option`); let go, it stops, but for a tray still open.
+  Made in the projector's own window, the note goes to the thread the page belongs to: the main window goes there first
+  (`annotate` with its `hash`, `web/windows.js`). The main window, loaded, has the projector's window load again (`reload`).
+  A meeting in the pane may share a screen or a window (`desktop/share.js`): the Mac's own picker, or else a dialog of the screens and windows.
+  A meeting in a pane that leaves the screen (another workspace, the projector closed) floats in a small window above
+  everything, still live (`desktop/mini.js`); back in the projector it sinks, and closing it shows it in Swim again (`browserIn`).
+- `swim/permissions.py`: tool preferences (global, then per workspace) and the approvals an agent waits on.
+- `swim/gate.py`: the small program Claude Code calls to ask for an approval. Standard library only.
+- `swim/composio.py`: apps. The owner's accounts on outside services, connected once through Composio
+  and ticked per workspace (a new one is ticked once, in Zero or in the workspace it was connected from, its `homes`;
+  `offered` remembers it, so an untick stays); opens the session a thread's agent reaches them by. Standard library only.
+- `swim/access.py`: access, which workspace may use what Zero connects: an account, a connection, a key. The one place
+  that writes a workspace's `accounts`, `connections` and `keys` (`grant`, `POST /api/ws/<id>/access`, the owner only), and
+  that knows the rules: an account connected from a workspace or signed in to in its browser is its own, a recorder is
+  ticked nowhere, one that does not work waits for its sign-in, the Composio key goes to no agent. `table` says what is on
+  where and why a tick cannot change; `identity` lists together the accounts of one label or address. `web/access.js`
+  draws the Access tab from it: a grid with a column per workspace in Settings, one column in a workspace's Preferences.
+- `swim/people.py`: the owner's address book, kept once in Zero's `.swim/people/`: people, the
+  interactions with them, matching and merging, and the importers (Mac Contacts, vCard, LinkedIn's export).
+- `swim/directory.py`: who the owner could add to People: the address book's other people, and everyone
+  they wrote to in the last two years from the workspace's mailboxes (read through mail.py's services once a day,
+  kept in Zero's `runs/directory/`, never committed). Also each person's mail conversations, one line each.
+- `swim/portrait.py`: what we know about a person, a few lines a step writes from their notes, interactions
+  and mail; and the line a thread leaves in the timeline of the people it was about, when History writes it.
+- `swim/records.py`: records, a workspace's typed data in `.swim/records/<type>/<id>.json`, and the
+  gate every write to it goes through: it refuses what does not fit the type. Two types: the task, of three
+  kinds (goal, group, task) that nest, with a due day and the thread it came up in (`origin`); a thread's plan is task records, the rest is the backlog.
+  And the event, on the calendar, for the owner or for an agent. And the habit, the mail filter, the calendar filter and the call route. And the owner's day and week (day.py). And the books' four (books.py).
+- `swim/books.py`: the books, what the Administration panel counts (`books` in a workspace's `panels`). Four more record
+  types: the invoice (money in, or a bill), the payment (tied to the invoice it settles), the filing (a tax return for one
+  period) and the fact. Amounts are whole cents and every sum is Python's: a model reads documents and proposes records,
+  it never adds up. An invoice or a payment an agent writes counts for nothing until the owner confirms it (`confirmed`,
+  kept by the gate). A tax regime is data, one entry of `regimes.json` (its taxes, when a return is due, the lines of its
+  return): another country is another entry. Payments come in from a bank statement as CSV, and from services read with a
+  key, one module per entry of `SERVICES` (`stripe.py` first: invoices, what was paid on each, payouts; read-only, API
+  version pinned, the key a workspace key). `take` stores what a service gives, once by its `external` id, counted at
+  once (`records.TRUSTED`); a payout is a `transfer`, paired with the deposit a statement shows. `wave.py` is the second (invoices, through its
+  GraphQL API). A bank with no export and no API (Venn) is read on its own page by an agent with the pilot, which posts the lines
+  to the statement route (`rows`). A filed return keeps what it came to (`remit`) and is closed by the payments tied to it (`filing`
+  on a payment, proposed from the bank line of that amount; `owing`, `remind` for the task as its due day nears).
+  `regimes.py` reads `regimes.json` and names a tax by the regime (`code`).
+  Each morning a late invoice gets a task in the backlog. `hire` makes the Bookkeeper, a specialist with a ready brief.
+  `web/books.js` draws the panel: Money in, Money out, Payments, Filings, Facts.
+- `swim/intake.py`: intake, documents read into the books as proposals by one step: a receipt, a bill or an invoice as a
+  file (dropped in the panel, or handed over by an agent: `POST …/books/receipt`), which the model reads itself
+  (`steps.run(files=…)`: the one step with a tool, Read, on copies alone in its folder); and each morning the mail that talks of
+  an invoice (`WORDS`, then the step on Haiku, from a playhead in `runs/intake.json`). The step copies what is written; Python
+  parses the amounts, names the taxes, checks they add up and looks for the same one already there. Written by "Intake":
+  nothing counts until the owner confirms. A PDF attached to a mail is fetched from the mailbox and read with it (`attached`;
+  Gmail, through `Gmail.message`'s `files` and `Gmail.file`); where it cannot be (Outlook), the mail is listed for the owner (`unread`).
+  `one` reads a single mail on demand (`POST …/books/intake` with `mail`) and answers what the step made of it and `why`.
+- `swim/pilot.py`, `desktop/pilot.js`: the pilot, an agent acting in its workspace's browser pane (open, read, click, fill,
+  select), for a service with no API the owner signed in to there (a tax office's portal). The server queues one command
+  at a time, the desktop app asks for it, does it and hands back the page: its text and its parts, each with a `ref`. A
+  click that looks final (Submit, Pay, Send…, a submit button that is no step of the form, `STEP` in page.js, or Enter outside a search field) is put to the owner as an approval in the thread, whatever the
+  preferences; a password field is never typed in. Told to the agents of a workspace with the Administration panel; the others
+  are told only open, read, shot and `console` (`pilot.dev_prompt`), to check a page they build. `console` gives what the page
+  wrote in its console since it loaded (kept per pane by `desktop/annotate.js`, `watch`), and every page answer carries its `errors`.
+  With the desktop window closed, the pilot acts in the server's own browser instead (`swim/headless.py`: Chromium through
+  Playwright, optional, `swim browser install`; one worker thread, one profile per workspace). What runs in a page, `look`
+  and `touch`, is one file for both browsers, `swim/page.js`.
+- `swim/signins.py`, `desktop/signins.js`: shared sign-ins, the sites whose sign-in a workspace lets the server's browser
+  use. The owner shares the site on screen with the lock in the browser's bar (`web/lock.js`; LinkedIn refused, `REFUSED`).
+  One file per site in the workspace's `runs/browser/` (cookies and page storage, as Playwright's storage state; readable
+  by Swim's user only), with a `rev` and who changed it last (`by`): the desktop app sends what changed on the Mac and takes
+  what the server's browser changed (`decide`: the Mac wins when both did). A sign-in page met by the server's browser is
+  said on the lock and on the health line (`wanted`). Its routes (`routes/signins.py`) refuse every agent.
+- `swim/rrule.py`, `swim/series.py`: events that repeat, as Google keeps them. A series is one event holding an RRULE
+  (a subset of RFC 5545); its dates are worked out, and one becomes a record of its own when it fires or is edited. A change
+  says which dates: `this`, `following` (splits the series) or `all`, the same for the owner and the agents.
+- `swim/calendars.py`: the Calendar panel (`calendar` in `panels`, `docs/CALENDAR.md`): a week of the Google calendars a
+  workspace takes (per calendar whole, by rule or off, `calendars` in workspace.json; Zero takes every calendar), Swim's
+  events (a series within the day folded to one line a day) and the due tasks. Google is the truth both ways: the week is
+  read from Google's API when shown (`live`, kept 20 seconds) and the panel's changes are written to it at once (`create`,
+  `change`, `delete`; drag to move, an empty hour to make one); a copy per account in Zero's `runs/calendars/` serves the
+  rules and a calendar Google does not answer for. Calendar filters (records type `calfilter`) are
+  learned as mail filters are: a step proposes, Python tests, the owner adds or dismisses in the panel. `web/calpanel.js`
+  draws it: Monday first, one hour column per time zone the owner adds, the agenda beside.
+- `swim/rings.py`: notifications, the meetings that ring: a Google event the owner is invited to rings at its own reminders
+  and always 2 minutes before, wherever the owner is (`GET /api/rings`); the next hours read live by the calendar routine.
+  `web/rings.js` shows each above the message box, on the screensaver and as a Mac notification; a click opens the event
+  in its workspace's Calendar (`cal:open`), Join opens the meeting in that workspace's projector browser.
+- `swim/clock.py`: the clock. Every 30 seconds it fires the events that came due: an alert for the owner
+  (`web/calendar.js` shows it and makes it a notification), a message and a turn for an agent.
+- `swim/habits.py`: habits, "when this Swim action happens, do that" (`docs/HABITS.md`). Each action is
+  announced by `habits.happened` from where it is made (server routes, the end of a turn, the clock, the records
+  gate, and the agent's shell commands through `gate.py did`). A habit is a record that runs a command, reminds
+  the agent, asks it for a turn or alerts the owner. Only the owner turns one on: an agent proposes in a `habit` block. `web/habits.js` is its section
+  of Preferences.
+- `swim/mail.py`: mail in the Inbox, opt-in in projects. Zero shows what no other workspace takes, minus its OUT filters
+  (`out` on a filter), proposed by a step from Filter out on a conversation and refined by the owner's comments. Fetches the ticked Gmail and Outlook accounts through
+  Composio's API (no model), shows what a contact, a reply or an IN filter (records type `filter`) lets in,
+  and runs the nightly triage, from a playhead (where the last one stopped; a backfill goes further back): a step proposes filters for mail about the workspace's subject (`mail_about`, its project.md;
+  it asks the owner when it cannot tell), Python tests them, the owner sorts the cards, with a comment if they like:
+  comments are read by every sort and compacted into lessons by a step when they grow (`runs/mail/lessons.json`).
+  What was read on the service shows as read, and what the owner opens here is marked read there (Mark as unread too);
+  archiving a conversation archives it there too.
+  The Home list has Gmail's tabs as panels (`MAIL_PANELS`, from its category labels; Outlook's Focused inbox gives Other, each of the owner's own Gmail labels one more): Primary shows the threads, the rest only
+  their mail, and the rail's unread count is Primary's.
+  Each account's mail is kept once, in Zero's `runs/mail/accounts/<account>.json`, whichever workspaces tick it: fetched
+  once (`mail.fetch`; the routine fetches an account when it is stale), read and archived once, as on the service. A
+  workspace's box is the accounts it ticks put together (`_box`, shared: never change it; write through `_change`).
+  The bodies are apart, in Zero's `runs/mail/bodies/<day>.json` (read them through `mail.body(m)`). A workspace's
+  `runs/mail/box.json`, as kept before, is merged into its accounts' files when found (`_adopt`). Its triage, lessons
+  and the messages kept whole stay in its own `runs/mail/`, never committed.
+  Mail has its own lock (`mail.lock`), never `store.lock`: a fetch rewrites large files and keeps no thread waiting.
+  The Inbox is kept while what it is made from does not change (`_made_from`: the stats of its accounts, the filters,
+  People, routing, the workspaces); the rail and focus read it without waiting (`mail.ready`), made again in the background.
+  `web/mail.js` draws the rows, the mail page and the modal. The Home list asks only the panel on screen, a page of
+  it at a time (`GET …/mail?panel=&limit=`, `more`; `limit=0` for the status alone).
+- `swim/mailsort.py`: the Inbox sorted (`mail.sort`) in worker processes, one per core to spare (`cores`), each workspace
+  always on the same one, at a lower priority: a sort never holds the server's interpreter. A worker ends once its server is
+  gone (`_orphan`). On once the server starts it;
+  a test or a script sorts in its own process. Large answers skip FastAPI's per-value walk (`routes/common.fast`).
+- `swim/mailboxes.py`: the services mail is fetched from (Gmail, Outlook, a web session as `Session`), one class each
+  in `SERVICES`, read through Composio's API. mail.py keeps and sorts what they bring.
+- `swim/sessions.py`: web sessions, services read through a sign-in in the desktop app's browser where no API reaches
+  (LinkedIn's messages first). Each workspace has its own browser profile. Zero's are apps like the others: a button in
+  Settings → Apps (`WEB_PICKS`), listed with the accounts (`sessions.accounts`), ticked under Apps in Preferences
+  (`web:<service>:zero` in `accounts`); one signed in to in another workspace stays its own (`web/sessions.js`). Read once, where
+  signed in, kept in that workspace's `runs/sessions/`. `desktop/sessions.js` does the reading and copies granted cookies,
+  one reader per service in `desktop/readers/`, paced. The Inbox shows them as mail (`mail.Session`). Replies are drafts (the
+  owner's or an agent's) until the owner confirms Send; the desktop app sends the outbox at its next look.
+- `swim/health.py`: the connections a service refuses (an account expired, a key refused, a sign-in lost), kept per account
+  by the routine that met it (`health.watch` around mail's and calls' fetches; the desktop app's word for a sign-in) and cleared by
+  its next call that goes well. A network that is down (`composio.Offline`) is not kept. `web/health.js` draws them as one line
+  above a workspace's pages, each with its logo; a click goes to Settings → Apps, or to the workspace's Preferences for its own sign-in.
+- `swim/routing.py`: which workspaces a conversation of a shared account (a mailbox ticked in several, or Zero's session
+  granted to others) goes to: their filters, then the contact rule (someone linked to one of them), then one step for what is
+  ambiguous; the owner's Right or Fix wins and teaches a filter. Zero takes all the others leave, but for its OUT filters; mail.reason asks it.
+- `swim/weekly.py`: each person's week of exchanges, one or two lines in their People timeline (source `week`), written by
+  a step, one entry of `CHANNELS` per channel: LinkedIn, mail, recorded calls.
+- `swim/calls.py`: recorded calls (Granola first; one entry of `PROVIDERS` per recorder). A recorder is personal:
+  connected once, read by Zero, ticked nowhere. Every 15 minutes each call that settled opens a thread in Zero, shown as the call's chat cleaned up
+  (fillers and nods out by rules, `calls.clean`, then tidied, its speakers named and its misheard words put back by one step, `calls.polish`, which
+  marks the words it could not settle for Zero's Main to ask about (`calls.fix`, `routes/calls.py`), and
+  linked to People when found once; `web/calls.js` draws it), whose Main logs it in People
+  and starts a thread in each project it concerns. Kept in Zero's `runs/calls/`, never committed.
+- `swim/callroutes.py`: call routes (records type `route`, kept in Zero), learned like mail filters: the owner says
+  Right or Fix on where a call went, a step proposes a route, Python tests it on the calls sorted before, the owner
+  adds it, or edits its conditions (`edit`, tested the same, kept with why when it fails), asks for another in words (`revise`),
+  or talks it over with Zero's Main in a thread; one kept is edited the same in Zero's Preferences (`check` tries it on the sorted calls). Routes apply before Zero's Main reads a call; one that keeps it in Zero saves the turn. Drawn by `web/calls.js`.
+- `swim/actions.py`: the `actions` block's changes (a task, an event, a person linked), applied one click each; one
+  entry of `KINDS` per kind. A knowledge edit is still applied for older replies, but agents no longer propose one: they
+  add pointers to the index themselves (sources.py). `web/actions.js` draws the card.
+- `swim/sources.py`: sources and the pointers to them. Swim keeps no copy of what a source says, only that it says
+  something about a subject, and where: a markdown link to a passage, `swim:call/<id>#12-18`, `swim:thread/<ws>/<id>#4-6`,
+  `swim:mail/<ws>/<key>#2`, `swim:doc/<ws>/<path>`. The index is those pointers: `knowledge/index/<subject>.md` in a
+  workspace, `cite` on each interaction in People. `GET /api/ws/<id>/source?ref=` gives a passage (`routes/sources.py`), to an
+  agent before it cites or decides, and to the owner from a click (`web/sources.js`). A summary (portrait.py) is a cache, written
+  from the passages. A workspace reads its own sources and the calls sent to it; Zero reads all. Standard library only.
+- `swim/dream.py`: Dream, each night (5:00, or on waking after it), what a workspace knows tidied, as an agent's memory does
+  while it sleeps. First, with no model, the threads resolved (`suggest_archive`) and untouched for 7 days are archived as the
+  owner's button does (`tidy.archived`), unless something waits there, their work is not merged (told once) or the owner said Keep
+  (`keep`, lifted by a new message; the lists show the days left, `archives_in`, with Keep). Then, when something came in, one
+  turn of its Main in its "Dream" thread: the new messages, documents and broken pointers, to point to from the index; the
+  backlog brought up to date where the Backlog panel is on (done, merged, grouped, blockers; never deleted); People checked where
+  the workspace reaches them, with the pairs that may be one person in Zero. Nothing new, no turn. A workspace's first pass
+  converts the notes written before pointers (in Zero, People's too). Was the nightly index: its state and thread carry over.
+- `swim/steps.py`: steps, where a model has to return typed data. A step is a DSPy signature, and its
+  model call is one Claude Code run with every tool off. History is the first to use it. Imports DSPy only when a step runs.
+- `docs/ROUTINES.md`, `docs/CALENDAR.md`: thinking, the calendar's first steps built. Routines are Swim's system automations;
+  the calendar holds what the owner or an agent schedules for someone.
+- `swim/briefing.py`: the briefing, what is going on in every workspace in one call (`GET /api/briefing?since=&ws=&days=&format=text`,
+  `routes/briefing.py`): threads running, waiting on the owner and for what, finished and archived since, focus, history digests,
+  tasks due, events coming, unread mail in focus. Made from the caches, no model call. Zero's Main is told to answer "what
+  happened today?" from it (`agent.projects`), and may post in a project's thread for the owner (signed `FROM_ZERO`); any other
+  agent gets its own workspace only.
+- `swim/dashboard.py`: Zero's home, above its threads: per workspace over a period, the owner's screen time (the web app
+  says once a minute which workspace is on screen while the owner is there; kept in Zero's `.swim/screen/`, out of git)
+  and the agents' working time (from the threads' replies), cut into cells, and what each holds. `web/dashboard.js` draws it as a Game of Life board.
+- `swim/guardian.py`: the guardian, one per workspace, off until turned on in its Preferences (`guardian` in workspace.json).
+  It steps in when the owner stays past the hours a day they allow, or comes outside the days and hours they keep, says why
+  they turned it on, and nudges them to leave. A snooze needs what has to be done first; it is quoted back, and the agents
+  read it each turn. Checked on the screen ping and after each message; snoozes in Zero's `.swim/guardian/`, out of git.
+  `web/guardian.js` draws it, and its own tab in Preferences (beside General and the Danger zone). Only the owner answers it.
+- `swim/day.py`: the owner's day, intentionality and accountability (`accountability` in Zero's workspace.json, set in the
+  Guardian tab of Settings, global). The morning box: on the days picked, a full screen asks for the day's goals, one a line
+  (`#slug` its workspace, `+` a task of a backlog matched by title or a new one, `@` someone of People), and comes back every
+  `again` minutes after a skip. The day is a record of Zero (`day`: goals and check-ins); each goal is tied to a task due today.
+  On the hour, while the owner is here, a take-over shows the list (closable after `hold` seconds) and keeps the answer as a
+  check-in, beside what Swim found out by itself (`progress`: task done, thread running or merged, mail sent to the person).
+  From the `evening` hour, the evening review reads the day back and asks, for each open goal, whether it goes on to the next
+  day the goals are asked for (its task due then, its line waiting in that morning box: `waiting`) or is let go (its task
+  back in the backlog with no due day), or is postponed; kept as `review` on the day. A day never reviewed asks the next
+  day: "My day" lists every task past its due day (`unfinished`), to put back on today, postpone or delete. A task postponed
+  has no due day and counts the times it was put off (`postponed` on the task): it waits at the bottom of "My day" with its
+  count (`day.postponed`) until put back or deleted. The week's goals are a record of Zero too (`week`, the ISO week; written
+  on "My day" or in the week's first morning box): a line names the one it is under with `*`, the day's list is grouped by them.
+  The guardian speaks when the list stalls or the screen time drifts past `drift` % elsewhere: once an hour at most, never in
+  a meeting; one step on Haiku writes the words from the owner's `words`, the page says them with the system's voice
+  (speechSynthesis). Zero's Main reads the day each turn (`for_agent`). What was shown and said is kept out of git in Zero's
+  `.swim/day/`. `web/day.js` draws it all, and "My day" (`#/day`), alone without the rail (`body.solo`), for a window of its own.
+- `swim/rename.py`: a workspace's slug (its id) renamed from its Danger zone. The new slug waits in config.json
+  (`rename`) and is applied when Swim starts, before anything else runs: config, workspace.json, threads, records,
+  terminals, and what Zero keeps (started threads, people, interactions, screen time, guardian). Waits while a thread runs.
+  Anything new that stores a workspace id must be added there.
+- `swim/history.py`: history, a workspace's changelog. Archiving a thread writes its entry,
+  `.swim/history/<thread id>.md`: what the thread decided and did, compressed by one step in the background.
+  A routine then compacts each past day, week, month and year into a few lines, in `.swim/history/digests/`.
+- `swim/tidy.py`: each night (4:00, or on waking after it), one step reads every thread at rest whose last word is the
+  agent's and says whether it looks finished; if so it gets `suggest_archive`, as when the agent ends with an archive
+  block. The threads panel and the Home list then show an Archive button on the line, on hover. The owner archives; Tidy never does.
+  It also gives back what an archived thread holds in git (`tidy.release`, `store.release`): its worktree and its branch are
+  removed once its work is all merged, no sub-thread merges into it and no terminal runs there; on archiving, then for the
+  rest when Swim starts and each night (`sweep`). A reply makes both again (`store.thread_dir`).
+- `swim/focus.py`: focus, every hour per workspace: one step on Haiku reads the recent threads and mail conversations and
+  picks the few to keep in focus (worked on lately, answered after the owner wrote, critical: unpaid, failing), each with why.
+  Skipped when nothing it reads changed. Kept in `.swim/runs/focus.json`. The rail's number shows their count in bold
+  (top right; or else the unread threads and mail, light; the threads' state top left); the Home list shows them first.
+- `web/figures.js`: an agent's drawings in its reply: an `svg` block (cleaned: no scripts, styles or outside addresses; its ids
+  made its own) or a `mindmap` block (an indented list, laid out here), drawn by `md` in the page's colours, one entry of
+  `FIGURES` per kind. Enlarge keeps it as a projection of the thread (`projector.figure`, the same drawing once) and opens it.
+- `swim/richtext.py`: the email card's style bar (`emBar` in `web/compose.js`) writes Markdown (bold, italic, link, lists) into the text; `rich` makes it HTML when a new mail is sent or drafted (Gmail, Outlook), plain text when there is none. Replies in a conversation stay plain.
+- `swim/compose.py`: an `email` block, a mail an agent wrote for the owner (header lines, a blank line, the body), kept on
+  the message (`emails`). `web/compose.js` draws it as a card edited in place (edits kept in the browser until it goes); the
+  owner saves it as a draft in a mailbox or sends it (`POST …/emails`, never an agent), through mail.py's services
+  (`compose`, `draft`; a `reply:` goes into its conversation).
+- `web/newmail.js`: Cmd+M, a sheet for a new email the owner writes themselves, no thread (`compose.write`, `POST /api/ws/<id>/emails`, never an agent's). Also Cmd+N (new thread), Cmd+P (projector), Cmd+Shift+P (browser tab), in `web/shortcuts.js`.
+- `swim/cards.py`: more cards of a reply: `event` (put on the calendar as edited: the owner's Google Calendar when the workspace ticks one, `google`, else Swim's) and `person` (added to People or linked,
+  with who People may have already, `known`), applied by the owner's click (`POST …/cards`); `compare` (a table to sort and
+  pick from, drawn as an A2UI surface, surfaces.py) and `revise` (a text before and after, each change accepted or turned down), answered as a message.
+  `web/cards.js` draws them. A `message` block is an email block that answers a LinkedIn conversation (`compose.channel`).
+  A `chart` block (CSV) is a figure, drawn by `web/figures.js`.
+- `web/m/`: the phone app, at `/m` (`routes/mobile.py`; the desktop page sends a phone there): Home (⌘K to the quick bar, a big voice button, the box, the threads of the last three hours, five at most) and the
+  last chat with Zero (`#/chat`), every
+  workspace's threads in one list (`GET /api/mobile`, the owner's only), a thread read, answered and its cards tapped, a new
+  thread anywhere. A thread's top bar stays while it scrolls: its title, who it is with (the agent; the correspondent of a
+  thread about a mail, `mail_with`), its count of messages, and Archive (`headSub`, `headArchive`). `index.html` loads the desktop page's renderers (thread.js, blocks.js, cards…) less the dock, rail and
+  projector panel, then `mobile.js`, which draws its own pages and defines `thread()` and `load()` again for them. A PWA:
+  `manifest.json`, icons, `sw.js` keeps the shell only (where the page is served over HTTPS). The composer's `#voiceslot` holds
+  voice.js's Talk button (`voiceComposer`, defined again in mobile.js), in a thread and in Zero's chat.
+- `swim/surfaces.py`: surfaces, an interface an agent draws in its reply for the owner to fill in and answer (a form, a date,
+  a slider, tabs), as A2UI (a2ui.org, protocol v1.0, the basic catalog). The agent writes `<a2ui>…</a2ui>` in A2UI's Express
+  notation, each tag alone on its line; A2UI's own agent SDK (`a2ui-agent-sdk`, imported only then: it takes two seconds)
+  compiles and checks each block, kept on the message as the protocol's messages (`surfaces`), or with why it was refused.
+  `web/a2ui.js` leaves an empty card that A2UI's own renderer fills (`web/vendor/a2ui.js`, `@a2ui/lit` and
+  `@a2ui/web_core` in one committed file built by `web-build/`, loaded when the first surface shows), in the page's
+  colours (`a2ui.css`); a button's action comes back to the agent as a message. The prompt says one line; the notation is
+  the SDK's own text, in the `a2ui` skill every run gets (`surfaces.skill`, `agents.builtin`), written again when the SDK changes.
+  Two of Swim's own blocks are drawn as surfaces too, `questions` and `compare`: the agent writes them as before, a few
+  lines each, and `SURFACE_OF` in `web/a2ui.js` makes each one's A2UI messages when it is drawn and says what its actions
+  mean (a comparison's sort changes its data and is sent to nobody). Another block moves to A2UI by getting an entry there.
+  The basic catalog draws in the page itself, not in a shadow root: `a2ui.css` styles its parts. Not standard library only.
+- `swim/quick.py`: the quick bar (`docs/COMMANDK.md`), Option+Space from anywhere (`desktop/quick.js`, a floating window
+  showing `/quick`, `web/quick/`): a conversation with Zero's Main, a thread of Zero marked `quick`, shown in no list.
+  Text first, ⌘N talks (voice.js). Closed, it is held five minutes, then archived in Zero (`sweep`); "Make it a thread"
+  asks Zero's Main to start it in the workspace it is about, or keep it in Zero (`stay`). From it, Zero's Main may add a
+  task or an event in any workspace (`may_write`, asked by server._compartment). Routes in `routes/quick.py`.
+  Typed before a conversation starts, the bar also lists what matches across Swim (`find`: workspaces, threads, people,
+  tasks, knowledge files, no model); Enter opens it in the main window, ⌘Enter asks Zero.
+  Files go with a message as in the thread's composer: pasted, dropped (a folder too: each file in it, named by its path), or picked with the + button
+  (Shift or right click: a folder; ⌘U), uploaded to Zero at once (`attach` in `web/quick/quick.js`).
+  Its keys are picked in Settings → General (`quick_keys`, `GET /api/ws/zero/quick/keys` for the desktop app, which
+  holds them with `quick.use` and keeps the ones before when another app holds the new ones).
+- `swim/consulted.py`: the sources a reply drew on, from the turn's tool calls (sub-agents' too) and their results
+  (`agent._consulted`, kept on the run as `sources`), plus the pointers and web pages the reply names without reading them.
+  Each is read (opened) or not (met in a search, or only named), in a category of `CATS`: Swim's own (knowledge,
+  history, threads, backlog, mail, calls…), then outside (web, apps and databases, files). `web/consulted.js` draws one
+  line per category under the reply, opened into its list; replies from before keep their History and Skills lines.
+- `web/find.js`: Cmd+F (Ctrl+F), a find bar over the part of the screen the owner last clicked in (`SCOPES`: the conversation,
+  the projector, the knowledge base's list or document, the file explorer or editor…; a new part joins with `data-find`). Matches
+  are painted with the CSS Custom Highlight API, the DOM untouched, and found again when the page redraws; a text area is
+  searched in its value. The projector's browser is searched by the desktop app (`findInPage`, `browser:find`); an HTML page
+  projected, in its sandbox, by `web/framefind.js`, which the server adds to it (`projector.with_find`) and find.js asks by postMessage.
+- `web/attachments.js`: a click on a document the owner brought into a thread opens it in a modal, a carousel of all the
+  thread's when there are several, each drawn as the projector draws its kind (`SHOWS`).
+- `web/archive.js`: every Archive button of a thread. When its branch holds work not merged, a modal asks: merge and
+  archive, archive without merging, or delete (`DELETE /api/ws/<id>/threads/<tid>`, the owner only: `store.delete_thread`
+  removes its worktree, branch, projections and file; the route its plan, terminals and agent's events, and unties the backlog).
+- `swim/replan.py`: the plan checked at the end of a turn. When a reply sends no plan and steps are still to do, one step on
+  Haiku, in the background, names the steps the reply shows are done, each with a quote Python finds in the reply (or a
+  changed file's path). Forward only (todo or run to done; a blocked step is the owner's). Kept on the reply (`replan`), drawn
+  under it by `web/replan.js` with an Undo on each (`POST …/threads/<tid>/replan/undo`).
+- `swim/titles.py`: a thread's title, named again by a step on Haiku after its 1st, 5th and 15th exchange (one agent reply each),
+  in the background. A title the owner wrote (`named` on the thread) stays.
+- `swim/skillfind.py`, `web/skills.js`: the skills catalogue, in the Agents page: a Library tab (the skills grouped by tag, filtered
+  by words or a tag; a skill's tags are its header's `tags:`, the folder its repo keeps it in (`legal/skills/x` is `legal`) and the
+  owner's, in `.tags.json`, `agents.set_tags`) and a Find tab that searches GitHub repos (`REPOS`, and the owner's in Zero's
+  `skillrepos.json`) for any folder holding a SKILL.md, and installs one into the library. Standard library only.
+- `swim/agents.py`: the specialists the owner hires beside Main. An agent is a folder that grows (brief,
+  its own skills, a cheatsheet it writes, notes on feedback), general in Zero's `.swim/agents/` or in one
+  workspace's; the skills library; import from Claude Code, a file or a URL; what an agent changed in its
+  folder each turn, and undo. Standard library only.
+  A workspace gets the general agents and skills it ticks in its Preferences (`general`), and People once ticked (`people`):
+  all off until ticked. Zero has them all. The Agents page lists Zero's agents not hired yet: Hire ticks one; Hire and adapt
+  also opens a thread where it rewrites its brief for the project (`brief.md` in its folder there, read instead of its own).
+  It stays one agent: skills, cheatsheet and habits (a general agent's are kept in Zero, `habits._zeros`) are shared.
+  The library reaches each run as a Claude Code plugin, `swim` (`agents.plugin`, `--plugin-dir`, made in Zero's
+  `runs/skills/<wid>/`): the owner calls a skill with `/<id>` in a message (`agents.called` adds the instruction to use it),
+  completed as it is typed like the `!!` commands (`web/commands.js`).
+  A skill a reply uses (the Skill tool, or a SKILL.md read: `agents.used`) shows while it runs, "Using the X skill", and
+  under the reply, "Skills used" (`skills` on the message), a click reading its SKILL.md (`web/sources.js`).
+- `swim/hire.py`: hiring a specialist. A first thread, "Set up <name>", on the model picked when hiring (then back to
+  the workspace's): it reads its brief, sets its own series on the calendar (`agent` on the event, removed with it), proposes its
+  habits, and the reply carries a setup card (`setup`). Also each specialist's `scratchpad.md` (its observations) and
+  `journal.md` (one line a turn, written by Swim from the reply's `Did:` line), read on every turn.
+- `swim/commands.py`: `!!` commands in a message (`!!later`, `!!fast`, `!!plan`/`!!backlog`, `!!note`, `!!people`,
+  `!!principles`, `!!agent`), one entry of `COMMANDS` each. Most add an instruction to what the agent reads; `!!fast`
+  turns on Claude Code's fast mode for the turn; `!!later` holds the thread until the five-hour window is underpaced
+  by half, checked every 30 minutes. `web/commands.js` completes them as they are typed.
+- `swim/voice.py`: voice, talking with a thread out loud (`docs/VOICE.md`). Gemini Live is the ears and the mouth: the page
+  opens the session over a WebSocket (`web/voice.js`) with a short-lived token the server mints (standard library HTTPS,
+  `GEMINI_API_KEY` from the keys), its setup locked; the thread's agent is the brain. The voice model's tools (`ask_agent`, a
+  message marked `voice`; `follow_ups`; `look_up`; `show`; `answer_approval`) go through `routes/voice.py`. It calls the agent by
+  its name (`agent.who`), never Main. What comes back while the owner talks of something else (the agent's reply, a thread it
+  started in another project, `voice.follow`) waits in the page's follow-up queue and is given at a lull (`voiceNext`); what was told is kept on the thread (`voice.told`), so
+  a new session opens with what came back while the owner was away. In a voice thread (`voice`)
+  each approval gets a fun word, and Swim checks the owner said it (`voice.heard`). `SwimVoice` is what the phone calls.
+  The Talk button also shows where the chat starts a thread (`voiceCan`): it starts one with nothing in it (`voice` on
+  the new thread's body, `store.create_thread(empty=True)`), the first words said name it; hung up before a word, it is deleted.
+- `swim/server.py`: the FastAPI app, its guard and the static files. Local only. An agent shows its badge
+  (`permissions.badge`, the `X-Swim-Agent` header) and is let into its own workspace's routes only;
+  Zero's agent may also read the others and start threads in them. A call with no badge is the owner's.
+  A route that takes longer than `SLOW` (200 ms) leaves one line in the server's log, `Slow: GET /api/… took 512 ms`.
+- `swim/routes/`: the JSON API, one module per part (`threads.py`, `knowledge.py`, `people.py`…), each with its
+  `router`, listed in `routes/__init__.py`. `common.py` holds what several share. A new part gets its own module.
+- `swim/web/`: the web app, plain HTML, CSS and JavaScript with no build step. One file per part, loaded in order by
+  `index.html` into one shared scope: `core.js` (theme, helpers, the bar and the rail) first, `app.js` (the router) last,
+  and between them `shortcuts.js`, `inbox.js`, `signin.js`, `approvals.js`, `thread.js`, `knowledge.js`, `admin.js`
+  (the Agents page, and the helpers of Preferences), `prefs.js` (Preferences, in tabs: General, Agents, Access, Mail & calls,
+  Habits, Guardian, Danger zone; the Access tab is `access.js`; Settings is Zero's Preferences, the global level the other workspaces take from, never the reverse),
+  `dock.js` (the chat and terminals). `people.js` is the People
+  screen, `agents.js` the specialists' pages, `tasks.js` the Backlog panel: a workspace's backlog, shown where `panels` in
+  its workspace.json holds `tasks`. The styles are split the same way, `base.css` first, then one `.css` per part. A new
+  part gets its own files rather than growing a shared one: threads that touch the same file conflict at merge.
+- `swim/web/soup.js`: two easter eggs (VISION, "2% unhinged"): the screensaver, a Life soup after two idle minutes,
+  and the Life board a double click on the wordmark opens.
+- `swim/web/devtools/`: tools for working on Swim, not part of the product. `palette.js`, the palette lab (Ctrl+Option+P):
+  a floating panel: pick an origin colour, see its palette as a swatch and on the app, change any colour, read each
+  in HSL, HSV, HWB and as the difference from the origin. Hooked
+  by one `<script>` line in `index.html` and by wrapping `applyTheme`; delete both to remove it.
+- `tests/`: run with `uv run pytest`. The desktop app's tests are Node's (`tests/desktop/*.test.js`, `node --test`), run by
+  `tests/test_desktop.py` when Node is there; their fixtures are in `tests/fixtures/`.
+
+## Rules
+
+- Keep it simple. No new dependency, framework or build step without the owner asking.
+  The one build step is `web-build/` (esbuild), run only to upgrade what `web/vendor/` takes from npm; its output is committed.
+- The app is Swim. Never write its old name, but in `swim/legacy.py`. A branch started before the rename (it still has
+  `swarmy/server.py`): run `python3 scripts/rename-to-swim.py` on it and commit, then merge the folder's branch into it <!-- legacy-name -->
+  (or its parent's): the lines that only changed name now agree on both sides. Test, then merge as usual.
+- Swim never writes outside `.swim/` in a workspace folder on its own. One exception: in a
+  folder that is a git repo, it creates one branch per thread, `swim/<thread id>`. The owner may
+  edit the folder's existing `.md` files from Knowledge; that write is theirs, and is not committed.
+- A thread's agent works in its own worktree, `.swim/worktrees/<thread id>/`, never in the folder
+  itself. The folder changes only when the thread is merged: by the owner's Merge button, or by its agent without
+  asking once the work is done (gate.py lets the call through; the route lets an agent merge only its own thread or a
+  sub-thread of its own). A merge that conflicts changes nothing, and fixing it waits on the owner's confirm. An archived thread's worktree and branch may be gone:
+  ask `store.thread_dir` for the place, never build the path.
+- Run the tests before saying a change works.
+
+## When you are Main working on Swim from inside Swim
+
+- The app you are running in is the code in the workspace folder, not your worktree. Your changes
+  show only after your thread is merged: web changes on page reload after the merge.
+- Backend changes load only after the merge and a restart: ask the owner to click "Restart Swim" in Settings,
+  or run `curl -X POST -H 'X-Swim: 1' "$SWIM_URL/api/restart"`. Your own run survives it.
+- Changes to the desktop window (`desktop/`) load only after the merge and once the owner quits Swim (menu bar icon, Quit
+  Swim) and opens it again: "Restart Swim" restarts the server, not the window. Say so in your reply. Only the readers
+  (`desktop/readers/`) are loaded again by themselves, at the next read. Settings says when the window runs old code.
+- Do not start a second server on the same port, and do not kill the running one.
+- Swim commits your work to the thread's branch. Never push without being asked.

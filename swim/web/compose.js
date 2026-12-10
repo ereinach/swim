@@ -1,0 +1,198 @@
+'use strict';
+/* An email an agent wrote in its reply (an `email` block, swim/compose.py): a card the owner edits in place,
+   then saves as a draft in the mailbox or sends. What they type is kept in the browser until it goes, so a
+   refresh of the thread or a reload keeps it; once it has gone, the card shows it as it went. */
+const EMB = {};   /* each workspace's mailboxes, asked once: [{id, app, name, alias}] */
+const emKey = (t, m, k) => `em:${t.id}:${m.id}:${k}`;
+const emEdit = (key) => JSON.parse(localStorage.getItem(key) || 'null');
+const emBoxName = (b) => b.alias ? `${b.alias} (${b.name || b.app})` : b.name || b.app;
+function emPick(boxes, hint) {
+  const h = String(hint || '').trim().toLowerCase();
+  return (h && (boxes.find((b) => [b.alias, b.name, b.id].some((x) => (x || '').toLowerCase() === h)) || boxes.find((b) => (b.name || '').toLowerCase().includes(h)))) || boxes[0];
+}
+function emBoxes(sel, e, ed) {
+  const boxes = EMB[S.route.wid];
+  if (!boxes) return '<option value="">…</option>';
+  if (!boxes.length) return '<option value="">No mailbox ticked in this workspace</option>';
+  const on = (boxes.find((b) => b.id === (e.account || (ed && ed.account))) || emPick(boxes, e.from) || {}).id;
+  return boxes.map((b) => `<option value="${esc(b.id)}" ${b.id === on ? 'selected' : ''}>${esc(emBoxName(b))}</option>`).join('');
+}
+/* The mailboxes, asked once per workspace; the cards drawn before they came get them then. */
+function emLoad() {
+  const wid = S.route.wid;
+  if (EMB[wid] !== undefined) return;
+  EMB[wid] = null;
+  api(`/ws/${wid}/mailboxes`).then((boxes) => {
+    EMB[wid] = boxes;
+    document.querySelectorAll('.block.email select[data-ef="account"]').forEach((s) => {
+      const card = s.closest('.block.email'), t = S.thread, m = t && t.messages.find((x) => `${t.id}:${x.id}` === card.dataset.block);
+      if (m) s.innerHTML = emBoxes(s, m.emails[+card.dataset.em], emEdit(card.dataset.ekey));
+    });
+  }).catch(() => { delete EMB[wid]; });
+}
+function emailCard(t, m, e, k) {
+  emLoad();
+  const key = emKey(t, m, k), ed = e.sent ? null : emEdit(key), v = (f) => (ed && ed[f] != null ? ed[f] : Array.isArray(e[f]) ? e[f].join(', ') : e[f] || '');
+  const off = e.sent ? 'disabled' : '', box = (EMB[S.route.wid] || []).find((b) => b.id === e.account);
+  const where = box ? emBoxName(box) : 'the mailbox';
+  const state = e.failed ? `It did not go: ${esc(e.failed)}` : e.scheduled ? `Goes ${esc(emWhen(e.scheduled))}.` : e.sent ? `Sent from ${esc(where)} at ${esc(hour(e.sent))}.` : e.drafted ? `Saved in the drafts of ${esc(where)} at ${esc(hour(e.drafted))}.` : e.reply ? 'A reply in its conversation.' : '';
+  const row = (f, label) => `<label class="emrow"><span>${label}</span><input data-ef="${f}" value="${esc(v(f))}" ${off} spellcheck="false"></label>`;
+  const lines = String(v('body')).split('\n').length;
+  if (e.channel) {   /* a reply on LinkedIn: only its text; it goes into the conversation */
+    const name = { linkedin: 'LinkedIn' }[e.channel] || e.channel;
+    const st = e.sent ? `In the outbox since ${esc(hour(e.sent))}: the desktop app sends it at its next look.` : e.drafted ? `Kept as the conversation's draft at ${esc(hour(e.drafted))}.` : '';
+    return `<div class="block email ${e.sent ? 'asked' : ''}" role="group" aria-label="A ${esc(name)} message ${esc(m.who)} wrote" data-block="${esc(bkey(t, m))}" data-em="${k}" data-ekey="${esc(key)}">
+      <div class="lab">${esc(name)} message${e.with ? ` to ${esc(e.with)}` : ''}${ed ? ' · edited' : ''}</div>
+      <textarea data-ef="body" rows="${Math.min(30, lines + 1)}" ${off} aria-label="The message's text">${esc(v('body'))}</textarea>
+      <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">Save as draft</button><button type="button" class="pill yes" data-emgo="send">Send</button>`}
+        ${ed && !e.sent ? '<button type="button" class="pill" data-emundo>Undo my changes</button>' : ''}<span class="mu emstate">${st}</span></div></div>`;
+  }
+  return `<div class="block email ${e.sent ? 'asked' : ''}" role="group" aria-label="An email ${esc(m.who)} wrote" data-block="${esc(bkey(t, m))}" data-em="${k}" data-ekey="${esc(key)}">
+    <div class="lab">Email${ed ? ' · edited' : ''}</div>
+    <label class="emrow"><span>From</span><select data-ef="account" ${off}>${emBoxes(null, e, ed)}</select></label>
+    ${row('to', 'To')}${row('cc', 'Cc')}${e.bcc && e.bcc.length || (ed && ed.bcc) ? row('bcc', 'Bcc') : ''}
+    <label class="emrow"><span>Subject</span><input data-ef="subject" value="${esc(v('subject'))}" ${off}></label>
+    ${e.sent ? '' : emBar()}
+    <div class="emed" data-ef="body" role="textbox" aria-multiline="true" ${e.sent ? '' : 'contenteditable="true"'} aria-label="The email's text">${emHtml(v('body'))}</div>
+    <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">${e.drafted ? 'Save the draft again' : 'Save as draft'}</button><button type="button" class="pill yes" data-emgo="send">Send</button><button type="button" class="pill" data-emlater>${e.scheduled ? 'Change the time' : 'Later…'}</button>${e.scheduled ? '<button type="button" class="pill" data-emgo="unlater">Cancel the send</button>' : ''}`}
+      ${ed && !e.sent ? '<button type="button" class="pill" data-emundo title="Back to the text as it was written">Undo my changes</button>' : ''}<span class="mu emstate">${state}</span></div></div>`;
+}
+/* The style bar: each button writes a little Markdown around the selection (swim/richtext.py makes it HTML when the mail goes). */
+const EMBAR = [['bold', '<b>B</b>', 'Bold (Ctrl+B)'], ['italic', '<i>I</i>', 'Italic (Ctrl+I)'], ['link', 'Link', 'Link (Ctrl+K)'], ['ul', '• List', 'Bulleted list'], ['ol', '1. List', 'Numbered list']];
+const emBar = () => `<div class="embar" role="toolbar" aria-label="Style">${EMBAR.map(([k, l, t]) => `<button type="button" class="pill" data-emfmt="${k}" title="${t}">${l}</button>`).join('')}</div>`;
+/* The text is kept as Markdown (what the server turns into HTML), and shown and edited as the style it makes. */
+function emHtml(md) {
+  const inl = (t) => esc(t).replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[^\w*])\*([^*\s][^*\n]*)\*(?![\w*])/g, '$1<i>$2</i>');
+  const out = []; let list = '';
+  for (const l of String(md).split('\n')) {
+    const m = /^([-*]|\d+\.) (.*)/.exec(l), k = m ? (/\d/.test(m[1]) ? 'ol' : 'ul') : '';
+    if (list && list !== k) { out.push(`</${list}>`); list = ''; }
+    if (k) { if (!list) { list = k; out.push(`<${k}>`); } out.push(`<li>${inl(m[2])}</li>`); } else out.push(l.trim() ? `<div>${inl(l)}</div>` : '<div><br></div>');
+  }
+  if (list) out.push(`</${list}>`);
+  return out.join('');
+}
+function emMd(root) {
+  const inl = (n) => [...n.childNodes].map((c) => {
+    if (c.nodeType === 3) return c.textContent.replace(/ /g, ' ');
+    if (c.nodeType !== 1) return '';
+    const t = c.tagName, x = inl(c);
+    if (t === 'BR') return c.parentNode.childNodes.length === 1 ? '' : '\n';
+    if (!x.trim()) return x;
+    if (t === 'B' || t === 'STRONG') return `**${x}**`;
+    if (t === 'I' || t === 'EM') return `*${x}*`;
+    if (t === 'A' && /^https?:/.test(c.getAttribute('href') || '')) return `[${x}](${c.getAttribute('href')})`;
+    return x;
+  }).join('');
+  const lines = []; let run = '';
+  const end = () => { if (run) lines.push(run); run = ''; };
+  for (const c of root.childNodes) {
+    if (c.nodeType === 1 && (c.tagName === 'UL' || c.tagName === 'OL')) { end(); [...c.children].forEach((li, i) => lines.push(`${c.tagName === 'UL' ? '-' : `${i + 1}.`} ${inl(li)}`)); }
+    else if (c.nodeType === 1 && /^(DIV|P)$/.test(c.tagName)) { end(); lines.push(...inl(c).split('\n')); }
+    else run += c.nodeType === 3 ? c.textContent : c.tagName === 'BR' ? '' : inl({ childNodes: [c] });
+  }
+  end();
+  return lines.join('\n');
+}
+function emFormat(ed, how) {
+  ed.focus();
+  if (how === 'link') { const url = prompt('Link address', 'https://'); if (url && url !== 'https://') document.execCommand('createLink', false, url); return; }
+  document.execCommand({ bold: 'bold', italic: 'italic', ul: 'insertUnorderedList', ol: 'insertOrderedList' }[how]);
+}
+const emWhen = (at) => new Date(at).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const emLocal = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+/* The Later window: a time to pick (the agent's `later:` line is filled in), and Schedule keeps the card as it is. */
+function emLater(send, suggested) {
+  const at = (days, h) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return emLocal(d); };
+  const mon = (7 - new Date().getDay() + 1) % 7 || 7;
+  const box = document.createElement('div');
+  box.id = 'latermodal';
+  box.innerHTML = `<form class="mailsheet small" role="dialog" aria-modal="true" aria-labelledby="emlt"><h2 id="emlt">Send later</h2>
+    ${suggested ? `<p class="mu">Suggested from your message: ${esc(emWhen(suggested))}.</p>` : ''}
+    <div class="inline"><button type="button" class="pill" data-q="${at(0, new Date().getHours() + 1)}">In an hour</button><button type="button" class="pill" data-q="${at(1, 8)}">Tomorrow 8:00</button><button type="button" class="pill" data-q="${at(mon, 8)}">Monday 8:00</button></div>
+    <label class="emrow"><span>When</span><input type="datetime-local" required value="${esc(suggested || at(1, 8))}"></label>
+    <div class="inline"><button class="pill yes" type="submit">Schedule</button><button type="button" id="emltno">Cancel</button><span class="mu mailerr"></span></div></form>`;
+  document.body.appendChild(box);
+  const close = () => { box.remove(); document.removeEventListener('keydown', key, true); };
+  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  document.addEventListener('keydown', key, true);
+  box.onclick = (e) => { if (e.target === box) close(); };
+  box.querySelector('#emltno').onclick = close;
+  const input = box.querySelector('input');
+  box.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { input.value = b.dataset.q; }; });
+  box.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    guard(async () => {
+      const err = box.querySelector('.mailerr');
+      try { await send(input.value); close(); } catch (x) { err.textContent = x.message; }
+    });
+  };
+  input.focus();
+}
+const emCard = (el) => el.closest('.block.email');
+const emFields = (card) => Object.fromEntries([...card.querySelectorAll('[data-ef]')].map((x) => [x.dataset.ef, x.matches('.emed') ? emMd(x) : x.value]));
+/* what the owner types is kept as they type it */
+document.addEventListener('input', (e) => {
+  const card = e.target.closest('.block.email [data-ef]') && emCard(e.target);
+  if (!card) return;
+  localStorage.setItem(card.dataset.ekey, JSON.stringify(emFields(card)));
+  const lab = card.querySelector('.lab');
+  if (lab && !lab.textContent.includes('edited')) lab.textContent = 'Email · edited';
+});
+document.addEventListener('keydown', (e) => {
+  const ta = e.target.matches && e.target.matches('.block.email .emed') && e.target;
+  const how = ta && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && { b: 'bold', i: 'italic', k: 'link' }[e.key.toLowerCase()];
+  if (!how) return;
+  e.preventDefault(); emFormat(ta, how); ta.dispatchEvent(new Event('input', { bubbles: true }));
+});
+document.addEventListener('change', (e) => { if (e.target.matches('.block.email select[data-ef]')) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+document.addEventListener('click', (e) => {
+  const f = e.target.closest('[data-emfmt]');
+  if (f) { const ed = emCard(f).querySelector('.emed'); if (ed && ed.isContentEditable) { emFormat(ed, f.dataset.emfmt); ed.dispatchEvent(new Event('input', { bubbles: true })); } return; }
+  const x = e.target.closest('[data-emgo], [data-emundo], [data-emlater]');
+  if (!x || x.disabled) return;
+  const card = emCard(x), t = S.thread, m = t && t.messages.find((y) => `${t.id}:${y.id}` === card.dataset.block);
+  if (!m) return;
+  if (x.matches('[data-emlater]')) { const em = m.emails[+card.dataset.em]; return emLater(async (at) => {
+    await api(bpath() + '/emails', 'POST', { message: m.id, item: +card.dataset.em, do: 'later', at, ...emFields(card) });
+    localStorage.removeItem(card.dataset.ekey); S.last = ''; await thread(false);
+  }, em.scheduled || em.later || ''); }
+  if (x.matches('[data-emundo]')) { localStorage.removeItem(card.dataset.ekey); S.last = ''; return guard(() => thread(false)); }
+  const send = x.dataset.emgo === 'send', how = x.dataset.emgo;
+  /* Send counts down 10 seconds on the button itself: it goes out of this computer, and a click on it again cancels */
+  if (send) {
+    if (x.dataset.count) { clearInterval(+x.dataset.count); delete x.dataset.count; x.textContent = 'Send'; return; }
+    let left = 10;
+    x.textContent = `Sending in ${left}s · Cancel`;
+    x.dataset.count = setInterval(() => {
+      if (!x.isConnected) return clearInterval(+x.dataset.count);
+      if (--left > 0) { x.textContent = `Sending in ${left}s · Cancel`; return; }
+      clearInterval(+x.dataset.count); delete x.dataset.count; x.textContent = 'Send'; go();
+    }, 1000);
+    return;
+  }
+  go();
+  function go() {
+  const f = emFields(card);
+  guard(async () => {
+    card.querySelectorAll('button, input, select, textarea').forEach((b) => { b.disabled = true; }); card.querySelectorAll('.emed').forEach((b) => { b.contentEditable = 'false'; });
+    card.querySelector('.emstate').textContent = send ? 'Sending…' : how === 'unlater' ? 'Cancelling…' : 'Saving the draft…';
+    try {
+      await api(bpath() + '/emails', 'POST', { message: m.id, item: +card.dataset.em, do: how, ...f });
+      localStorage.removeItem(card.dataset.ekey);
+    } finally {
+      S.last = ''; await thread(false);
+      if (card.isConnected) {   /* refused: the card was not drawn again, and is the owner's again */
+        card.querySelectorAll('button, input, select, textarea').forEach((b) => { b.disabled = false; }); card.querySelectorAll('.emed').forEach((b) => { b.contentEditable = 'true'; });
+        card.querySelector('.emstate').textContent = '';
+      }
+    }
+  });
+  }
+});
+/* A paste into the text goes in as plain text: the style is the owner's to give with the bar. */
+document.addEventListener('paste', (e) => {
+  if (!e.target.matches || !e.target.matches('.block.email .emed')) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+});

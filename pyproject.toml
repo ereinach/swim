@@ -1,0 +1,54 @@
+[project]
+name = "swim"
+version = "0.1.0"
+description = "One place to run all your projects with agents."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["agents", "claude-code", "ai", "workspace", "productivity", "git-worktree"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development",
+    "Topic :: Office/Business",
+]
+dependencies = [
+    "a2ui-agent-sdk>=0.12,<0.13",
+    "dspy>=3.5",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "websockets>=13",  # the dev proxy (swim/devproxy.py): a project's hot reload through Swim
+]
+
+[project.urls]
+Homepage = "https://github.com/ereinach/swim"
+Documentation = "https://github.com/ereinach/swim/blob/main/docs/CONCEPTS.md"
+Issues = "https://github.com/ereinach/swim/issues"
+
+[project.optional-dependencies]
+# The server's own browser (swim/headless.py), for a Swim on an always-on machine: `uv sync --extra browser`,
+# then `swim browser install` fetches its Chromium. Swim runs without it.
+browser = ["playwright>=1.49"]
+
+[project.scripts]
+swim = "swim.__main__:main"
+swarmy = "swim.__main__:main"  # legacy-name: the old command, for a while
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["swim", "swarmy"]  # legacy-name: swarmy/ holds the old name's shims
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["browser: uses the server's own browser, where it is installed (skipped elsewhere)"]

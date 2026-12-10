@@ -1,0 +1,5 @@
+.block.replan { border-color: var(--line); background: transparent; padding: 12px 16px; gap: 8px; }
+.block.replan ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.block.replan li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
+.block.replan .what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.block.replan li.undone .what { opacity: .55; text-decoration: line-through; }

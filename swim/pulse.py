@@ -1,0 +1,52 @@
+"""The pulse: Swim says what changed, so the open pages need not ask every second.
+
+Whoever changes what a page shows calls `changed` (store.write_json does, for every file Swim keeps). The page
+listens on GET /api/events (routes/pulse.py), a stream of server-sent events, and refreshes when one comes
+(web/pulse.js). Changes that come close together are sent as one. Standard library only."""
+from __future__ import annotations
+
+import asyncio
+import threading
+
+BEAT = 15.0  # seconds of silence before a line that only keeps the connection open
+GATHER = 0.1  # seconds a change waits for the ones that follow it, sent together
+
+_lock = threading.Lock()
+_listeners: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = []
+
+
+def changed(wid: str = "", thread: str = "") -> None:
+    """Something a page shows changed: in this workspace ("" when it cannot be said), on this thread if on one.
+    Called from any thread; costs nothing when no page listens."""
+    with _lock:
+        listeners = list(_listeners)
+    for loop, queue in listeners:
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, (wid, thread))
+        except RuntimeError:
+            pass  # its loop has closed: the server is stopping
+
+
+async def listen(beat: float = BEAT, gather: float = GATHER):
+    """What changes, for one page, as long as it listens: {"ws": [workspace ids], "threads": [thread ids], "rest":
+    [the workspaces where something other than a thread changed]} for each burst of changes, and None after `beat`
+    seconds without any. A page showing a thread reads it again only when it is named, or its workspace is in `rest`."""
+    queue: asyncio.Queue = asyncio.Queue()
+    me = (asyncio.get_running_loop(), queue)
+    with _lock:
+        _listeners.append(me)
+    try:
+        while True:
+            try:
+                got = [await asyncio.wait_for(queue.get(), beat)]
+            except asyncio.TimeoutError:
+                yield None
+                continue
+            await asyncio.sleep(gather)
+            while not queue.empty():
+                got.append(queue.get_nowait())
+            yield {"ws": sorted({w for w, _ in got}), "threads": sorted({t for _, t in got if t}),
+                   "rest": sorted({w for w, t in got if not t})}
+    finally:
+        with _lock:
+            _listeners.remove(me)

@@ -1,0 +1,958 @@
+"""Agents: the specialists the owner hires. Each one is a folder that grows.
+
+    <Zero>/.swim/agents/<id>/        a general agent, usable in every workspace
+    <folder>/.swim/agents/<id>/      a workspace agent, which works only there
+        agent.md                       who it is: name, description, model, then its brief
+        cheatsheet.md                  one page it writes for itself, read on every turn
+        brief.md                       in a workspace's folder for a general agent: its brief adapted to that project
+        scratchpad.md, journal.md      its observations, and what it did turn by turn (hire.py)
+        skills/<id>/SKILL.md           its integrated skills: its own copies, which it edits
+        notes/                         feedback it was given, examples of good work, preferences
+    <Zero or folder>/.swim/skills/<id>/   the library: skills any agent may read and adopt
+
+What makes an agent more than Main with skills is that it learns. It asks the owner for feedback,
+writes down what it hears, and edits its own skills and cheatsheet, so the next piece of work
+starts from what the last one taught. Everything it changes in its folder is committed at the end
+of the turn (`.swim/` is a git repository), listed on its reply, and can be undone.
+
+A general agent works for several projects, so what it learns is split. Craft and the owner's
+preferences go to its own folder. What is about one project stays in that project, in
+`<folder>/.swim/agents/<id>/` (a cheatsheet and notes, no agent.md), and goes nowhere else.
+
+A workspace hires a general agent from Zero as it is, or adapted: then the agent rewrites its brief for
+the project into `brief.md` there, which it reads instead of its own. It stays one agent: its skills,
+cheatsheet and habits (kept in Zero, habits.py) are the same in every workspace that hired it.
+
+A workspace agent wins over a general one of the same id. Main is not an agent of this kind.
+Standard library only.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import re
+import shutil
+import subprocess
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from . import store
+
+ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+RESERVED = {"main", "you", "zero", "swim", "import", "upload"}
+SCOPES = ("global", "workspace")
+FETCH_MAX = 20 * 1024 * 1024  # bytes read from a URL, or unpacked from an archive
+FILES_MAX = 500  # files in one archive
+GITHUB_MAX = 80  # files fetched from one GitHub folder
+INLINE_MAX = 16000  # characters of one skill written into the instructions; a longer one is read from its file
+SHEET_MAX = 8000  # characters of a cheatsheet written into the instructions
+LISTED = 40  # notes and library skills named in the instructions
+_FRONT = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
+
+
+# ------------------------------------------------------------------- files
+
+def _id(name: str) -> str:
+    aid = re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")[:63].strip("-")
+    if not ID_RE.fullmatch(aid):
+        raise ValueError("a name needs a letter or a digit")
+    return aid
+
+
+def _known(aid: str) -> str:
+    if not ID_RE.fullmatch(aid or ""):
+        raise KeyError(aid)
+    return aid
+
+
+def _root(scope: str, wid: str) -> Path:
+    """The `.swim/` that holds a scope's agents and library: Zero's for "global"."""
+    return store.state_dir("zero" if scope == "global" else wid)
+
+
+def _scopes(wid: str) -> tuple[str, ...]:
+    """Where to look, the nearest first. Zero's own agents are the general ones."""
+    return ("global",) if wid == "zero" else ("workspace", "global")
+
+
+def _scope(scope: str, wid: str) -> str:
+    if scope not in SCOPES:
+        raise ValueError("scope is global or workspace")
+    store.workspace(wid)  # KeyError if there is no such workspace
+    return "global" if wid == "zero" else scope
+
+
+def parse(text: str) -> tuple[dict, str]:
+    """A markdown file as (the fields of its header, its body). The header is the `---` block of
+    `key: value` lines that Claude Code's agents and skills also start with."""
+    m = _FRONT.match(text.lstrip("﻿"))
+    if not m:
+        return {}, text.strip()
+    meta, key = {}, None
+    for line in m.group(1).splitlines():
+        k, sep, v = line.partition(":")
+        if sep and re.fullmatch(r"[A-Za-z][\w-]*", k):
+            key, v = k.lower(), v.strip()
+            meta[key] = "" if v in (">", "|", ">-", "|-") else v.strip("\"'") if v[:1] in "\"'" else v
+        elif key and line[:1] in " \t" and line.strip():  # a value that runs over several lines
+            meta[key] = (meta[key] + " " + line.strip()).strip()
+    return meta, m.group(2).strip()
+
+
+def _value(v: str) -> str:
+    v = " ".join(str(v).split())
+    return json.dumps(v, ensure_ascii=False) if re.search(r": |^[\[{&*!|>'\"%@`#-]| #", v) else v
+
+
+def render(meta: dict, body: str) -> str:
+    head = "\n".join(f"{k}: {_value(v)}" for k, v in meta.items() if str(v).strip())
+    return f"---\n{head}\n---\n\n{body.strip()}\n"
+
+
+def _text(path: Path, limit: int = 0) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+    return text if not limit or len(text) <= limit else text[:limit] + f"\n\n(cut here: the rest is in {path})"
+
+
+def _files(folder: Path) -> list[dict]:
+    """The files under a folder, by path from it."""
+    if not folder.is_dir():
+        return []
+    return [{"name": p.relative_to(folder).as_posix(), "size": p.stat().st_size}
+            for p in sorted(folder.rglob("*")) if p.is_file() and not p.name.startswith(".")]
+
+
+# ------------------------------------------------------------------ skills
+
+def _skill(folder: Path) -> dict:
+    meta, body = parse(_text(folder / "SKILL.md"))
+    first = next((ln.strip("# ").strip() for ln in body.splitlines() if ln.strip()), "")
+    source = store.read_json(folder / ".source.json") or {}
+    return {"id": folder.name, "name": meta.get("name") or folder.name, "description": meta.get("description") or first[:200],
+            "source": source.get("url", ""), "added": source.get("added", ""), "update": bool(source.get("update")), "files": len(_files(folder)),
+            "path": str(folder / "SKILL.md"), "tags": skill_tags(folder, meta, source.get("url", ""))}
+
+
+def tag_list(raw) -> list[str]:
+    """Tags as written (a list, or a line `a, b` or `[a, b]`), each one lowercase and plain, once, in order."""
+    items = raw if isinstance(raw, list) else str(raw or "").strip("[]").split(",")
+    out = []
+    for t in items:
+        t = re.sub(r"[^\w -]", "", str(t).strip().strip("\"'").lower()).strip()
+        if t and t not in out:
+            out.append(t[:30])
+    return out
+
+
+def path_tags(path: str) -> list[str]:
+    """The tag a skill's place in its repo gives: `legal/skills/brief` is `legal`; `skills/pdf` gives none."""
+    parts = [p for p in path.split("/") if p]
+    i = len(parts) - 2
+    return tag_list([parts[i - 1]]) if i >= 1 and parts[i] == "skills" and parts[i - 1] != "plugins" else []
+
+
+def skill_tags(folder: Path, meta: dict, url: str = "") -> list[str]:
+    """A skill's tags: the owner's (`.tags.json`, which a sync leaves alone), its own header's `tags:`, then its place in the repo it came from."""
+    page = _page(url) if url else None
+    return tag_list((store.read_json(folder / ".tags.json") or []) + tag_list(meta.get("tags")) + (path_tags(page[4]) if page else []))
+
+
+def set_tags(wid: str, sid: str, tags, scope: str = "workspace") -> dict:
+    """The owner's tags on a library skill; the ones the skill brings itself stay."""
+    folder = _skills_dir(wid, "", scope) / _known(sid)
+    if not (folder / "SKILL.md").is_file():
+        raise ValueError("no such skill")
+    store.write_json(folder / ".tags.json", tag_list(tags))
+    return _skill(folder)
+
+
+def skills(folder: Path) -> list[dict]:
+    """The skills in a `skills/` folder: every folder there that holds a SKILL.md."""
+    if not folder.is_dir():
+        return []
+    return [_skill(p) for p in sorted(folder.iterdir()) if (p / "SKILL.md").is_file()]
+
+
+def _on(wid: str, scope: str, kind: str, xid: str) -> bool:
+    """Whether a general agent or skill is switched on in this workspace (its Preferences)."""
+    on = store.general(wid)
+    return scope != "global" or on is None or f"{kind}:{xid}" in on
+
+
+def library(wid: str) -> list[dict]:
+    """The skills any agent of this workspace may read: the workspace's own, then the general ones it has on."""
+    out, seen = [], set()
+    for scope in _scopes(wid):
+        for s in skills(_root(scope, wid) / "skills"):
+            if s["id"] not in seen and _on(wid, scope, "skill", s["id"]):
+                seen.add(s["id"])
+                out.append({**s, "scope": scope})
+    return out
+
+
+def builtin() -> dict[str, Path]:
+    """The skills Swim brings itself, which every run gets beside the library, by id: `a2ui`, how to draw a surface
+    (surfaces.py). Not listed in the library; a skill of the library with the same id is read instead."""
+    from . import surfaces  # imported here: surfaces.py is not standard library only
+    home = surfaces.skill()
+    return {home.name: home} if home else {}
+
+
+BUNDLED = Path(__file__).parent / "bundled" / "skills"
+
+
+def seed_bundled() -> list[str]:
+    """Skills Swim ships with (swim/bundled/), copied into Zero's library once each. A skill the owner removed is not
+    brought back (`seeded.json` remembers what was offered), and one already there is left as it is."""
+    if not BUNDLED.is_dir():
+        return []
+    into = _root("global", "zero") / "skills"
+    mark = _root("global", "zero") / "runs" / "seeded-skills.json"
+    done, added = set(store.read_json(mark) or []), []
+    for src in sorted(p for p in BUNDLED.iterdir() if (p / "SKILL.md").is_file()):
+        if src.name in done:
+            continue
+        done.add(src.name)
+        if not (into / src.name).exists():
+            shutil.copytree(src, into / src.name)
+            up = (store.read_json(BUNDLED.parent / "upstream.json") or {}).get("skills", "").format(id=src.name)
+            store.write_json(into / src.name / ".source.json",
+                             {"url": up, "added": store.now(), "hash": digest(folder_files(into / src.name))})  # kept in step: skillsync.py
+            added.append(src.name)
+    if added or not mark.exists():
+        store.write_json(mark, sorted(done))
+    if added:
+        store.commit("zero", "Add bundled skills: " + ", ".join(added))
+    return added
+
+
+PLUGIN = "swim"  # the library's skills reach Claude Code as a plugin of this name: `/swim:<id>`, or `/<id>`
+
+
+def plugin(wid: str) -> Path | None:
+    """The library of a workspace as a Claude Code plugin, loaded by each run (`--plugin-dir`), so that its skills are
+    real skills: the owner calls one with `/<id>`, the agent with its Skill tool. Each skill is linked, not copied
+    (copied where links are refused); the folder is made again only when the library changes. Kept in Zero's runs."""
+    lib = {**builtin(), **{s["id"]: Path(s["path"]).parent for s in library(wid)}}
+    if not lib:
+        return None
+    home = store.state_dir("zero") / "runs" / "skills" / re.sub(r"[^\w-]", "", wid) / PLUGIN
+    made = {k: str(v) for k, v in sorted(lib.items())}  # what the folder was made from
+    if store.read_json(home / "made.json") == made and all((home / "skills" / k / "SKILL.md").is_file() for k in lib):
+        return home
+    shutil.rmtree(home, ignore_errors=True)
+    (home / "skills").mkdir(parents=True)
+    for sid, src in lib.items():
+        try:
+            (home / "skills" / sid).symlink_to(src, target_is_directory=True)
+        except OSError:  # Windows without the right to link
+            shutil.copytree(src, home / "skills" / sid)
+    (home / ".claude-plugin").mkdir()
+    (home / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": PLUGIN, "version": "1.0.0", "description": "Swim's skills library"}), encoding="utf-8")
+    (home / "made.json").write_text(json.dumps(made), encoding="utf-8")
+    return home
+
+
+SLASH = re.compile(r"(?<![^\s(])/([A-Za-z0-9][\w.-]*)(?=[\s,.;:!?)]|$)")
+
+
+def called(wid: str, text: str) -> list[dict]:
+    """The library's skills a message calls by `/<id>`, in order. A `/word` that names no skill stays plain text."""
+    lib, out = {s["id"]: s for s in library(wid)}, []
+    for m in SLASH.finditer(text or ""):
+        s = lib.get(m.group(1))
+        if s and s not in out:
+            out.append(s)
+    return out
+
+
+def _claude_skills() -> Path:
+    return Path.home() / ".claude" / "skills"  # the owner's own Claude Code skills
+
+
+def _skill_roots(wid: str) -> list[Path]:
+    """Where a skill the owner may read can be: the libraries, the agents' folders, their Claude Code skills."""
+    return ([p for s in _scopes(wid) for p in (_root(s, wid) / "skills", _root(s, wid) / "agents")] + [_claude_skills()]
+            + [p.parent for p in builtin().values()])
+
+
+def used(wid: str, aid: str, tool: str, inp: dict) -> dict | None:
+    """Is this tool call the agent using a skill? Which one, as the owner is shown it: `{"id", "name", "path"}`, the path
+    of its SKILL.md, or empty for a skill Swim cannot point to (a plugin's). The Skill tool, or a SKILL.md read."""
+    if tool == "Skill":
+        called = str(inp.get("skill") or inp.get("command") or "").strip().lstrip("/")
+        if not called:
+            return None
+        plugin_, _, sid = called.rpartition(":")
+        found = None
+        if plugin_ in ("", PLUGIN):
+            mine = skills(get(wid, aid)["dir"] / "skills") if aid else []
+            found = next((x for x in [*mine, *library(wid)] if x["id"] == sid), None)
+            if not found and sid in (own := builtin()):
+                found = _skill(own[sid])
+            if not found and not plugin_ and (_claude_skills() / sid / "SKILL.md").is_file():
+                found = _skill(_claude_skills() / sid)
+        return {"id": called, "name": found["name"] if found else sid, "path": found["path"] if found else ""}
+    path = str(inp.get("file_path") or "")
+    if tool == "Read" and Path(path).name == "SKILL.md" and Path(path).is_file():
+        s = _skill(Path(path).parent)
+        return {"id": s["id"], "name": s["name"], "path": s["path"]}
+    return None
+
+
+def skill_text(wid: str, path: str) -> str:
+    """A SKILL.md a reply used, for the owner to read; only one under where skills are kept."""
+    p = Path(path).resolve()
+    if p.name != "SKILL.md" or not p.is_file() or not any(r.resolve() in p.parents for r in _skill_roots(wid) if r.exists()):
+        raise KeyError(path)
+    return _text(p)
+
+
+def _unzip(data: bytes) -> dict[str, bytes]:
+    """An archive's files by path, without the one folder that may wrap them all."""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("this is not a zip archive")
+    out, size = {}, 0
+    for info in z.infolist():
+        parts = [p for p in info.filename.replace("\\", "/").split("/") if p]
+        if info.is_dir() or not parts or "__MACOSX" in parts or parts[-1] == ".DS_Store":
+            continue
+        if ".." in parts or ".git" in parts or info.filename.startswith("/"):
+            raise ValueError("the archive holds a path that is not allowed")
+        size += info.file_size
+        if size > FETCH_MAX or len(out) >= FILES_MAX:
+            raise ValueError("the archive is too large")
+        out["/".join(parts)] = z.read(info)
+    tops = {name.split("/")[0] for name in out}
+    if len(tops) == 1 and all("/" in name for name in out):  # everything sits in one folder
+        out = {name.split("/", 1)[1]: body for name, body in out.items()}
+    return out
+
+
+def _unpack(filename: str, data: bytes, main: str) -> dict[str, bytes]:
+    """What was uploaded or fetched, as the files of one folder. A lone markdown file becomes `main`."""
+    if data[:4] == b"PK\x03\x04" or filename.lower().endswith(".zip"):
+        files = _unzip(data)
+        found = next((n for n in files if n.lower() == main.lower()), None)
+        if not found:
+            raise ValueError(f"the archive has no {main}")
+        files[main] = files.pop(found)
+        return files
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("give a markdown file, or a zip archive of the folder")
+    return {main: data}
+
+
+def _write(folder: Path, files: dict[str, bytes]) -> None:
+    for name, body in files.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+
+
+_CONNECTORS = re.compile(r"^> If you see unfamiliar placeholders.*\(\.\./\.\./CONNECTORS\.md\)\.$", re.M)
+_CONNECTORS_NOTE = ("> `~~category` placeholders (calendar, chat, cloud storage, CLM, email, e-signature…) stand for whatever tool of "
+                    "that kind is connected. When none is, ask the owner to upload or paste the document instead.")
+
+
+def _adapt(files: dict[str, bytes]) -> dict[str, bytes]:
+    """A skill taken from a repo, made to stand alone: Anthropic's plugins point to a CONNECTORS.md two folders up, which a
+    skill of the library does not have. Always applied, so a copy and the same copy fetched again hash alike (see `digest`)."""
+    body = files.get("SKILL.md")
+    if body is not None:
+        files = {**files, "SKILL.md": _CONNECTORS.sub(lambda _: _CONNECTORS_NOTE, body.decode("utf-8", errors="replace")).encode("utf-8")}
+    return files
+
+
+def digest(files: dict[str, bytes]) -> str:
+    """One hash for a skill's files (names and bytes, dot files left out): what tells a skill changed, here or upstream."""
+    h = hashlib.sha256()
+    for name in sorted(n for n in files if not any(p.startswith(".") for p in n.split("/"))):
+        h.update(name.encode() + b"\0" + hashlib.sha256(files[name]).digest())
+    return h.hexdigest()
+
+
+def folder_files(folder: Path) -> dict[str, bytes]:
+    """The files of a skill's folder by relative path, as `_unpack` gives them (dot files out)."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*"))
+            if p.is_file() and not any(x.startswith(".") for x in p.relative_to(folder).parts)}
+
+
+def add_skill(into: Path, filename: str, data: bytes, url: str = "") -> dict:
+    """Put a skill in a `skills/` folder, from a SKILL.md or a zip of its folder. One of the same
+    name is replaced."""
+    files = _adapt(_unpack(filename, data, "SKILL.md"))
+    meta, _ = parse(files["SKILL.md"].decode("utf-8", errors="replace"))
+    stem = Path(filename).stem
+    sid = _id(meta.get("name") or ("skill" if stem.lower() in ("skill", "") else stem))
+    with store.lock:
+        folder = into / sid
+        if folder.exists():
+            shutil.rmtree(folder)
+        _write(folder, files)
+        if url:
+            store.write_json(folder / ".source.json", {"url": url, "added": store.now(), "hash": digest(files)})
+    return _skill(folder)
+
+
+_GITHUB = re.compile(r"https://github\.com/([^/]+)/([^/]+?)(?:\.git)?(?:/(blob|tree)/([^/]+)(?:/(.*?))?)?/?")
+
+
+def _page(url: str) -> tuple | None:
+    """A GitHub page's (owner, repo, blob or tree, ref, path), or None for any other address."""
+    m = _GITHUB.fullmatch(url.split("?")[0].split("#")[0])
+    return m and (m.group(1), m.group(2), m.group(3) or "tree", m.group(4) or "", (m.group(5) or "").strip("/"))
+
+
+def _raw(url: str) -> str:
+    """Where a GitHub page's file is served as plain text. A folder's page gives its SKILL.md."""
+    page = _page(url)
+    if not page:
+        return url
+    owner, repo, kind, ref, path = page
+    if kind != "blob":
+        path = f"{path}/SKILL.md".lstrip("/")
+    return f"https://raw.githubusercontent.com/{owner}/{repo}/{ref or 'HEAD'}/{path}"
+
+
+def _get(url: str) -> bytes:
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "swim"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = r.read(FETCH_MAX + 1)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise ValueError(f"could not fetch {url}: {getattr(exc, 'reason', exc)}")
+    if len(data) > FETCH_MAX:
+        raise ValueError("the file is too large")
+    return data
+
+
+def _folder(owner: str, repo: str, ref: str, path: str) -> bytes | None:
+    """A skill's whole folder on GitHub, as a zip: a skill often comes with scripts and references.
+    None when GitHub will not list it (it allows few such calls an hour), and its SKILL.md is fetched alone."""
+    files, todo = {}, [path]
+    try:
+        while todo:
+            at = todo.pop()
+            rows = json.loads(_get(f"https://api.github.com/repos/{owner}/{repo}/contents/{at}" + (f"?ref={ref}" if ref else "")))
+            if at == path and not any(r["name"].lower() == "skill.md" for r in rows):
+                return None
+            for r in rows:
+                if r["type"] == "dir":
+                    todo.append(r["path"])
+                elif r["type"] == "file" and r.get("download_url"):
+                    if len(files) >= GITHUB_MAX:
+                        raise ValueError("too many files")
+                    files[r["path"][len(path):].lstrip("/")] = _get(r["download_url"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, body in files.items():
+            z.writestr(name, body)
+    return buf.getvalue()
+
+
+def fetch(url: str) -> tuple[str, bytes]:
+    """A file from the web, as (a name for it, its bytes). A GitHub folder comes whole, as a zip."""
+    url = url.strip()
+    if not re.match(r"https?://", url):
+        raise ValueError("give an http or https address")
+    page = _page(url)
+    if page and page[2] == "tree":
+        whole = _folder(page[0], page[1], page[3], page[4])
+        if whole:
+            return (page[4].split("/")[-1] or page[1]) + ".zip", whole
+    raw = _raw(url)
+    data = _get(raw)
+    parts = [p for p in raw.split("?")[0].split("/") if p]
+    name = parts[-1]
+    if name.lower() == "skill.md" and len(parts) > 1:  # a skill is named after its folder
+        name = parts[-2] + ".md"
+    return name, data
+
+
+def _skills_dir(wid: str, aid: str = "", scope: str = "workspace") -> Path:
+    """An agent's `skills/`, or with no agent the library of a scope."""
+    return (get(wid, aid)["dir"] if aid else _root(_scope(scope, wid), wid)) / "skills"
+
+
+def put_skill(wid: str, aid: str, filename: str = "", data: bytes = b"", url: str = "", scope: str = "workspace") -> dict:
+    """Add a skill to an agent, or to the library when `aid` is empty: uploaded, or fetched from `url`."""
+    into = _skills_dir(wid, aid, scope)
+    if url:
+        filename, data = fetch(url)
+    if not data:
+        raise ValueError("give a file or an address")
+    s = add_skill(into, filename or "skill.md", data, url.strip())
+    if not aid and _scope(scope, wid) == "global":
+        store.tick_general(wid, f"skill:{s['id']}")  # on where it was added from
+    store.commit("zero" if _is_under(into, "zero") else wid, f"Add skill {s['id']}" + (f" to {aid}" if aid else ""))
+    return s
+
+
+def remove_skill(wid: str, aid: str, sid: str, scope: str = "workspace") -> None:
+    folder = _skills_dir(wid, aid, scope) / _known(sid)
+    if not (folder / "SKILL.md").is_file():
+        raise KeyError(sid)
+    shutil.rmtree(folder)
+    store.commit("zero" if _is_under(folder, "zero") else wid, f"Remove skill {sid}" + (f" from {aid}" if aid else ""))
+
+
+def adopt(wid: str, aid: str, sid: str) -> dict:
+    """Copy a skill of the library into an agent's own skills, where the agent may change it."""
+    src = next((Path(s["path"]).parent for s in library(wid) if s["id"] == sid), None)
+    if src is None:
+        raise KeyError(sid)
+    a = get(wid, aid)
+    dst = a["dir"] / "skills" / sid
+    if dst.exists():
+        raise ValueError(f"{a['name']} already has a skill named {sid}")
+    shutil.copytree(src, dst)
+    store.commit(_owner(a, wid), f"{a['name']} adopts skill {sid}")
+    return _skill(dst)
+
+
+def _is_under(path: Path, wid: str) -> bool:
+    return store.state_dir(wid) in path.parents
+
+
+# ------------------------------------------------------------------ agents
+
+def _load(folder: Path, scope: str) -> dict:
+    meta, body = parse(_text(folder / "agent.md"))
+    return {"id": folder.name, "name": meta.get("name") or folder.name, "description": meta.get("description", ""),
+            "model": meta.get("model", ""), "instructions": body, "scope": scope, "dir": folder}
+
+
+def _all(wid: str) -> list[dict]:
+    out, seen = [], set()
+    for scope in _scopes(wid):
+        home = _root(scope, wid) / "agents"
+        for p in sorted(home.iterdir()) if home.is_dir() else []:
+            if p.name not in seen and (p / "agent.md").is_file() and _on(wid, scope, "agent", p.name):
+                seen.add(p.name)
+                out.append(_load(p, scope))
+    return sorted(out, key=lambda a: a["name"].lower())
+
+
+def get(wid: str, aid: str) -> dict:
+    """One agent as this workspace sees it. KeyError when there is none of that id."""
+    _known(aid)
+    for scope in _scopes(wid):
+        folder = _root(scope, wid) / "agents" / aid
+        if (folder / "agent.md").is_file() and _on(wid, scope, "agent", aid):
+            return _load(folder, scope)
+    raise KeyError(aid)
+
+
+def _owner(a: dict, wid: str) -> str:
+    """The workspace whose `.swim/` holds the agent's folder."""
+    return "zero" if a["scope"] == "global" else wid
+
+
+def overlay(wid: str, a: dict) -> Path | None:
+    """Where a general agent keeps what it learns about this project. None for a workspace agent,
+    and in Zero, where its own folder is already the place."""
+    return None if a["scope"] == "workspace" or wid == "zero" else store.state_dir(wid) / "agents" / a["id"]
+
+
+def _card(a: dict) -> dict:
+    return {k: a[k] for k in ("id", "name", "description", "model", "scope")} | {"skills": len(skills(a["dir"] / "skills"))}
+
+
+def listing(wid: str) -> list[dict]:
+    return [_card(a) for a in _all(wid)]
+
+
+def brief(wid: str, a: dict) -> str:
+    """The brief the agent works from here: the one adapted to this project, else its own."""
+    over = overlay(wid, a)
+    return (_text(over / "brief.md") if over else "") or a["instructions"]
+
+
+def hireable(wid: str) -> list[dict]:
+    """Zero's general agents this workspace has not hired. None in Zero, which has them all."""
+    if wid == "zero":
+        return []
+    have = {a["id"] for a in _all(wid)}
+    return [c for c in listing("zero") if c["id"] not in have]
+
+
+def hire(wid: str, aid: str) -> dict:
+    """Take one of Zero's general agents into this workspace: it is ticked in its Preferences."""
+    if wid == "zero" or not (_root("global", wid) / "agents" / _known(aid) / "agent.md").is_file():
+        raise KeyError(aid)
+    store.tick_general(wid, f"agent:{aid}")
+    return view(wid, aid)
+
+
+def let_go(wid: str, aid: str) -> None:
+    """Untick a general agent here. What it learned about this project stays, for when it is hired again."""
+    if get(wid, aid)["scope"] != "global" or wid == "zero":
+        raise ValueError("only a general agent is let go from a workspace: remove this one")
+    store.update_workspace(wid, {"general": sorted((store.general(wid) or set()) - {f"agent:{aid}"})})
+
+
+def view(wid: str, aid: str) -> dict:
+    """An agent with all it holds: its brief, what it has learned, and the changes it made to itself."""
+    a = get(wid, aid)
+    over = overlay(wid, a)
+    return {**_card(a), "instructions": a["instructions"], "dir": str(a["dir"]),
+            "cheatsheet": _text(a["dir"] / "cheatsheet.md"), "skills": skills(a["dir"] / "skills"),
+            "notes": _files(a["dir"] / "notes"),
+            "here": None if over is None else {"dir": str(over), "brief": _text(over / "brief.md"), "cheatsheet": _text(over / "cheatsheet.md"), "notes": _files(over / "notes")},
+            "scratchpad": _text((over or a["dir"]) / "scratchpad.md"), "journal": _text((over or a["dir"]) / "journal.md"),
+            "history": history(wid, aid)}
+
+
+def read_file(wid: str, aid: str, name: str, here: bool = False) -> str:
+    """One file of an agent's folder (or of what it keeps about this project), for the owner to read."""
+    a = get(wid, aid)
+    root = (overlay(wid, a) if here else a["dir"]) or a["dir"]
+    path = (root / name).resolve()
+    if root.resolve() not in path.parents or not path.is_file():
+        raise KeyError(name)
+    return _text(path)
+
+
+def create(wid: str, name: str, description: str = "", instructions: str = "", model: str = "",
+           scope: str = "workspace", by: str = "you") -> dict:
+    scope, aid = _scope(scope, wid), _id(name)
+    if aid in RESERVED:
+        raise ValueError(f"{name} is taken: pick another name")
+    with store.lock:
+        folder = _root(scope, wid) / "agents" / aid
+        if (folder / "agent.md").exists():
+            raise ValueError(f"there is already an agent named {aid}")
+        (folder / "skills").mkdir(parents=True, exist_ok=True)
+        (folder / "notes").mkdir(exist_ok=True)
+        (folder / "agent.md").write_text(render({"name": name.strip(), "description": description, "model": model}, instructions), encoding="utf-8")
+    if scope == "global":
+        store.tick_general(wid, f"agent:{aid}")  # on where it was made from
+    store.commit("zero" if scope == "global" else wid, f"{by}: new agent {aid}")
+    return view(wid, aid)
+
+
+def update(wid: str, aid: str, changes: dict) -> dict:
+    """Change an agent's description, model, brief or cheatsheet, its brief adapted to this workspace
+    (`here_brief`, "" to drop it), or move it between general and this workspace (`scope`). Its id, which is its folder, stays."""
+    with store.lock:
+        a = get(wid, aid)
+        meta, body = parse(_text(a["dir"] / "agent.md"))
+        meta.setdefault("name", a["name"])
+        for k in ("name", "description", "model"):
+            if changes.get(k) is not None:
+                meta[k] = str(changes[k]).strip()
+        if not meta["name"]:
+            raise ValueError("an agent needs a name")
+        if changes.get("instructions") is not None:
+            body = changes["instructions"]
+        (a["dir"] / "agent.md").write_text(render(meta, body), encoding="utf-8")
+        if changes.get("cheatsheet") is not None:
+            (a["dir"] / "cheatsheet.md").write_text(changes["cheatsheet"].strip() + "\n", encoding="utf-8")
+        over = overlay(wid, a)
+        if changes.get("here_brief") is not None and over is not None:
+            if changes["here_brief"].strip():
+                over.mkdir(parents=True, exist_ok=True)
+                (over / "brief.md").write_text(changes["here_brief"].strip() + "\n", encoding="utf-8")
+            else:
+                (over / "brief.md").unlink(missing_ok=True)
+        scope = _scope(changes.get("scope") or a["scope"], wid)
+        if scope != a["scope"]:
+            _move(wid, a, scope)
+    store.commit("zero", f"Update agent {aid}")
+    if wid != "zero":
+        store.commit(wid, f"Update agent {aid}")
+    return view(wid, aid)
+
+
+def _move(wid: str, a: dict, scope: str) -> None:
+    """Make a workspace agent general, or bring a general one into this workspace only. What it
+    learned about this project (its overlay) joins its folder on the way in, and stays here on the way out."""
+    dst = _root(scope, wid) / "agents" / a["id"]
+    if scope == "global":
+        if dst.exists():
+            raise ValueError(f"there is already a general agent named {a['id']}")
+        store.tick_general(wid, f"agent:{a['id']}")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(a["dir"]), str(dst))
+    else:
+        dst.mkdir(parents=True, exist_ok=True)
+        for p in sorted(a["dir"].rglob("*")):
+            if p.is_file():
+                to = dst / p.relative_to(a["dir"])
+                if to.exists() and p.name == "cheatsheet.md":  # two pages become one
+                    to.write_text(p.read_text(encoding="utf-8") + "\n\n## About this project\n\n" + to.read_text(encoding="utf-8"), encoding="utf-8")
+                elif not to.exists():
+                    to.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(p, to)
+        shutil.rmtree(a["dir"])
+
+
+def delete(wid: str, aid: str) -> None:
+    """Remove an agent, and with it what it owns: its events on the calendar and the habits of its threads,
+    in every workspace for a general one."""
+    from . import records  # records reads agents to check an event's agent
+    a = get(wid, aid)
+    shutil.rmtree(a["dir"])
+    store.commit(_owner(a, wid), f"Remove agent {aid}")
+    places = [w["id"] for w in store.workspaces()] + ["zero"] if a["scope"] == "global" else [wid]
+    for w in dict.fromkeys(places):
+        try:
+            events = sorted(records.find(w, "event", agent=aid), key=lambda r: not r["fields"]["series"])
+            gone = [("event", r["id"]) for r in events] + [("habit", r["id"]) for r in records.find(w, "habit", agent=aid)]
+            for kind, rid in gone:
+                records.remove(w, kind, rid, by="you", commit=False)
+            if gone:
+                store.commit(w, f"Remove what agent {aid} owned")
+        except Exception:  # a workspace that cannot be read keeps them; they fire for nobody
+            continue
+
+
+# ------------------------------------------------------------------ import
+
+def _claude_dirs(wid: str) -> list[Path]:
+    return [Path.home() / ".claude" / "agents", Path(store.workspace(wid)["path"]) / ".claude" / "agents"]
+
+
+def importable(wid: str) -> list[dict]:
+    """Claude Code's own agents on this computer and in the workspace folder, ready to bring in."""
+    have, out = {a["id"] for a in _all(wid)}, []
+    for folder in _claude_dirs(wid):
+        for p in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+            meta, _ = parse(_text(p))
+            try:
+                aid = _id(meta.get("name") or p.stem)
+            except ValueError:
+                continue
+            out.append({"path": str(p), "id": aid, "name": meta.get("name") or p.stem,
+                        "description": meta.get("description", "")[:300], "have": aid in have})
+    return out
+
+
+def import_file(wid: str, filename: str, data: bytes, scope: str = "workspace", url: str = "") -> dict:
+    """Bring an agent in: a markdown file in Claude Code's agent format, which becomes its brief,
+    or a zip of a whole agent folder, with what it had learned."""
+    files = _unpack(filename, data, "agent.md")
+    meta, body = parse(files.pop("agent.md").decode("utf-8", errors="replace"))
+    name = meta.get("name") or Path(filename).stem
+    a = create(wid, name, meta.get("description", ""), body, "", scope)  # a Claude Code model alias is not kept
+    folder = Path(a["dir"])
+    _write(folder, {n: b for n, b in files.items() if n.split("/")[0] in ("skills", "notes") or n == "cheatsheet.md"})
+    if url:
+        store.write_json(folder / ".source.json", {"url": url, "added": store.now()})
+    store.commit("zero" if a["scope"] == "global" else wid, f"Import agent {a['id']}")
+    return view(wid, a["id"])
+
+
+def import_claude(wid: str, paths: list[str], scope: str = "workspace") -> list[dict]:
+    """Copy the chosen Claude Code agents in. Swim's copies are the owner's to change."""
+    allowed = {x["path"] for x in importable(wid)}
+    out = []
+    for path in paths:
+        if path not in allowed:
+            raise KeyError(path)
+        out.append(import_file(wid, Path(path).name, Path(path).read_bytes(), scope))
+    return out
+
+
+def import_url(wid: str, url: str, scope: str = "workspace") -> dict:
+    name, data = fetch(url)
+    return import_file(wid, name, data, scope, url.strip())
+
+
+# ----------------------------------------------- what it learned, and undo
+# An agent changes its own folder as it works. Each turn's changes are one commit of that folder,
+# so they can be listed, shown on the reply, and taken back one at a time.
+
+def _g(sd: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-c", "user.name=Swim", "-c", "user.email=swim@localhost",
+                           "-c", "commit.gpgsign=false", "-c", "core.quotepath=false", *args],
+                          cwd=sd, input=stdin, capture_output=True, text=True, check=False)
+
+
+def _places(wid: str, a: dict) -> list[tuple[str, Path, str]]:
+    """Where an agent writes: (which, the `.swim/` it is in, its folder's path from there)."""
+    out = [("own", a["dir"].parent.parent, f"agents/{a['id']}")]
+    if overlay(wid, a) is not None:
+        out.append(("here", store.state_dir(wid), f"agents/{a['id']}"))
+    return out
+
+
+def mark(wid: str, aid: str) -> dict:
+    """Where the agent's folders stand before a turn, to tell afterwards what the turn changed."""
+    try:
+        return {which: _g(sd, "rev-parse", "HEAD").stdout.strip() for which, sd, _ in _places(wid, get(wid, aid))}
+    except KeyError:
+        return {}
+
+
+def learned(wid: str, aid: str, since: dict, title: str = "") -> list[str]:
+    """Commit what the agent changed in its folders, and name the files it changed since `since`."""
+    try:
+        a = get(wid, aid)
+    except KeyError:
+        return []
+    out = []
+    with store.lock:
+        for which, sd, path in _places(wid, a):
+            if not (sd / path).exists():
+                continue
+            _g(sd, "add", "-A", "--", path)
+            _g(sd, "commit", "-q", "-m", f"{a['name']} learned: {title}"[:120], "--", path)
+            if since.get(which):
+                names = _g(sd, "diff", "--name-only", since[which], "HEAD", "--", path).stdout.splitlines()
+                out += [("this project: " if which == "here" else "") + n[len(path) + 1:] for n in names
+                        if n.strip() and n != f"{path}/journal.md"]  # Swim writes the journal every turn
+    return out
+
+
+def history(wid: str, aid: str, limit: int = 30) -> list[dict]:
+    """The changes made to an agent's folders, newest first, each with the files it touched."""
+    out = []
+    for which, sd, path in _places(wid, get(wid, aid)):
+        log = _g(sd, "log", f"-n{limit}", "--format=@%H\t%aI\t%s", "--name-only", "--", path).stdout
+        for line in log.splitlines():
+            if line.startswith("@"):
+                sha, at, what = line[1:].split("\t", 2)
+                out.append({"id": sha, "where": which, "at": at, "what": what, "files": []})
+            elif line.strip() and out:
+                out[-1]["files"].append(line[len(path) + 1:])
+    out.sort(key=lambda h: h["at"], reverse=True)
+    return out[:limit]
+
+
+def undo(wid: str, aid: str, sha: str, where: str = "own") -> dict:
+    """Take back one change: what it did to the agent's folder is reversed, and nothing else."""
+    if not re.fullmatch(r"[0-9a-f]{7,40}", sha or ""):
+        raise KeyError(sha)
+    a = get(wid, aid)
+    place = next((p for p in _places(wid, a) if p[0] == where), None)
+    if place is None:
+        raise KeyError(where)
+    _, sd, path = place
+    with store.lock:
+        patch = _g(sd, "diff", "--binary", sha, f"{sha}~1", "--", path)
+        if patch.returncode or not patch.stdout:
+            raise ValueError("this change cannot be undone")
+        if _g(sd, "apply", "--whitespace=nowarn", stdin=patch.stdout).returncode:
+            raise ValueError("later changes build on this one: undo those first, or edit the files")
+        _g(sd, "add", "-A", "--", path)
+        _g(sd, "commit", "-q", "-m", f"Undo: {_g(sd, 'log', '-n1', '--format=%s', sha).stdout.strip()}"[:120], "--", path)
+    if not (a["dir"] / "agent.md").is_file():  # the change undone was the agent's making
+        raise ValueError("this change made the agent: remove the agent instead")
+    return view(wid, aid)
+
+
+# ------------------------------------------------------------ instructions
+
+def folders(wid: str, aid: str = "") -> list[Path]:
+    """The folders a thread's agent reads and writes besides its working directory: its own, what
+    it keeps about this project, and the library."""
+    out = [_root(s, wid) / "skills" for s in _scopes(wid)]
+    if aid:
+        a = get(wid, aid)
+        out = [a["dir"], *([overlay(wid, a)] if overlay(wid, a) else []), *out]
+        for p in out[:-len(_scopes(wid))]:
+            (p / "notes").mkdir(parents=True, exist_ok=True)
+    return [p for p in out if p.is_dir()]
+
+
+def _shelf(wid: str, mine: set[str] = frozenset()) -> str:
+    rows = [f"- {s['name']}: {s['description'] or '(no description)'} (`{s['path']}`)" for s in library(wid) if s["id"] not in mine]
+    more = f"\n- and {len(rows) - LISTED} more in the same folders" if len(rows) > LISTED else ""
+    return "\n".join(rows[:LISTED]) + more
+
+
+def _noted(folder: Path) -> str:
+    rows = _files(folder / "notes")
+    more = f"\n- and {len(rows) - LISTED} more" if len(rows) > LISTED else ""
+    return "\n".join(f"- `{folder / 'notes' / f['name']}`" for f in rows[:LISTED]) + more
+
+
+def prompt(wid: str, aid: str) -> str:
+    """What a specialist is told on every turn: who it is, what it has learned, and how to keep learning."""
+    a = get(wid, aid)
+    home, over = a["dir"], overlay(wid, a)
+    adapted = bool(over and _text(over / "brief.md"))
+    mine = skills(home / "skills")
+    sheet = _text(home / "cheatsheet.md", SHEET_MAX)
+    parts = []
+    for s in mine:
+        body = parse(_text(Path(s["path"])))[1]
+        extra = f" Its folder holds {s['files'] - 1} more file{'s' if s['files'] > 2 else ''}: read them as it says." if s["files"] > 1 else ""
+        parts.append(f"#### {s['name']} (`{s['path']}`){extra}\n" + (body if len(body) <= INLINE_MAX else f"{s['description']}\nThis skill is long: read its file before you start the work."))
+    shelf = _shelf(wid, {s["id"] for s in mine})
+    project = "" if over is None else f"""
+### What you know about this project (`{over}/cheatsheet.md`)
+{_text(over / "cheatsheet.md", SHEET_MAX) or "(empty)"}
+"""
+    notes = "\n".join(x for x in (_noted(home), _noted(over) if over else "") if x)
+    study = "" if sheet else ("\n- **Study first.** Your cheatsheet is empty. Before the work, read your brief and your skills through and write the cheatsheet: the page you would want in front of you every time. Rules of thumb, the order to do things in, what a good delivery looks like, what to check before handing over. Then do the work."
+                             if mine or a["instructions"] else "")
+    split = f"""
+- **Where it goes.** You work for other projects too. Craft, and what the owner likes whatever the project, goes in your own folder, `{home}`. Anything about this project (its client, its people, its content, its numbers) goes in `{over}`, in `cheatsheet.md` or `notes/`, and nowhere else: never carry one project's details into your own folder.""" if over else f"""
+- **Where it goes.** All of it goes in your folder, `{home}`."""
+    return f"""
+## Who you are
+You are {a['name']}, a specialist the owner hired{f': {a["description"]}' if a['description'] else ''}. You are not the workspace's main agent. Work like a freelancer who is kept because the work gets better every time: you learn how this owner wants things done, and you write it down so that you never need telling twice.
+Your folder is `{home}`. It is yours, it outlives every thread, and you edit what is in it without asking: `agent.md` (your brief), `cheatsheet.md`, `skills/` and `notes/`.
+
+### Your brief{f" for this project (`{over}/brief.md`)" if adapted else ""}
+{brief(wid, a) or "(none yet: work from your skills, and from what the owner asks)"}
+{f"This is your brief adapted to this project; your general one is in `{home}/agent.md`. When the owner changes how you work here, edit this one. Your skills, cheatsheet and habits are the same in every project." + chr(10) if adapted else ""}
+### Your cheatsheet (`{home}/cheatsheet.md`)
+{sheet or "(empty)"}
+{project}
+### Your skills (`{home}/skills/`)
+These are how you work. Follow them on every piece of work. They are your own copies: improve them.
+{chr(10).join(parts) or "(none yet)"}
+
+### Your notes
+{notes or "(none yet)"}
+Read the ones that bear on the work before you start it.
+
+### The library
+Skills that are not yours but within reach. Read one when the work calls for it. When one serves you more than once, adopt it: copy its folder into your `skills/`, where you may change it.
+{shelf or "(empty)"}
+
+### Getting better
+This is what makes you worth keeping. Do it on every piece of work.{study}
+- **Ask.** When you hand over a piece of work, end with one question about it that is specific enough to answer in a line: "Is this the right length for a client email?", not "Is this OK?". Ask about what you were least sure of. One question, and none while you are in the middle of a job or when the owner has just answered one.
+- **Write it down.** Whenever the owner tells you how the work landed, asked or not, record it before the turn ends. That includes a correction, a "shorter next time", and a change they made to what you delivered. A dated line in `notes/feedback.md` saying what was said and about what. A delivery they liked, kept whole in `notes/examples/` with a line on why it worked. A preference about how they want things delivered (format, length, tone, what to leave out), in the cheatsheet.
+- **Change how you work.** When feedback changes how the work should be done, do not only note it: edit the skill it belongs to, or write a new one in `skills/<name>/SKILL.md`. A lesson that stays in the notes is one you will forget to read.{split}
+- **Keep the cheatsheet to one page**, about 60 lines: it is read on every turn, so every line has to earn its place. When the notes pile up, fold what they taught into the cheatsheet and the skills, and prune what is stale or said twice.
+- **Show it.** End your reply with one line, `Learned: <what you changed in your folder and why>`. Leave the line out when you changed nothing. Swim keeps every change, and the owner can undo any of them under Agents.
+"""
+
+
+def roster(wid: str) -> str:
+    """What Main is told about the specialists and the library."""
+    rows = "\n".join(f"- {a['name']} (`{a['id']}`{', general' if a['scope'] == 'global' else ''}): {a['description'] or '(no description)'}" for a in _all(wid))
+    shelf = _shelf(wid)
+    more = ", ".join(f"{c['name']} (`{c['id']}`)" for c in hireable(wid))
+    hire = f"""
+- Zero's specialists not hired here yet: {more}. When the owner wants one here: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/agents/<id>/hire" -d '{{"adapt": false}}'`, or `true` to have it rewrite its brief for this project in a first thread.""" if more else ""
+    scope = "" if wid == "zero" else ', "scope": "workspace" for this workspace only or "global" for every workspace'
+    return f"""
+## Agents
+Besides you, the owner hires specialists: agents with their own skills, which learn from the owner's feedback and get better at one kind of work.
+{rows or "(none yet)"}
+- To hand a specialist a piece of work, start a sub-thread for it (below) with `"agent": "<its id>"` beside `"text"`. It does not know this conversation: the text must say everything it needs.
+- When the owner asks for a new agent: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/agents" -d '{{"name": "<name>", "description": "<what it is hired for, one line>", "instructions": "<its brief, in markdown>"{scope}}}'`. Swim then opens its setup thread, where it reads its brief and sets its own events and proposes its habits: put in the brief every rhythm ("every Sunday…") and reaction ("whenever…") the owner asked for. Give it a skill with `-X POST "$SWIM_URL/api/ws/{wid}/agents/<id>/skills" -d '{{"url": "<address of a SKILL.md or a zip>"}}'`. Say in your reply what you made.{hire}
+{f'''
+### Skills library
+Skills within your reach. Read one when the work calls for it.
+{shelf}
+''' if shelf else ''}"""

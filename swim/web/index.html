@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swim</title>
+<!-- On a phone, the phone app (/m), at the same place: unless the owner asked for the full page from there. -->
+<script>if (matchMedia('(max-width: 640px) and (pointer: coarse)').matches && !window.swimDesktop && localStorage.getItem('m:full') !== '1') location.replace('/m/' + location.hash);</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Kode+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/inbox.css">
+<link rel="stylesheet" href="/thread.css">
+<link rel="stylesheet" href="/across.css">
+<link rel="stylesheet" href="/dock.css">
+<link rel="stylesheet" href="/blocks.css">
+<link rel="stylesheet" href="/actions.css">
+<link rel="stylesheet" href="/replan.css">
+<link rel="stylesheet" href="/codeblock.css">
+<link rel="stylesheet" href="/calls.css">
+<link rel="stylesheet" href="/projector.css">
+<link rel="stylesheet" href="/files.css">
+<link rel="stylesheet" href="/annotate.css">
+<link rel="stylesheet" href="/browserhome.css">
+<link rel="stylesheet" href="/figures.css">
+<link rel="stylesheet" href="/compose.css">
+<link rel="stylesheet" href="/cards.css">
+<link rel="stylesheet" href="/reports.css">
+<link rel="stylesheet" href="/connect.css">
+<link rel="stylesheet" href="/a2ui.css">
+<link rel="stylesheet" href="/knowledge.css">
+<link rel="stylesheet" href="/people.css">
+<link rel="stylesheet" href="/tasks.css">
+<link rel="stylesheet" href="/books.css">
+<link rel="stylesheet" href="/calpanel.css">
+<link rel="stylesheet" href="/rings.css">
+<link rel="stylesheet" href="/mail.css">
+<link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/skills.css">
+<link rel="stylesheet" href="/prefs.css">
+<link rel="stylesheet" href="/access.css">
+<link rel="stylesheet" href="/health.css">
+<link rel="stylesheet" href="/lock.css">
+<link rel="stylesheet" href="/guardian.css">
+<link rel="stylesheet" href="/day.css">
+<link rel="stylesheet" href="/archive.css">
+<link rel="stylesheet" href="/attachments.css">
+<link rel="stylesheet" href="/soup.css">
+<link rel="stylesheet" href="/sources.css">
+<link rel="stylesheet" href="/voice.css">
+<link rel="stylesheet" href="/consulted.css">
+<link rel="stylesheet" href="/find.css">
+<link rel="stylesheet" href="/screens.css">
+<link rel="stylesheet" href="/windows.css">
+<link rel="stylesheet" href="/mdview.css">
+</head>
+<body>
+<div id="app">
+  <header id="bar"></header>
+  <nav id="rail" aria-label="Workspaces"></nav>
+  <div id="health" role="alert" hidden></div>
+  <main id="main"></main>
+  <aside id="projector" aria-label="Projector" hidden>
+    <div id="projgrip" role="separator" aria-orientation="vertical" aria-label="Width of the projector" tabindex="0" title="Drag to give the projector or the conversation more room. Double-click to reset."></div>
+    <nav id="projrail" aria-label="Exposed projectors" hidden></nav>
+    <div id="projbar"><div id="projtabs" role="tablist" aria-label="Projections"></div><div id="projacts"></div></div>
+    <form id="browserbar" hidden>
+      <button type="button" data-b="back" aria-label="Back" title="Back"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 3L4.5 7l4 4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+      <button type="button" data-b="forward" aria-label="Forward" title="Forward"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M5.5 3l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+      <button type="button" data-b="reload" aria-label="Reload" title="Reload"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M11.5 7a4.5 4.5 0 1 1-1.4-3.2M11.5 2v2.5H9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+      <button type="button" id="browserlock" hidden></button>
+      <input class="field" id="browserurl" placeholder="Address, or words to search for" aria-label="Address" spellcheck="false" autocomplete="off">
+      <button type="button" data-b="external" aria-label="Open in your own browser" title="Open this page in your own browser"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M6 3H3v8h8V8M8 3h3v3M11 3L6.5 7.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+    </form>
+    <div id="browsernote" class="note" hidden></div>
+    <div id="annotray" hidden></div>
+    <div id="browserview" hidden></div>
+    <div id="browserhome"></div>
+    <div id="projview" hidden></div>
+  </aside>
+</div>
+<section id="dock" aria-label="Chat and processes" hidden>
+  <div id="dockview"></div>
+  <div id="dockadd"></div>
+  <div id="dockrow">
+    <div id="chatcol"><ol id="queue" class="queue" hidden aria-label="Queued messages"></ol><form id="chat" class="composer"><div id="files" class="files" hidden></div><div id="cmdmenu" class="cmdmenu" hidden></div><textarea id="say" rows="1"></textarea><div id="pickwrap" class="pickwrap"></div><button class="pill" id="saysend">Send</button><div class="dropnote" aria-hidden="true">Drop documents here</div></form></div>
+    <div id="dockbar" role="group" aria-label="Processes"></div>
+  </div>
+</section>
+<div id="alerts" role="region" aria-label="Alerts" aria-live="polite"></div>
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<script src="/life.js"></script>
+<script src="/soup.js"></script>
+<script src="/sources.js"></script>
+<script src="/consulted.js"></script>
+<script src="/people.js"></script>
+<script src="/tasks.js"></script>
+<script src="/books.js"></script>
+<script src="/calpanel.js"></script>
+<script src="/dashboard.js"></script>
+<script src="/calendar.js"></script>
+<script src="/rings.js"></script>
+<script src="/habits.js"></script>
+<script src="/mail.js"></script>
+<script src="/sessions.js"></script>
+<script src="/health.js"></script>
+<script src="/guardian.js"></script>
+<script src="/day.js"></script>
+<script src="/commands.js"></script>
+<script src="/agents.js"></script>
+<script src="/skills.js"></script>
+<script src="/catalog.js"></script>
+<script src="/projector.js"></script>
+<script src="/windows.js"></script>
+<script src="/files.js"></script>
+<script src="/mdview.js"></script>
+<script src="/browserhome.js"></script>
+<script src="/lock.js"></script>
+<script src="/annotate.js"></script>
+<script src="/figures.js"></script>
+<script src="/compose.js"></script>
+<script src="/newmail.js"></script>
+<script src="/cards.js"></script>
+<script src="/connect.js"></script>
+<script src="/reports.js"></script>
+<script src="/buildhost.js"></script>
+<script src="/a2ui.js"></script>
+<script src="/blocks.js"></script>
+<script src="/actions.js"></script>
+<script src="/replan.js"></script>
+<script src="/codeblock.js"></script>
+<script src="/calls.js"></script>
+<script src="/core.js"></script>
+<script src="/shortcuts.js"></script>
+<script src="/inbox.js"></script>
+<script src="/signin.js"></script>
+<script src="/approvals.js"></script>
+<script src="/thread.js"></script>
+<script src="/across.js"></script>
+<script src="/archive.js"></script>
+<script src="/attachments.js"></script>
+<script src="/knowledge.js"></script>
+<script src="/admin.js"></script>
+<script src="/access.js"></script>
+<script src="/screens.js"></script>
+<script src="/folderpicker.js"></script>
+<script src="/prefs.js"></script>
+<script src="/dock.js"></script>
+<script src="/voice.js"></script>
+<script src="/find.js"></script>
+<script src="/chime.js"></script>
+<script src="/pulse.js"></script>
+<script src="/app.js"></script>
+<script src="/devtools/palette.js"></script>
+</body>
+</html>

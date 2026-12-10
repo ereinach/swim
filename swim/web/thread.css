@@ -1,0 +1,152 @@
+/* thread */
+.cols { flex-grow: 1; display: flex; flex-wrap: wrap; gap: 80px; }
+/* The plan stays in sight while the conversation scrolls, just under the floating bar; a long one scrolls on its own. */
+.cols > .plan { position: sticky; top: 0; align-self: flex-start; max-height: calc(100vh - 220px); overflow-y: auto; scrollbar-width: thin; }
+.conv { flex: 999 1 420px; min-width: 0; max-width: 680px; display: flex; flex-direction: column; }
+.title-edit { border: 0; background: transparent; width: 100%; padding: 0; font-size: 32px; font-weight: 500; letter-spacing: -.03em; line-height: 1.15; }
+.msgs { padding-top: 52px; display: flex; flex-direction: column; gap: 34px; }
+.msg .who { font-size: 12px; } .msg .who b { font-weight: 500; margin-right: 12px; }
+.msg.agent .who { display: flex; align-items: center; gap: 8px; }
+.msg.agent .who select { border: 0; padding: 0; background: transparent; color: var(--mu); cursor: pointer; }
+.msg.agent .who select:hover { color: var(--fg); }
+.msg .body { font-size: 13.5px; line-height: 1.65; color: var(--soft); overflow-wrap: anywhere; }
+.msg.last .body { color: var(--fg); }
+/* The owner's message heads each exchange; agent replies sit under it, each agent on its own rail. */
+.msg.you { align-self: flex-end; max-width: 86%; padding: 12px 18px; border-radius: 16px 16px 4px 16px; background: var(--tint); }
+.msg.you .who { padding-top: 6px; font-size: 12px; text-align: right; }
+.msg.agent { margin-left: 2px; padding-left: 18px; border-left: 2px solid var(--rail); }
+.msg.agent .who b { color: var(--rail); }
+.msg.agent.main { padding-left: 0; border-left: 0; }
+.msg.agent .body strong { font-weight: 500; }
+.msgs > .working, .msgs > .signin { margin-left: 22px; }
+.msg.agent.drafting { border-left-style: dashed; }
+.msg.agent.drafting .body { color: var(--fg); }
+/* Claude Code's guess at the owner's next message, under the reply */
+.msgs > .suggest { margin: -18px 0 0 22px; }
+.suggest button { max-width: 100%; padding: 6px 14px; border-radius: 999px; border: .5px solid var(--line); font-size: 13px; color: var(--soft); text-align: left; overflow-wrap: anywhere; }
+.suggest button::before { content: '↩'; margin-right: 8px; color: var(--mu); }
+.suggest button:hover, .suggest button:focus-visible { background: var(--tint); color: var(--fg); }
+/* Main's word that the thread is done, with the button that archives it */
+.msgs > .closing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: -18px 0 0 22px; font-size: 13px; color: var(--mu); }
+.closing .pill { min-height: 28px; padding: 0 12px; }
+/* History: past days, weeks, months and years in a few lines each; an entry in two lines until it is opened */
+.hper { max-width: 760px; padding-bottom: 26px; }
+.hper .hper { padding-bottom: 14px; }
+.hper > .label, .hper > summary > .label { padding: 0 14px 6px; font-size: 12px; letter-spacing: .02em; color: var(--mu); }
+.hper > summary, .hist > summary { list-style: none; cursor: pointer; border-radius: 10px; }
+.hper > summary::-webkit-details-marker, .hist > summary::-webkit-details-marker { display: none; }
+.hper > summary { padding: 8px 0; }
+.hper > summary:hover, .hist > summary:hover { background: var(--tint); }
+.hper > summary ul { margin: 0; padding: 0 14px 0 32px; font-size: 13.5px; line-height: 1.6; color: var(--soft); }
+.hper[open] > summary ul { color: var(--mu); }
+.hper[open] > .in { margin: 10px 0 0 14px; padding-left: 4px; border-left: .5px solid var(--line); }
+.hist { max-width: 760px; }
+.hist > summary, div.hist { display: flex; align-items: baseline; gap: 16px; padding: 8px 14px; }
+div.hist { flex-direction: column; gap: 4px; }
+.hist .two { flex: 1 1 0; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13.5px; line-height: 1.6; color: var(--soft); overflow-wrap: anywhere; }
+.hist .full { flex: 1 1 0; min-width: 0; display: none; color: var(--fg); font-weight: 600; }
+.hist[open] > summary .two { display: none; } .hist[open] > summary .full { display: block; }
+.hist > summary .cond { flex: 0 0 auto; color: var(--mu); }
+.hist .body { padding: 2px 14px 18px; font-size: 13.5px; line-height: 1.65; color: var(--soft); overflow-wrap: anywhere; }
+.hist .body h3 { font-size: 13px; font-weight: 600; color: var(--mu); }
+.hist .link { color: var(--ac); min-height: 0; }
+.hist summary code, .hper summary code { font: 12px 'IBM Plex Mono', monospace; background: var(--tint); padding: 1px 5px; border-radius: 5px; }
+.body p { margin: 0 0 .7em; } .body > :last-child { margin-bottom: 0; }
+.body ul, .body ol { margin: 0 0 .7em; padding-left: 1.3em; }
+.body h3 { margin: 1em 0 .4em; font-size: 15px; font-weight: 600; }
+.body code { font: 12px 'IBM Plex Mono', monospace; background: var(--tint); padding: 1px 5px; border-radius: 5px; }
+.body pre { background: var(--tint); padding: 12px 14px; border-radius: 10px; overflow-x: auto; margin: 0 0 .7em; }
+.body pre code { background: transparent; padding: 0; }
+.body .table { overflow-x: auto; margin: 0 0 .7em; }
+.body table { border-collapse: collapse; }
+.body th, .body td { padding: 7px 14px 7px 0; text-align: left; vertical-align: top; border-bottom: .5px solid var(--line); }
+.body th { font-weight: 600; border-bottom-color: var(--frame); }
+.body tr > :last-child { padding-right: 0; }
+.body tbody tr:last-child td { border-bottom: 0; }
+.working { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--mu); }
+
+/* The floating bar of any conversation (floatBar), once its title has scrolled away. Sticky with no height of its own: it costs no room. */
+.tbar {
+  position: sticky; top: -44px; z-index: 4; height: 44px; margin: -44px 0 0; display: flex; align-items: center; gap: 12px;
+  padding: 0 4px; border-bottom: .5px solid var(--line); background: var(--bg); font-size: 13px;
+  opacity: 0; visibility: hidden; transition: opacity .12s, visibility .12s;
+}
+.tbar.on { opacity: 1; visibility: visible; }
+.tbar .nm { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tbar .faces { display: flex; align-items: center; gap: 4px; }
+.tbar .faces .more { font-size: 12px; padding-left: 2px; }
+.tbar .icon { color: var(--mu); } .tbar .icon:hover { color: var(--fg); }
+.tpage.listed .tbar .tbtlist { display: none; }
+.tbar .pill { min-height: 28px; padding: 0 12px; }
+/* where the day changes in a thread */
+.daysep { display: flex; align-items: center; gap: 12px; margin-bottom: -14px; font-size: 12px; color: var(--mu); }
+.daysep::before, .daysep::after { content: ''; flex: 1 1 0; height: .5px; background: var(--line); }
+
+/* approval: Main asks before using a tool, in the thread */
+.approval { display: flex; flex-direction: column; gap: 12px; margin-left: 22px; padding: 18px 20px;
+  border: .5px solid var(--ac); border-radius: 12px; background: var(--tint); }
+.approval pre { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval code { font: 13px/1.5 'IBM Plex Mono', monospace; color: var(--fg); }
+.approval .inline { gap: 8px; }
+.approval button { min-height: 32px; padding: 0 14px; border: .5px solid var(--faint); border-radius: 999px; font-size: 13px; }
+.approval button.yes { color: var(--fg); border-color: var(--ac); }
+.approval button:hover { background: var(--bg); }
+.approval button:disabled { opacity: .5; cursor: default; }
+.approval.risky { border-color: var(--adv); }   /* cannot be taken back: the adverse colour */
+.approval.risky button.yes { border-color: var(--adv); }
+
+/* The thread list, beside a thread when shown: it pushes the thread to the right. */
+.tpage { flex-grow: 1; display: flex; gap: 0; min-width: 0; }
+.tpage > .page { min-width: 0; }
+.tlist { display: none; flex: 0 0 240px; min-width: 0; align-self: flex-start; position: sticky; top: 0;
+  max-height: calc(100dvh - 130px); overflow-y: auto; scrollbar-width: none; flex-direction: column; gap: 2px; padding: 0 8px 16px 8px; margin-right: 24px; }
+.tlist::-webkit-scrollbar { display: none; }
+.tpage.listed .tlist { display: flex; }
+.tlist .label { padding: 10px 10px 10px; font-size: 12px; letter-spacing: .02em; color: var(--mu); }
+.trow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px); border-radius: 8px; text-align: left; font-size: 13px; }
+.trow:hover, .trow.on { background: var(--tint); }
+.trow.on .nm { color: var(--fg); }
+/* The title's look (threadLook, inbox.js): white while not finished, bold when it waits on the owner,
+   italic when ready to archive, muted once archived. Unread shows by its dot, in focus by its accent bar (why on hover). */
+.trow.look-open .nm, .trow.look-asks .nm { color: var(--fg); }
+.trow.look-asks .nm { font-weight: 700; }
+.trow.look-ready .nm { font-style: italic; }
+.trow.look-stale .nm { color: var(--adv); font-weight: 400; }   /* untouched for 7 days */
+.trow .fmark { display: inline-block; width: 3px; height: 11px; margin-right: 6px; border-radius: 1.5px; background: var(--ac); vertical-align: -1px; }
+.trow .mark { flex: 0 0 10px; display: flex; align-items: center; justify-content: center; }
+.trow .nm { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow .time { flex: 0 0 auto; font-size: 12px; }
+.trow.new { margin-top: 6px; }
+.tline { position: relative; }
+/* a suggestion, in the workspace's colour: Archive and its icon, right of the line, which keeps its hover */
+.tline .tarch { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--ac); }
+.tline .tarch svg { width: 14px; height: 14px; }
+.tline .tarch:hover { background: color-mix(in srgb, var(--ac) 14%, transparent); }
+.tline:hover .tarch, .tline:focus-within .tarch { display: flex; }
+.tline:hover > .trow, .tline:hover > .row { background: var(--tint); }
+.tline:hover > .trow, .tline:focus-within > .trow, .tline:hover > .row, .tline:focus-within > .row { padding-right: 96px; }
+.tline:hover .time, .tline:focus-within .time { display: none; }
+/* Dream archives it soon (archive.js): the button stays, with the days left, and × keeps the thread */
+.tline.soon .tarch { display: flex; right: 30px; }
+.tline .tkeep { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 999px; color: var(--mu); font-size: 15px; line-height: 1; }
+.tline .tkeep:hover { color: var(--fg); background: var(--tint); }
+.tline.soon .tkeep { display: flex; }
+.tline.soon > .trow, .tline.soon > .row { padding-right: 150px; }
+.tline.soon .time { display: none; }
+#tlisttoggle[aria-pressed="true"] { color: var(--fg); }
+.tlhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px 10px; }
+.tlhead .seg { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--tint); }
+.tlhead .seg button { padding: 3px 10px; border-radius: 999px; font-size: 12px; color: var(--mu); }
+.tlhead .seg button[aria-pressed="true"] { background: var(--bg); color: var(--fg); }
+.tlsearch { padding: 7px 12px; margin: 0 0 8px; border-radius: 8px; font-size: 13px; }
+.trow .nm .hit { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--mu); font-weight: 400; }
+.trow:has(.hit) { padding-top: 6px; padding-bottom: 6px; }
+.trow .mark .arch svg { width: 10px; height: 10px; }
+.tlslot:empty { display: none; }
+.tlhead .inline { flex-wrap: nowrap; gap: 4px; }
+.head .back { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) { .tpage.listed .tlist, #tlisttoggle, .tbar .tbtlist { display: none; } }
+
+/* The head's right edge lines up with the conversation's: Archive sits above the messages, not at the window's edge. */
+.page > .head:has(+ .cols) { max-width: 680px; }
+.archivebtn { display: inline-flex; align-items: center; gap: 8px; }

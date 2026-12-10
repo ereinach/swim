@@ -1,0 +1,30 @@
+{
+ "about": "Command-line tools an agent can run from its shell, one entry each. `commands` are the names the program goes by, `keys` the tokens it reads from its environment (the first is offered first), each with where the owner makes one (`url`) and the read-only command that says whose it is (`check`, the words after the program's name; none when no command can tell). A workspace has a tool once it holds one of its tokens. See clis.py.",
+ "tools": [
+  {"id": "railway", "icon": "railway", "name": "Railway", "commands": ["railway"], "about": "Deploy services, read logs, set variables.",
+   "install": "brew install railway, or npm i -g @railway/cli", "docs": "https://docs.railway.com/guides/cli",
+   "keys": [
+    {"name": "RAILWAY_TOKEN", "label": "Project token", "about": "One project and one environment: deploy, logs, variables. Made in the project's Settings, under Tokens. The narrowest reach.", "url": "https://railway.com/dashboard"},
+    {"name": "RAILWAY_API_TOKEN", "label": "Account or workspace token", "about": "Every project of the account or of one Railway workspace.", "url": "https://railway.com/account/tokens", "check": ["whoami"]}]},
+  {"id": "gh", "icon": "github", "name": "GitHub", "commands": ["gh"], "about": "Pull requests, issues, releases and Actions.",
+   "install": "brew install gh, or see cli.github.com", "docs": "https://cli.github.com/manual/",
+   "keys": [
+    {"name": "GH_TOKEN", "label": "Fine-grained token", "about": "Pick the repositories and the permissions it has: that is all the agents here reach.", "url": "https://github.com/settings/personal-access-tokens/new", "check": ["api", "user", "--jq", ".login"]}]},
+  {"id": "vercel", "icon": "vercel", "name": "Vercel", "commands": ["vercel"], "about": "Deploy, read logs, manage domains and environment variables.",
+   "install": "npm i -g vercel", "docs": "https://vercel.com/docs/cli",
+   "keys": [
+    {"name": "VERCEL_TOKEN", "label": "Access token", "about": "Scope it to one team when you make it.", "url": "https://vercel.com/account/settings/tokens", "check": ["whoami"]}]},
+  {"id": "fly", "icon": "fly", "name": "Fly.io", "commands": ["fly", "flyctl"], "about": "Deploy apps, read logs, scale machines.",
+   "install": "brew install flyctl, or see fly.io/docs/flyctl/install", "docs": "https://fly.io/docs/flyctl/",
+   "keys": [
+    {"name": "FLY_API_TOKEN", "label": "Access token", "about": "An org token, or a deploy token for one app (fly tokens create deploy): the narrowest reach.", "url": "https://fly.io/dashboard/personal/tokens", "check": ["auth", "whoami"]}]},
+  {"id": "supabase", "icon": "supabase", "name": "Supabase", "commands": ["supabase"], "about": "Migrations, functions, types and project settings.",
+   "install": "brew install supabase/tap/supabase, or npm i -g supabase", "docs": "https://supabase.com/docs/reference/cli",
+   "keys": [
+    {"name": "SUPABASE_ACCESS_TOKEN", "label": "Personal access token", "about": "It reaches every project of your Supabase account.", "url": "https://supabase.com/dashboard/account/tokens", "check": ["projects", "list"]}]},
+  {"id": "wrangler", "icon": "cloudflare", "name": "Cloudflare (wrangler)", "commands": ["wrangler"], "about": "Workers, Pages, R2, D1 and KV.",
+   "install": "npm i -g wrangler", "docs": "https://developers.cloudflare.com/workers/wrangler/",
+   "keys": [
+    {"name": "CLOUDFLARE_API_TOKEN", "label": "API token", "about": "Pick the permissions and the account or zones it has.", "url": "https://dash.cloudflare.com/profile/api-tokens", "check": ["whoami"]}]}
+ ]
+}

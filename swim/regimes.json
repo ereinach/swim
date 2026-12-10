@@ -1,0 +1,41 @@
+{
+  "qc": {
+    "name": "Quebec: GST and QST",
+    "office": "Revenu Québec",
+    "currency": "CAD",
+    "portal": "https://www.revenuquebec.ca/en/online-services/my-account/",
+    "taxes": [
+      {"code": "gst", "name": "GST", "rate": 0.05},
+      {"code": "qst", "name": "QST", "rate": 0.09975}
+    ],
+    "due_months": 1,
+    "lines": [
+      {"box": "101", "label": "Total supplies (sales before tax)", "is": "sales"},
+      {"box": "103", "label": "GST collected", "is": "collected:gst"},
+      {"box": "106", "label": "Input tax credits (GST paid)", "is": "paid:gst"},
+      {"box": "113", "label": "Net GST", "is": "net:gst"},
+      {"box": "203", "label": "QST collected", "is": "collected:qst"},
+      {"box": "206", "label": "Input tax refunds (QST paid)", "is": "paid:qst"},
+      {"box": "213", "label": "Net QST", "is": "net:qst"},
+      {"box": "", "label": "Remittance, or refund when below zero", "is": "total"}
+    ],
+    "note": "Monthly and quarterly returns are due one month after the period ends. The box numbers follow the FPZ-500 return and are a guide: go by the labels the portal shows."
+  },
+  "ca": {
+    "name": "Canada: GST/HST",
+    "office": "Canada Revenue Agency",
+    "currency": "CAD",
+    "portal": "https://www.canada.ca/en/revenue-agency/services/e-services/cra-login-services.html",
+    "taxes": [
+      {"code": "gst", "name": "GST/HST", "rate": 0.05}
+    ],
+    "due_months": 1,
+    "lines": [
+      {"box": "101", "label": "Sales and other revenue", "is": "sales"},
+      {"box": "105", "label": "GST/HST collected", "is": "collected:gst"},
+      {"box": "108", "label": "Input tax credits", "is": "paid:gst"},
+      {"box": "109", "label": "Net tax", "is": "total"}
+    ],
+    "note": "The rate is the GST's 5%; a province with HST has its own rate on each invoice. Go by the labels the portal shows."
+  }
+}

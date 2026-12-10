@@ -1,0 +1,14 @@
+{
+  "name": "swim-web-build",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Builds what the web app takes from npm into one file each, kept in swim/web/vendor/. Run only to upgrade one.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@a2ui/lit": "0.15.0",
+    "@a2ui/web_core": "0.15.0",
+    "esbuild": "^0.25.0"
+  }
+}

@@ -1,0 +1,23 @@
+/* The browser's home (browserhome.js): in place of the page while the address is typed, and on a new tab. */
+#browserhome { display: none; }
+#projector.home #browserview { display: none; }
+#projector.home #browserview:not([hidden]) + #browserhome { display: block; flex: 1 1 auto; min-height: 0; overflow: auto; margin: 0 1px 1px; border-top: .5px solid var(--line); }
+.bhcol { max-width: 620px; margin: 0 auto; padding: 28px 20px 40px; }
+#browserhome h3 { margin: 18px 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--mu); }
+#browserhome h3:first-child { margin-top: 0; }
+#browserhome ul { list-style: none; margin: 0; padding: 0; }
+.bhrow { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px 4px 10px; border-radius: 9px; cursor: pointer; font-size: 13px; }
+.bhrow.on { background: var(--tint); }
+.bhrow.down .bhname { color: var(--soft); }
+.bhname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 500; }
+.bhsub { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.bhfav { flex: 0 0 auto; display: grid; place-items: center; width: 14px; color: var(--mu); }
+.bhdot { flex: 0 0 auto; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; border: 1.5px solid var(--mu); }
+.bhdot.up { border-color: #3fb950; background: #3fb950; }
+.bhstate { flex: 0 0 auto; font-size: 12px; padding-right: 4px; }
+.bhplay { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; color: var(--fg); background: var(--tint); border: .5px solid var(--line); }
+.bhplay:hover { border-color: var(--ac); color: var(--ac); }
+.bhx { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-size: 16px; line-height: 1; color: var(--mu); opacity: 0; }
+.bhrow:hover .bhx, .bhrow.on .bhx { opacity: 1; }
+.bhx:hover { background: var(--line); color: var(--fg); }
+.bhnone { margin: 4px 10px; font-size: 13px; }

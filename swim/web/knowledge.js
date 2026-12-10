@@ -1,0 +1,144 @@
+'use strict';
+
+/* ------------------------------------------------ knowledge and principles */
+/* Knowledge is two panes: a narrow tree of every markdown file on the left, the open file on the right.
+   The tree holds the knowledge base (`clients/acme.md`) and the workspace folder's own files, routed with
+   a leading slash (`/docs/VISION.md`). Folders remember being closed while the page is open. */
+const KB = { closed: new Set() };
+function mdTree(files, href, open, depth, key) {
+  const root = { dirs: {}, files: [] };
+  files.forEach((f) => {
+    const parts = f.path.split('/');
+    let node = root;
+    parts.slice(0, -1).forEach((d) => { node = node.dirs[d] ||= { dirs: {}, files: [] }; });
+    node.files.push({ ...f, base: parts[parts.length - 1] });
+  });
+  const walk = (node, depth, key) => Object.keys(node.dirs).sort((a, b) => a.localeCompare(b)).map((d) => folderRow(key + d + '/', d, depth, walk(node.dirs[d], depth + 1, key + d + '/'))).join('')
+    + node.files.map((f) => {
+      const on = href(f.path) === open;
+      return `<button class="trow" style="--depth:${depth}" data-go="${base()}/knowledge/${encodeURIComponent(href(f.path))}" title="${esc(f.summary ? f.path + ' · ' + f.summary : f.path)}" ${on ? 'aria-current="page"' : ''}><span class="nm">${esc(f.base)}</span></button>`;
+    }).join('');
+  return walk(root, depth, key);
+}
+const folderRow = (key, label, depth, inner, note = '') => `<details class="tdir" data-key="${esc(key)}" ${KB.closed.has(key) ? '' : 'open'}>
+  <summary class="trow" style="--depth:${depth}"><i class="chev"></i><span class="nm">${esc(label)}</span>${note}</summary>${inner}</details>`;
+async function knowledge() {
+  const wid = S.route.wid, name = S.route.arg;
+  const [kb, docs] = await Promise.all([api(`/ws/${wid}/knowledge`), api(`/ws/${wid}/docs`).catch(() => null)]);
+  const folder = ws().path.split('/').filter(Boolean).pop() || ws().path;
+  const empty = (t) => `<div class="trow mu" style="--depth:1"><span class="nm">${t}</span></div>`;
+  const tree = `<nav class="ktree" aria-label="Files">
+      <div class="label">Knowledge base</div>
+      ${kb.length ? mdTree(kb.map((f) => ({ ...f, path: f.name })), (p) => p, name, 0, 'kb:') : empty('No files yet.')}
+      <button class="trow new" data-go="${base()}/knowledge/new" data-layer="ctrl" data-key="n" ${name === 'new' ? 'aria-current="page"' : ''}><span class="nm">+ New file</span></button>
+      <div class="trow mu kdrophint"><span class="nm">or drop files here</span></div>
+      <div class="label" style="padding-top:18px" title="${esc(ws().path)}">${esc(folder)}/</div>
+      ${!docs ? `<div class="trow mu"><span class="nm" style="white-space:normal">Could not list the folder's files. If Swim was just updated, restart it in <a href="#/admin">Settings</a>.</span></div>`
+        : docs.length ? mdTree(docs, (p) => '/' + p, name, 0, 'ws:') : empty('No markdown files.')}
+    </nav>`;
+  const frame = (right) => {
+    $('#main').innerHTML = `<div class="kpage ${name === undefined ? '' : 'open'}">${tree}<div class="page stack">${right}</div></div>`;
+    $('#main').querySelectorAll('.ktree details').forEach((d) => {
+      d.ontoggle = () => { KB.closed[d.open ? 'delete' : 'add'](d.dataset.key); };
+    });
+    dropInto($('.kpage'), wid, name);
+  };
+  if (name === undefined) {
+    return frame(`<div class="head" style="padding-bottom:8px"><h1>Knowledge</h1></div>
+      <div class="note">What is known about this project. The knowledge base is the agent's: it reads it, and keeps its research there in folders by subject. Drop documents anywhere on this page to add them, or on a folder to put them in it. The files of the workspace folder can be read and edited here too.</div>
+      <div class="mu kpick">Pick a file on the left.</div>`);
+  }
+  /* A knowledge base file (`clients/acme.md`) or, with a leading slash, a file of the workspace
+     folder (`/docs/VISION.md`), saved straight into the folder. Text opens rendered; Edit edits it. */
+  const isNew = name === 'new', inFolder = name.startsWith('/'), shown = inFolder ? name.slice(1) : name;
+  const ext = (shown.match(/\.[^./]+$/)?.[0] || '').toLowerCase();
+  const isText = isNew || inFolder || ['.md', '.txt', '.csv', '.json'].includes(ext);
+  const enc = (n) => n.split('/').map(encodeURIComponent).join('/');
+  const kpath = (n) => inFolder ? `/ws/${wid}/docs/${enc(shown)}` : `/ws/${wid}/knowledge/${enc(n)}`;
+  let text = isNew || !isText ? '' : (await api(kpath(name))).text;
+  const raw = `/api${kpath(name)}?raw=1`;
+  const show = (editing) => {
+    const acts = editing
+      ? `${isNew ? '' : '<button id="cancel" data-layer="ctrl" data-key="c">Cancel</button>'}<button class="pill" id="save" data-layer="ctrl" data-key="s">Save</button>`
+      : `<button id="ask" data-layer="ctrl" data-key="t">Edit in a thread</button>${inFolder ? '' : '<button class="adv hard" id="del">Delete</button>'}${isText ? '<button class="pill" id="edit" data-layer="ctrl" data-key="e">Edit</button>' : `<a class="pill" href="${raw}" target="_blank" rel="noopener">Open</a>`}`;
+    const body = editing ? '<textarea class="field" id="text" aria-label="Content"></textarea>'
+      : !isText ? (/\.(png|jpe?g|gif|webp|svg)$/.test(ext) ? `<img class="kimg" src="${raw}" alt="${esc(shown)}">` : `<div class="mu">This file is kept as it is. The agent can read it; open it to see it.</div>`)
+      : ext === '.md' || inFolder ? `<div class="msg"><div class="body doc">${md(text) || '<span class="mu">Empty.</span>'}</div></div>`
+      : `<pre class="kpre">${esc(text)}</pre>`;
+    frame(`<div class="head" style="padding-bottom:0"><button class="kback" data-go="${base()}/knowledge">All files</button>
+        ${isNew ? '<input class="field" id="name" aria-label="File name" placeholder="file-name.md or folder/file-name.md" style="flex:1 1 240px">' : `<h2 class="kname" title="${esc(shown)}">${esc(shown)}</h2>`}
+        <div class="inline">${acts}</div></div>
+      ${inFolder && editing ? `<div class="note">In the workspace folder: saving writes it there directly, not on a thread's branch.</div>` : ''}
+      ${body}`);
+    if (editing) {
+      $('#text').value = text;
+      $(isNew ? '#name' : '#text').focus();
+      if (!isNew) $('#cancel').onclick = () => show(false);
+      $('#save').onclick = () => guard(async () => {
+        const n = isNew ? $('#name').value.trim() : name;
+        if (!n) return $('#name').focus();
+        const r = await api(kpath(n), 'PUT', { text: $('#text').value });
+        if (isNew) return go(`${base()}/knowledge/${encodeURIComponent(r.name)}`);
+        text = $('#text').value;
+        show(false);
+      });
+      return;
+    }
+    if (isText) $('#edit').onclick = () => show(true);
+    $('#ask').onclick = () => {
+      S.draft = inFolder ? `Edit \`${shown}\` in the workspace folder: ` : `About the knowledge file \`${shown}\`: `;
+      go(`${base()}/new`);
+    };
+    if (!inFolder) $('#del').onclick = () => guard(async () => {
+      if (!confirm(`Delete ${shown}? It goes from the knowledge base (its history keeps it).`)) return;
+      await api(kpath(name), 'DELETE');
+      go(`${base()}/knowledge`);
+    });
+  };
+  show(isNew);
+}
+/* Files dropped on the Knowledge page go into the knowledge base: into the folder they are dropped
+   on, else at its top. The chat in the bottom panel still takes drops as attachments. */
+function dropInto(page, wid, open) {
+  const target = (e) => e.target.closest?.('.ktree details[data-key^="kb:"]');
+  const mark = (d) => {
+    page.querySelectorAll('.kinto').forEach((x) => x.classList.remove('kinto'));
+    if (d) d.querySelector(':scope > summary').classList.add('kinto');
+  };
+  page.ondragover = (e) => {
+    if (!dragsFiles(e)) return;
+    e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy';
+    page.classList.add('kdrop'); mark(target(e));
+  };
+  page.ondragleave = (e) => { if (!page.contains(e.relatedTarget)) { page.classList.remove('kdrop'); mark(null); } };
+  page.ondrop = (e) => {
+    if (!dragsFiles(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    F.drag = 0; dropping(false); page.classList.remove('kdrop');
+    const d = target(e), folder = d ? d.dataset.key.slice(3).replace(/\/$/, '') : '';
+    const files = [...e.dataTransfer.files];
+    guard(async () => {
+      let last = '';
+      for (const f of files) {
+        const res = await fetch(`/api/ws/${wid}/knowledge?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(f.name)}`,
+          { method: 'POST', headers: { 'X-Swim': '1', 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`${f.name}: ${data.detail || res.statusText}`);
+        last = data.name;
+      }
+      if (files.length === 1 && last) go(`${base()}/knowledge/${encodeURIComponent(last)}`);
+      else if (S.route.page === 'knowledge' && S.route.arg === open) knowledge();
+    });
+  };
+}
+/* Principles: what this workspace stands for, given to its agents at the start of every turn. The file is still
+   .swim/doctrine.md, and the route /doctrine, so that workspaces made before the rename keep working. */
+async function principles() {
+  const { text } = await api(`/ws/${S.route.wid}/doctrine`);
+  $('#main').innerHTML = `<div class="page stack"><div class="head" style="padding-bottom:8px"><h1>Principles</h1><button class="pill" id="save" data-layer="ctrl" data-key="s">Save</button></div>
+    <div class="note">The principles of this workspace: its rules and what it stands for. They are given to the agent at the start of every turn, in every thread, and a new habit is checked against them.</div>
+    <textarea class="field" id="text" aria-label="Principles"></textarea></div>`;
+  $('#text').value = text;
+  $('#save').onclick = () => guard(async () => { await api(`/ws/${S.route.wid}/doctrine`, 'PUT', { text: $('#text').value }); $('#save').textContent = 'Saved'; });
+  $('#text').oninput = () => { $('#save').textContent = 'Save'; };
+}

@@ -1,0 +1,232 @@
+"""The clock: Swim's heartbeat. Every 30 seconds it sees which events have come due, and fires them.
+
+    .swim/runs/calendar.json    what fired and when, what the owner saw or snoozed (not committed)
+
+It reads the wall clock each time, never a long timer, so a Mac that slept fires on waking what came
+due meanwhile, once, marked late. See docs/CALENDAR.md and, for the clock itself, docs/ROUTINES.md.
+
+An event comes due at its start less its alert. What happens then depends on who it is for:
+- the owner: an alert, which the page shows and hands to the browser or the Mac as a notification,
+  until the owner dismisses it, snoozes it or marks it done. Its thread is marked Needs you;
+- an agent: its note becomes a message in its thread, and the thread's agent takes a turn on it.
+  An event with no thread starts one, with Main.
+
+An event fires once for each time it is due: moving it to another time makes it due again. A series
+(series.py) fires its dates: the last one that came due becomes a record of its own, which fires as any event,
+done or not on its own. Dates missed while the Mac was off are not fired one by one.
+A specialist's event (`agent`) runs in its thread with that agent, or starts one with it.
+One clock per `SWIM_HOME`, held by a lock file, so a second server never fires twice.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from datetime import datetime, timedelta
+
+from . import records, rrule, series, store
+
+EVERY = 30  # seconds between two looks
+LATE = 300  # an alert that fires this long after its time says it is late
+STALE = 86400  # one this old is not fired at all: a past event written down, or a Mac off for days
+WHO = "Calendar"  # who a message from the clock is signed by
+
+
+def _ledger_path(wid: str):
+    return store.state_dir(wid) / "runs" / "calendar.json"
+
+
+def _ledger(wid: str) -> dict:
+    return store.read_json(_ledger_path(wid)) or {}
+
+
+def due_at(f: dict) -> datetime | None:
+    """When an event fires: its start less its alert. None for one that never does, and for a series, whose dates do."""
+    if f["done"] or f["cancelled"] or f["rrule"] or f["alert"] is None:
+        return None
+    return records.when(f["start"]) - timedelta(minutes=f["alert"])
+
+
+def tick(now: datetime | None = None, port: int = 4747) -> int:
+    """Fire what has come due in every workspace. Returns how many fired."""
+    now, fired = now or datetime.now().astimezone(), 0
+    for ws in store.workspaces():
+        wid = ws["id"]
+        try:
+            fired += _tick(wid, now, port)
+        except Exception as exc:  # tried again at the next look
+            print(f"The calendar of {wid} was not read: {exc}", file=sys.stderr)
+    return fired
+
+
+def _record(ledger: dict, rid: str, at: datetime, now: datetime, owner: str) -> bool:
+    """Write down that an event fired for the time `at`. False when it is too old to fire."""
+    late = (now - at).total_seconds()
+    ledger[rid] = {"at": at.isoformat(), "fired": now.isoformat(timespec="seconds"),
+                   "late": late > LATE, "seen": owner != "you" or late > STALE}
+    if late > STALE:
+        ledger[rid]["skipped"] = "too old"
+    return late <= STALE
+
+
+def _due_dates(wid: str, s: dict, ledger: dict, now: datetime) -> list[str]:
+    """The series' dates that came due since it last fired (or since it was made), not taken off nor moved."""
+    f, key = s["fields"], f"series:{s['id']}"
+    if f["done"] or f["alert"] is None:
+        return []
+    alert = timedelta(minutes=f["alert"])
+    floor = datetime.fromisoformat(ledger[key]["last"]) if key in ledger else records.when(s["created"]["at"]) - timedelta(seconds=LATE)
+    naive = lambda d: d.astimezone().replace(tzinfo=None)  # noqa: E731
+    found = rrule.dates(rrule.parse(f["rrule"]), f["start"], after=naive(floor) + alert - timedelta(days=1),
+                        before=naive(now) + alert + timedelta(days=1), limit=5000)
+    own = series.exceptions(wid, s["id"])
+    out = []
+    for d in found:
+        occ = rrule.write(d, f["start"])
+        if occ not in own and floor < records.when(occ) - alert <= now:
+            out.append(occ)
+    return out
+
+
+def _tick(wid: str, now: datetime, port: int) -> int:
+    from . import compose
+    compose.due(wid, now)  # the emails the owner set for later
+    with store.lock:
+        ledger, todo, dated = _ledger(wid), [], []
+        for r in records.find(wid, "event"):
+            if r["fields"]["rrule"]:
+                dated.append(r)
+                continue
+            at = due_at(r["fields"])
+            if at is None or at > now:
+                continue
+            seen = ledger.get(r["id"])
+            if seen and seen["at"] == at.isoformat():  # it fired for this time already
+                snooze = seen.get("snooze")
+                if snooze and datetime.fromisoformat(snooze) <= now:  # the owner said: later. It is later.
+                    seen.update(snooze=None, seen=False, fired=now.isoformat(timespec="seconds"))
+                continue
+            if _record(ledger, r["id"], at, now, r["fields"]["owner"]):
+                todo.append(r)
+        # a series fires its last date that came due, once: a Mac off for a while does not fire each one it missed
+        for s in dated:
+            occs = _due_dates(wid, s, ledger, now)
+            if not occs:
+                continue
+            at = records.when(occs[-1]) - timedelta(minutes=s["fields"]["alert"])
+            ledger[f"series:{s['id']}"] = {"last": at.isoformat(), "missed": len(occs) - 1}
+            if (now - at).total_seconds() > STALE:
+                continue
+            r = series.occur(wid, s["id"], occs[-1], by=WHO)  # the date becomes a record of its own
+            _record(ledger, r["id"], at, now, r["fields"]["owner"])
+            todo.append(r)
+        store.write_json(_ledger_path(wid), ledger)
+    for r in todo:
+        _fire(wid, r, port)
+    return len(todo)
+
+
+def _fire(wid: str, r: dict, port: int) -> None:
+    from . import habits
+    f, tid = r["fields"], r["fields"]["thread"]
+    habits.happened(wid, "event.due", f["title"], tid, r["created"]["by"])  # a habit's own alert sets off nothing
+    if f["owner"] == "you":
+        if tid:
+            try:
+                store.update_thread(wid, tid, needs_you=True, unread=True)
+            except KeyError:
+                pass
+        return
+    from . import agent  # agent imports much of Swim; the clock is read by it too
+    text = f"{WHO}: **{f['title']}**, set for {f['start']}." + (f"\n\n{f['note']}" if f["note"] else "")
+    try:
+        if tid:
+            store.add_message(wid, tid, WHO, "user", text, pending=True)
+        else:
+            tid = _home(wid, r, text)
+        agent.start(wid, tid, port)
+    except KeyError:  # its thread is gone: start a new one
+        agent.start(wid, _home(wid, r, text), port)
+
+
+def _home(wid: str, r: dict, text: str) -> str:
+    """A thread for an agent's event that has none: started with its agent, and kept by its series for the next dates."""
+    f = r["fields"]
+    tid = store.create_thread(wid, text, who=WHO, agent_id=f["agent"] or "")["id"]
+    records.update(wid, "event", r["id"], {"thread": tid}, by=WHO)
+    if f["series"]:
+        records.update(wid, "event", f["series"], {"thread": tid}, by=WHO)
+    return tid
+
+
+# ------------------------------------------------------------------- the owner's alerts
+
+def alerts() -> list[dict]:
+    """The owner's alerts that fired and are still waiting for them, in every workspace, oldest first."""
+    out = []
+    for ws in store.workspaces():
+        for rid, seen in _ledger(ws["id"]).items():
+            if seen.get("seen", True):  # a series' own line says when it last fired, nothing to answer
+                continue
+            try:
+                r = records.get(ws["id"], "event", rid)
+            except KeyError:
+                continue
+            f = r["fields"]
+            if f["done"] or f["owner"] != "you" or due_at(f) is None or due_at(f).isoformat() != seen["at"]:
+                continue
+            out.append({"workspace": ws["id"], "id": rid, "title": f["title"], "start": f["start"], "note": f["note"],
+                        "thread": f["thread"], "late": seen["late"], "fired": seen["fired"]})
+    return sorted(out, key=lambda a: a["fired"])
+
+
+def answer(wid: str, rid: str, do: str, minutes: int = 10) -> dict:
+    """The owner's answer to an alert: "seen" (dismissed), "snooze" for some minutes, or "done"."""
+    if do not in ("seen", "snooze", "done"):
+        raise ValueError("an alert is seen, snoozed or done")
+    records.get(wid, "event", rid)
+    if do == "done":
+        records.update(wid, "event", rid, {"done": True}, by="you")
+    with store.lock:
+        ledger = _ledger(wid)
+        seen = ledger.get(rid)
+        if seen is None:
+            raise KeyError(rid)
+        seen["seen"] = True
+        if do == "snooze":
+            seen["snooze"] = (datetime.now().astimezone() + timedelta(minutes=max(1, minutes))).isoformat(timespec="seconds")
+        store.write_json(_ledger_path(wid), ledger)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------- running
+
+def start(port: int, every: int = EVERY) -> threading.Event | None:
+    """Look every `every` seconds, if no other server on this computer holds the clock. Set the event to stop.
+    Off under pytest: tests call `tick` themselves."""
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return None
+    try:
+        import fcntl
+    except ImportError:  # Windows: no lock, one server is the usual case
+        held = None
+    else:
+        store.home().mkdir(parents=True, exist_ok=True)
+        held = open(store.home() / "clock.lock", "w")
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:  # another server keeps the time
+            held.close()
+            return None
+    stop = threading.Event()
+
+    def run() -> None:
+        wait = 5  # a first look soon after Swim starts, for what came due while it was off
+        while not stop.wait(wait):
+            wait = every
+            tick(port=port)
+        if held:
+            held.close()
+
+    threading.Thread(target=run, daemon=True, name="clock").start()
+    return stop

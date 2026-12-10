@@ -1,0 +1,24 @@
+/* People: the address book. Its rows are the inbox's; a person's page is facts, notes and a timeline. */
+.row.person .from { flex-basis: 220px; color: var(--soft); }
+.row.person .time { flex-basis: 104px; }
+.row.person .due { color: var(--ac); font-weight: 500; }
+.facts { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px 16px; margin: 0; font-size: 14px; }
+.facts dt { color: var(--mu); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.tagb { min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--tint); font-size: 13px; }
+.tagb[aria-pressed="true"] { background: var(--fill); color: var(--onfill); font-weight: 500; }
+.tl { display: flex; align-items: baseline; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.tl .when { flex: 0 0 96px; }
+.tl .how { flex: 0 0 72px; }
+.tl .what { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.tl button, .note button { min-height: 0; font-size: 13px; }
+.pf { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.pf .field { font-size: 14px; }
+.dup { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line); }
+.pcard { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.dup .acts { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.pfile { display: inline-flex; align-items: center; cursor: pointer; }
+#pimport.kdrop { outline: 1.5px dashed var(--ac); outline-offset: 10px; border-radius: 10px; }
+ul.known { margin: 0; padding-left: 20px; line-height: 1.6; }
+ul.known li + li { margin-top: 4px; }
+#psug .section { padding: 0 0 8px; }

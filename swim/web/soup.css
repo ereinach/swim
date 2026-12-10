@@ -1,0 +1,38 @@
+/* Soup (soup.js): the screensaver and the wordmark's Life board. */
+.soup { position: fixed; inset: 0; z-index: 9999; }
+.soup canvas { position: absolute; inset: 0; display: block; }
+.soup-bg { position: absolute; inset: 0; background: var(--bg); }
+.soup.saver .soup-bg { animation: soup-in .3s ease-out; }
+@keyframes soup-in { from { opacity: 0; } }
+.soup.saver { cursor: none; }
+.soup.wake { pointer-events: none; cursor: auto; }
+.soup.wake .soup-bg { opacity: 0; transition: opacity .5s ease-out; }
+.soup.wake canvas, .soup.wake .soup-foot { opacity: 0; transition: opacity .7s ease-out .5s; }
+.soup-foot { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.soup-count { max-width: 100%; display: flex;
+  flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 18px; padding: 8px 16px; border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 50%, transparent); color: var(--mu); font-size: 12px; pointer-events: none; }
+.soup-count[hidden] { display: none; }
+.soup-count span:not(.life) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.soup-count b { color: var(--ac); font: 500 12px 'Kode Mono', monospace; }
+.soup.saver .soup-count { background: color-mix(in srgb, var(--bg) 80%, transparent); }
+.soup.edit .soup-foot { bottom: 64px; }
+/* The ticker, above the counts: three threads at most, each after its workspace's number. */
+.soup-ticker { display: flex; flex-direction: column; gap: 4px; width: min(640px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 80%, transparent); font-size: 12px; }
+.soup-ticker[hidden] { display: none; }
+.soup-ticker .row { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.soup-ticker .row.in { animation: soup-tick .8s ease-out; }
+.soup-ticker .row.hot b { color: var(--ac); }
+@keyframes soup-tick { from { opacity: 0; transform: translateY(4px); } }
+.soup-ticker .num { flex: none; padding: 1px 5px; border-radius: 5px; font: 500 11px 'Kode Mono', monospace; }
+.soup-ticker b { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.soup-ticker .why { color: var(--mu); overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 40px; }
+.soup.edit canvas { cursor: crosshair; }
+.soup-hud { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 16px; align-items: center;
+  padding: 8px 16px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); color: var(--mu);
+  font-size: 12px; white-space: nowrap; box-shadow: 0 4px 24px rgba(0, 0, 0, .12); }
+.soup-hud b { color: var(--ac); font: 500 12px 'Kode Mono', monospace; }
+.soup-hud kbd { font: 11px 'IBM Plex Mono', monospace; color: var(--fg); }
+.soup-hud button { min-height: 0; font-size: 12px; }

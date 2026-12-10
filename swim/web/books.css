@@ -1,0 +1,29 @@
+/* Administration: the books. A row per invoice or payment, its amount on the right; a block per tax period. */
+.bksum { display: flex; flex-wrap: wrap; gap: 12px 56px; padding: 0 0 32px; }
+.bksum > div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.bksum b { font-size: 26px; font-weight: 500; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.bksum .late, .bkdrop .late, .bkrow.late .st, .bkperiod .late { color: var(--adv); }
+.bkbtn { display: inline-flex; align-items: center; text-decoration: none; }
+.bkrow { display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 0 14px; border-radius: 10px; color: var(--soft); }
+.bkrow:hover { background: var(--tint); }
+.bkrow .tt { flex: 1 1 0; min-width: 0; text-align: left; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bkrow .tt b { font-weight: 500; color: var(--fg); margin-right: 6px; }
+.bkrow .cond { flex: 0 0 auto; font-size: 12px; color: var(--mu); min-height: 0; }
+.bkrow button.cond { min-height: 28px; padding: 0 8px; border-radius: 8px; }
+.bkrow button.cond:hover { color: var(--fg); background: var(--bg); }
+.bkrow select.cond { border: 0; background: none; max-width: 240px; }
+.bkrow .why { color: var(--ac); font-weight: 500; }
+.bkrow .out { visibility: hidden; }
+.bkrow:hover .out, .bkrow .out:focus-visible { visibility: visible; }
+.bkrow .amt, .bkline .amt { flex: 0 0 110px; text-align: right; font-variant-numeric: tabular-nums; color: var(--fg); }
+.bkrow.paid { color: var(--mu); } .bkrow.paid .amt, .bkrow.paid .tt b { color: var(--mu); }
+.bkrow.prop { background: color-mix(in srgb, var(--ac) 7%, transparent); }
+.bkdrop { padding: 0 14px 28px; }
+.bkperiod { padding: 24px 0; border-top: 1px solid var(--line); }
+.bkperiod h2 { font-size: 16px; font-weight: 500; }
+.bkperiod.done { color: var(--mu); }
+.bkline { display: flex; align-items: baseline; gap: 14px; min-height: 30px; max-width: 620px; }
+.bkline > span:nth-child(2) { flex: 1 1 0; }
+.bkline .cond { flex: 0 0 34px; font-size: 12px; }
+.bkline:last-child { border-top: 1px solid var(--line); font-weight: 500; }
+.bkmiss { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 10px; background: var(--tint); font-size: 13px; max-width: 620px; }

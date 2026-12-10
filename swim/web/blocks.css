@@ -1,0 +1,70 @@
+/* blocks (blocks.js): questions, a decision and the session limit, answered with a click */
+.block { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding: 18px 20px;
+  border: .5px solid var(--ac); border-radius: 12px; background: var(--tint); font-size: 13.5px; }
+.msgs > .block { margin: 0 0 0 22px; }
+.block.asked { border-color: var(--line); background: transparent; padding: 12px 16px; gap: 6px; }
+.block.asked ol { margin: 0; padding-left: 20px; color: var(--soft); }
+.block .q { font-size: 15px; color: var(--fg); }
+.block .inline { gap: 8px; }
+.block .pill { min-height: 30px; padding: 0 14px; font-size: 13px; }
+.block .pill:not(.yes) { background: transparent; color: var(--fg); border: .5px solid var(--faint); }
+.block .pill:disabled { opacity: .45; cursor: default; }
+.block .rec { margin-left: 8px; padding: 1px 7px; border-radius: 999px; border: .5px solid var(--ac); font-size: 11px; color: var(--ac); }
+.tradeoff .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.tradeoff .side { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: .5px solid var(--line); border-radius: 10px; background: var(--bg); }
+.tradeoff .side.recd { border-color: var(--ac); }
+.tradeoff .side.chosen { border-color: var(--ac); box-shadow: 0 0 0 1px var(--ac); }
+.tradeoff .side > .pill { margin-top: auto; align-self: flex-start; }
+.tradeoff .name b { font-weight: 500; font-size: 14.5px; color: var(--fg); }
+.tradeoff .lab { padding-bottom: 2px; }
+.tradeoff ul { margin: 0; padding-left: 18px; color: var(--soft); }
+.tradeoff .live { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--adv) 12%, transparent); }   /* what choosing it marries us to: read first */
+.tradeoff .live ul { color: var(--fg); }
+.tradeoff.asked .side:not(.chosen) { opacity: .6; }
+.block .lab { font-size: 11.5px; letter-spacing: .03em; text-transform: uppercase; color: var(--mu); }
+.block.confirm { border-color: var(--adv); }   /* it leaves this computer or cannot be undone */
+.block.confirm .pill.yes { background: var(--adv); }
+.block.confirm .details { color: var(--soft); }
+.block.confirm .details > :first-child { margin-top: 0; } .block.confirm .details > :last-child { margin-bottom: 0; }
+.block.approve ol { margin: 0; padding-left: 22px; color: var(--soft); }
+.block.checks, .block.changed { border-color: var(--line); background: transparent; padding: 12px 16px; gap: 8px; }
+.block.checks.bad { border-color: var(--adv); }
+.block.habit .rule { color: var(--soft); }
+.block.habit code { font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+.block.habit ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.block.habit li.w { color: var(--soft); }
+.block.habit li.w b { margin-right: 6px; font-weight: 500; color: var(--adv); }
+.block.habit li.w.cost b, .block.habit li.w.agent b { color: var(--mu); }
+.block.habit .was del { color: var(--mu); }
+.block.habit .ok { color: var(--ac); }
+.block.later { border-color: var(--line); background: transparent; padding: 12px 16px; gap: 8px; }
+.block.later ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.block.later li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.block.later b { font-weight: 500; }
+.block.later li .pill { flex: 0 0 auto; min-height: 30px; padding: 0 12px; font-size: 13px; }
+.block.later li a { flex: 0 0 auto; }
+.block.later li .act { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+.block.later .inline.end { align-self: flex-end; justify-content: flex-end; }
+.block.later li .warn { color: var(--adv); font-size: 13px; }
+.block.later li > span > .mu { display: block; font-size: 13px; }
+.block.checks ul, .block.changed ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.block.checks .mk { display: inline-block; width: 18px; }
+.block.checks li.ok .mk { color: var(--ac); } .block.checks li.no .mk { color: var(--adv); }
+.block code, .block.changed code { font: 12.5px 'IBM Plex Mono', monospace; color: var(--fg); }
+.block.changed summary { display: flex; gap: 10px; align-items: baseline; cursor: pointer; color: var(--soft); }
+.block.changed > ul { padding-top: 8px; }
+.block.changed .add { color: #6fbf8a; } .block.changed .del { color: var(--adv); }
+.block.changed summary code { overflow-wrap: anywhere; }
+.block.changed pre.diff { margin: 6px 0 8px; padding: 10px 12px; max-height: 420px; overflow: auto; border-radius: 8px; background: var(--bg);
+  font: 12px/1.5 'IBM Plex Mono', monospace; color: var(--soft); white-space: pre; }
+.diff .add { color: #6fbf8a; } .diff .del { color: var(--adv); } .diff .hunk { color: var(--mu); }
+.block.failed { border-color: var(--adv); }
+.block.context { border-color: var(--line); }
+.block.limit .check { display: flex; gap: 8px; align-items: center; color: var(--fg); cursor: pointer; }
+.block.limit .check:has(input:disabled) { opacity: .5; cursor: default; }
+#rail .ws.global { flex: 0 0 auto; margin-top: 12px; }  /* always at the bottom left of the window */
+#rail .ws.global .chip { color: var(--mu); }
+#rail .ws.global:hover .chip, #rail .ws.global.on .chip { color: var(--fg); background: var(--tint); }
+label.line.check { cursor: pointer; }
+input[type="checkbox"] { accent-color: var(--ac); width: 16px; height: 16px; margin: 0; }
+.line code { font: 13px 'IBM Plex Mono', monospace; }

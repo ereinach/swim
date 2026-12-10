@@ -1,0 +1,62 @@
+{
+ "data": {
+  "messengerMessagesBySyncToken": {
+   "elements": [
+    {
+     "entityUrn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-n1==)",
+     "deliveredAt": 1794000005000,
+     "body": {
+      "text": "Nested hello"
+     },
+     "sender": {
+      "$type": "com.linkedin.messenger.MessagingParticipant",
+      "entityUrn": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAbob",
+      "hostIdentityUrn": "urn:li:fsd_profile:ACoAAbob",
+      "participantType": {
+       "member": {
+        "firstName": {
+         "text": "Bob"
+        },
+        "lastName": {
+         "text": "Specimen"
+        },
+        "profileUrl": "https://www.linkedin.com/in/bob-specimen",
+        "headline": {
+         "text": "Designer"
+        }
+       },
+       "organization": null
+      }
+     }
+    },
+    {
+     "entityUrn": "urn:li:msg_message:(urn:li:fsd_profile:ACoAAme0000000000000000000000000000000,2-n2==)",
+     "deliveredAt": 1794000006000,
+     "body": {
+      "text": "Nested reply"
+     },
+     "actor": {
+      "$type": "com.linkedin.messenger.MessagingParticipant",
+      "entityUrn": "urn:li:msg_messagingParticipant:urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+      "hostIdentityUrn": "urn:li:fsd_profile:ACoAAme0000000000000000000000000000000",
+      "participantType": {
+       "member": {
+        "firstName": {
+         "text": "Owner"
+        },
+        "lastName": {
+         "text": "Example"
+        },
+        "profileUrl": "https://www.linkedin.com/in/owner-example",
+        "headline": {
+         "text": "Runs things"
+        }
+       },
+       "organization": null
+      }
+     }
+    }
+   ]
+  }
+ }
+}

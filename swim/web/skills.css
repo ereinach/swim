@@ -1,0 +1,8 @@
+.cat .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--tint); width: fit-content; }
+.cat .tabs button { min-height: 30px; padding: 0 14px; border-radius: 9px; }
+.cat .tabs button.on { background: var(--bg); color: var(--fg); font-weight: 500; }
+.cat .tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
+.cat .tag { min-height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; background: var(--tint); color: var(--mu); }
+.cat .tag.on { background: var(--ac); color: var(--bg); }
+.cat h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--mu); padding: 14px 0 2px; font-weight: 500; }
+.cat .line .tg { font-size: 11px; color: var(--mu); flex: 0 1 auto; }

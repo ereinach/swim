@@ -1,0 +1,164 @@
+"""The pilot: an agent acts in its workspace's browser: the pane of the desktop app (desktop/pilot.js) while the
+window is open, else the server's own browser (headless.py), signed in to the sites the owner shared (signins.py).
+
+For a service with no API that the owner signed in to there (a tax office's portal, a bank). The agent asks one
+thing at a time (`POST /api/ws/<id>/browser`): open an address, read the page, click, fill a field, pick an
+option. Each answer is the page as it then stands: its text, and its links, buttons and fields, each with a `ref`
+to name it by. The desktop app asks for what to do (`next`), does it in that workspace's own profile, and hands
+the answer back (`done`).
+
+Three rules, kept here and in the desktop app, whatever the agent was told:
+- A click that looks final (Submit, Pay, Send, Delete…, a submit button that does not only move the form on: page.js
+  STEP; and Enter outside a search field) is always put to the owner, as an approval in the thread that says what is
+  clicked and where. Refused, it is not done. Filling the form, Next, Continue and Search are the agent's to do.
+- The pilot never types in a password field: the owner signs in themselves.
+- It works in its own workspace's profile only, as every route of a workspace.
+
+Nothing is kept: a command lives in memory until it is answered. Standard library only (the server's browser
+imports Playwright by itself, when it is there).
+"""
+from __future__ import annotations
+
+import collections
+import secrets
+import threading
+import time
+
+from . import devproxy, headless, permissions
+
+DOES = ("open", "read", "click", "fill", "select", "check", "press", "back", "shot", "console",
+        "view", "tap", "type", "scroll")
+OWNER_ONLY = ("view", "tap", "type", "scroll")  # the phone's hands on the browser: an agent has refs, not fingers
+SEEN = 30  # what the activity log keeps per workspace
+WAIT = 45  # seconds the desktop app has to do one thing
+ASLEEP = 60  # seconds without the desktop app asking: it is not open
+RISK = "It may send, pay or delete something for good."
+
+_lock = threading.Condition()
+_queue: list[dict] = []
+_answers: dict[str, dict] = {}
+_seen = 0.0  # when the desktop app last asked
+_log: dict[str, collections.deque] = {}  # per workspace, what was asked of its browser lately (the phone shows it)
+_far = ""  # the address the desktop app reaches Swim by, when it is on another machine: a local address goes through it
+
+
+class Away(RuntimeError):
+    """The desktop app is not there to do it."""
+
+
+def next(wait: float = 20, far: str = "") -> dict | None:
+    """The desktop app asks what to do: the oldest command, or None after `wait` seconds with none.
+    `far`: the address it reaches Swim by, when it is on another machine."""
+    global _seen, _far
+    _far = far
+    end = time.time() + wait
+    with _lock:
+        while True:
+            _seen = time.time()
+            if _queue:
+                return _queue.pop(0)
+            left = end - time.time()
+            if left <= 0:
+                return None
+            _lock.wait(min(left, 5))
+
+
+def done(cid: str, result: dict) -> None:
+    with _lock:
+        _answers[cid] = result
+        _lock.notify_all()
+
+
+def ask(wid: str, command: dict, wait: float = WAIT) -> dict:
+    """Have one thing done in the workspace's browser, and give its answer: by the desktop app in its pane when the
+    window is open, else by the server's own browser (headless.py) when this Swim has one. Raises Away."""
+    cid = secrets.token_hex(6)
+    with _lock:
+        away = time.time() - _seen > ASLEEP
+    if away:
+        if not headless.ready():
+            raise Away("The desktop app is not open: the browser lives there (`swim app`), and this Swim has no browser of its own (docs/HOSTING.md).")
+        try:
+            return headless.ask(wid, command)
+        except RuntimeError as why:
+            raise Away(str(why)) from None
+    with _lock:
+        _queue.append({**command, "id": cid, "wid": wid})
+        _lock.notify_all()
+        end = time.time() + wait
+        while cid not in _answers:
+            left = end - time.time()
+            if left <= 0:
+                if any(c["id"] == cid for c in _queue):
+                    _queue[:] = [c for c in _queue if c["id"] != cid]
+                raise Away("The browser did not answer in time.")
+            _lock.wait(left)
+        return _answers.pop(cid)
+
+
+def _approved(wid: str, tid: str, what: str, patience: float = 600) -> str:
+    """Put a final-looking step to the owner, in the thread. Returns "" once they allow it, or why not."""
+    return permissions.owner_says(wid, tid, "Browser", what, RISK, patience)
+
+
+def _note(wid: str, who: str, command: dict, got: dict) -> None:
+    """Keep one line of what was done in the browser, for whoever watches it. Nothing typed is kept."""
+    if command.get("do") in ("view", "console", "read", "shot"):
+        return
+    what = command.get("url") or (f"ref {command['ref']}" if "ref" in command else "") or command.get("key") or ""
+    line = {"at": time.time(), "who": who, "do": command["do"], "what": str(what)[:120],
+            "url": str(got.get("url", ""))[:200], "error": str(got.get("error", ""))[:120]}
+    with _lock:
+        _log.setdefault(wid, collections.deque(maxlen=SEEN)).append(line)
+
+
+def activity(wid: str) -> list[dict]:
+    with _lock:
+        return list(_log.get(wid, ()))
+
+
+def act(wid: str, command: dict, tid: str = "") -> dict:
+    """One thing an agent (`tid`, its thread) or the owner asks of the browser. A final-looking step comes back
+    from the desktop app not done (`final`): the owner is asked, then it is done for good."""
+    if command.get("do") not in DOES:
+        raise ValueError(f"do: one of {', '.join(DOES)}")
+    command = {k: v for k, v in command.items() if k != "sure"}
+    with _lock:
+        far, away = _far, time.time() - _seen > ASLEEP
+    if command["do"] == "open" and far and not away:  # a server run here, shown on another machine: through the dev proxy
+        command["url"] = devproxy.through(str(command.get("url") or ""), far)
+    got = ask(wid, command)
+    if got.get("final") and tid:
+        why = _approved(wid, tid, f"{got['final']}\non {got.get('url', '')}")
+        if why:
+            return {"error": why, "refused": True}
+    if got.get("final"):
+        got = ask(wid, {**command, "sure": True})
+    _note(wid, "agent" if tid else "you", command, got)
+    return got
+
+
+CONSOLE = """- `{"do": "console"}` gives what the page wrote in its console since it loaded (`logs`: level, message, source; the last 50, `"most"` for more, `"serious": true` for its warnings and errors only).
+"""
+
+
+def prompt(wid: str) -> str:
+    """What an agent is told about the browser, in a workspace with the Administration panel."""
+    return f"""
+## The browser
+You can act in this workspace's browser, the one the owner sees in the projector of the desktop app, signed in as they left it. When their desktop app is closed, the same calls act in the server's own browser instead (the answer then says `"where": "server"`), signed in only to the sites the owner shared with it. Use it for a service with no API and no connection among your apps (a tax office's portal, a bank), not to read a public page.
+- One thing at a time: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/browser" -d '{{"do": "open", "url": "https://…"}}'`. Also `{{"do": "read"}}`, `{{"do": "click", "ref": 12}}`, `{{"do": "fill", "ref": 7, "text": "1250.00"}}`, `{{"do": "select", "ref": 9, "value": "<an option>"}}`, `{{"do": "check", "ref": 4, "on": true}}`, `{{"do": "press", "key": "Tab"}}`, `{{"do": "back"}}`, `{{"do": "shot"}}` (a picture of the page, saved to the path it gives: read it when the text is not enough).
+- Each answer is the page as it then stands: `url`, `title`, `text`, and `parts`, its links, buttons and fields, each with the `ref` to name it by, and `errors`, what its console reported as errors since it loaded, when any. Refs change with the page: use the ones of the last answer.
+{CONSOLE}- The owner signs in themselves: when a page asks for a password or a code, say so and wait for them. You cannot type in a password field. In the server's browser (`signin` in the answer), stop there: the owner signs in again on their computer, or shares the site with the lock in the browser's bar when they never did.
+- Fill forms and move them on (Next, Continue, Search) without asking. A click that looks final (Submit, Pay, Send, Delete, Enter outside a search field) waits for the owner's answer in this thread; your call holds until then. Before it, show them exactly what will be sent (a confirm block with each figure). Refused, do not get it done another way.
+- After every fill, read the value back from the answer. On a page that does not look as expected, stop and say what you see rather than guess.
+"""
+
+
+def dev_prompt(wid: str) -> str:
+    """What the other workspaces' agents are told: the browser, to check a page they work on (its text, its console)."""
+    return f"""
+## The browser
+The projector's browser in the desktop app is this workspace's. To check a page you build or run (a local server, a deploy), open and read it there, then read its console: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/browser" -d '{{"do": "open", "url": "http://localhost:5173"}}'`. A server you run here is reached at its own `http://localhost:<port>`: when the owner's window is on another machine, Swim carries the address to it by itself (`/dev/<port>/`), so never change it. Also `{{"do": "read"}}`, `{{"do": "shot"}}` (a picture of the page, saved to the path it gives) and:
+{CONSOLE}- Each page comes back with `errors`, what its console reported as errors since it loaded, when any: look at them before saying a page works. A 503 answer means the desktop app is not open and the server has no browser of its own: say so, and check another way.
+"""

@@ -1,0 +1,15 @@
+/* Actions: changes to apply with a click (actions.js) */
+.block.actions { border-color: var(--line); background: transparent; padding: 12px 16px; gap: 8px; }
+.block.actions ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.block.actions li { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.block.actions li > span:first-child { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.block.actions li.gone { opacity: .6; }
+.block.actions .kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mu); }
+.block.actions b { font-weight: 500; }
+.block.actions .mu { flex-basis: 100%; white-space: pre-wrap; }
+.block.actions .err { flex-basis: 100%; color: var(--adv); }
+.block.actions .do { flex: 0 0 auto; display: flex; gap: 6px; }
+.block.actions .do .pill, .block.actions .head .pill { min-height: 30px; padding: 0 12px; font-size: 13px; }
+.block.actions .group { display: flex; flex-direction: column; gap: 8px; }
+.block.actions .group + .group { border-top: 1px solid var(--line); padding-top: 10px; }
+.block.actions .group .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

@@ -1,0 +1,10 @@
+/* Annotate, in the projector's browser or an HTML page (annotate.js): the button while it is on, and the tray where the owner comments. */
+#projacts #projannotate.on { color: var(--fg); background: var(--tint); box-shadow: inset 0 0 0 1px var(--ac); }
+#annotray { display: flex; gap: 12px; align-items: flex-start; margin: 0 10px 8px; padding: 10px; border: .5px solid var(--line); border-radius: 10px; background: var(--tint); }
+#annotray[hidden] { display: none; }
+#annotray img { flex: 0 0 auto; width: 120px; max-height: 90px; object-fit: contain; object-position: top left; border-radius: 6px; background: var(--bg); }
+#annotray .antext { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+#annotray .anwhat { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#annotray textarea { width: 100%; resize: vertical; min-height: 44px; padding: 6px 10px; border-radius: 8px; border: .5px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 13px; }
+#annotray .anacts { display: flex; justify-content: flex-end; gap: 6px; }
+#annotray .anacts button { min-height: 28px; padding: 0 12px; border-radius: 8px; font-size: 13px; }

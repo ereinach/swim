@@ -1,0 +1,194 @@
+# Swim — voice
+
+Status: first version built (2026-11-22): the Talk button, the four tools, spoken approvals, the pill. Not yet tried
+with a real Gemini key: the network calls are stubbed in the tests. `swim/voice.py`, `routes/voice.py`, `web/voice.js`.
+
+Talking with a thread out loud. Read `VISION.md` first.
+
+## What the owner wants
+
+- The feel of ChatGPT's voice mode: it answers at once, and the owner can **cut it off** mid-sentence.
+- Not Claude's: a chain (speech to text, model, text to speech) that cannot be interrupted, and that
+  **fills gaps with guesses** because speech carries less than writing.
+- A **voice thread** is a thread where the agent knows the talk is spoken: it shows things in the
+  projector, keeps text short, and puts no buttons in front of the owner. Approvals are asked and answered
+  out loud.
+
+## Two layers
+
+- **Ears and mouth: a speech-to-speech model**, Gemini Live (`gemini-3.8-live`, the default since
+  September 2026). Audio in, audio out, no text step between. It handles turn-taking and interruption.
+  The web app opens the session itself; the server only mints a short-lived token, with one HTTPS call
+  from the standard library. No new dependency. Plan B: OpenAI's Realtime API, the same shape.
+- **Brain and hands: the thread's Claude Code agent**, unchanged. The voice model never does the work;
+  it hands it over and talks while it runs.
+
+Why Gemini:
+
+- **Tool calls run in the background by default** (`NON_BLOCKING`): the voice model starts something and
+  goes on talking. A result comes back in one of three ways: `INTERRUPTED` (it says so at once),
+  `WHEN_IDLE` (at the next pause), `SILENT` (it knows, says nothing).
+- **Proactive audio** is always on: the model decides whether to answer, so it does not jump on every pause.
+- Cheaper than OpenAI's realtime models (see the price below).
+
+## The facts, as checked (2026-11-22)
+
+The Gemini API docs moved: `ai.google.dev/gemini-api/docs/…` now redirects to `aistudio.google.com/docs/…`.
+
+- **Model**: `gemini-3.8-live`, "the default Live API model for most low-latency voice agent experiences"; written
+  `models/gemini-3.8-live` in the setup. Also `gemini-3.8-live-extended-thinking` (more reasoning, background tool
+  calls only); `gemini-3.1-flash-live-preview` is legacy (blocking tool calls only). The docs give no date for
+  "default since September 2026". [Models](https://aistudio.google.com/docs/models)
+- **Short-lived token**: `POST https://generativelanguage.googleapis.com/v1beta/auth_tokens`, header
+  `x-goog-api-key`. **v1beta**, not v1alpha. `uses` (default 1, 0 for no limit; resuming is not a use), `expireTime`
+  (default 30 min, under 20 h), `newSessionExpireTime` (default 60 s). The token is the answer's `name`.
+  The API reference wraps the fields in `authToken` and locks the setup with `bidiGenerateContentSetup` (+ `fieldMask`);
+  the guide's example sends them bare with `liveConnectConstraints`. Swim sends the reference's body, and the bare
+  one if Google answers 400: the first try with a real key settles it.
+  [Ephemeral tokens](https://aistudio.google.com/docs/live-api/ephemeral-tokens), [API reference](https://aistudio.google.com/api-reference/live)
+- **The browser's WebSocket**: `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=<token>`.
+  First message `{"setup": {…}}`, then wait for `setupComplete`. Audio in: `realtimeInput.audio` `{data: base64,
+  mimeType: "audio/pcm;rate=16000"}`, 16-bit little-endian PCM. Audio out: 24 kHz PCM in
+  `serverContent.modelTurn.parts[].inlineData`. `serverContent.interrupted` means stop playback at once;
+  `inputTranscription` / `outputTranscription` carry the words. Tools: `toolCall.functionCalls[]` (`id`, `name`,
+  `args`), answered with `toolResponse.functionResponses[]` (`id`, `name`, `response: {result, scheduling}`),
+  `scheduling` one of `INTERRUPT`, `WHEN_IDLE`, `SILENT`. Also `goAway` (`timeLeft`) and `sessionResumptionUpdate`
+  (`newHandle`, `resumable`). Unsure: whether `responseModalities` sits in `generationConfig` (Swim's choice, as
+  the SDKs do) or at the top of `setup` (the WebSocket tutorial).
+  [WebSocket guide](https://aistudio.google.com/docs/live-api/get-started-websocket), [Tools](https://aistudio.google.com/docs/live-api/tools), [Capabilities](https://aistudio.google.com/docs/live-api/capabilities)
+- **Length**: 15 minutes of audio without compression, no limit with `contextWindowCompression`. One connection lasts
+  about 10 minutes: `goAway` warns, and the page opens a new one with the resumption handle (valid 2 hours after the
+  session last ended). [Session management](https://aistudio.google.com/docs/live-api/session-management)
+- **Price** (3.8 Live, per million tokens): audio in $3.00 (about $0.005 a minute), audio out $12.00 (about $0.018 a
+  minute), text in $0.75, text out $4.50. Free tier free. So about 2 to 3 cents for a minute of both ways talk.
+  [Pricing](https://aistudio.google.com/docs/pricing)
+- **Proactive audio** is always on for 3.8 Live (`proactivity.proactiveAudio`: sending false is an error, so Swim
+  sends nothing). Affective dialog was removed in 3.8. Native audio models pick the language themselves.
+
+## The voice model's tools
+
+- `ask_agent(text)`: posts a message in the thread, as the owner would. Background. Swim feeds the
+  agent's events back into the session, so the voice model can narrate ("Swimmy is running the tests").
+- `follow_ups()`: what waits in the follow-up queue, and the work still going on (below).
+- `look_up(query)`: plain search over the knowledge base and history. No model call, so it answers at once.
+- `show(projection)`: puts a projection on the projector.
+- `answer_approval(id, decision)`: records the owner's spoken yes or no.
+
+## Agents by their names
+
+The voice model never says "Main". Its instructions, its tools and every note Swim sends it name the thread's agent
+as the owner knows it (`agent.who`: Swimmy in Swim, Zero in Zero, a specialist's name in its thread), and a project's
+agent that Zero handed work to by its own name and project ("Kestrely, project Kestrel").
+
+## The follow-up queue
+
+The owner talks with Zero about several projects in one session. Work comes back while they are on another subject:
+it must not cut in, and must not be lost. (Research: `research/voice/follow-up-queue.md` in the knowledge base.)
+
+- **What joins the queue**: a reply of the thread's agent, and each thread it started in another project (`started`
+  on the thread, `voice.follow`) when it comes back: done, or waiting on the owner. Nothing is said when it lands.
+- **When one is given** (`voiceNext` in `web/voice.js`): at a lull. Nobody spoke for 5 seconds (`VOICE_LULL`), the
+  voice is not speaking, and the last follow-up was given 8 seconds ago or more (`VOICE_GAP`): one at a time, the
+  oldest first. Two things wait only 2 seconds (`VOICE_SOON`) and go first: the answer to the last thing asked (it is
+  the subject at hand) and an agent that needs the owner to go on (it is stuck until then).
+- **How it is said**: the voice model gets "Follow-up. Kestrely (project Kestrel) is done, on "Pricing page": …
+  Also waiting, for after: Swimmy on "Login bug"." It finishes the subject at hand first, opens with who and what,
+  and when others wait lets the owner pick now or later.
+- **Never stale**: a thread that moves again before its turn (back at work, a newer reply) replaces what waited of it.
+- **Asked for**: "what is waiting?", "where is the pricing page?" make the voice model call `follow_ups`, which
+  hands it the whole queue and what is still being worked on, so it never guesses how work is going.
+- **Seen, not only heard**: the pill says "2 follow-ups waiting". What the owner puts off stays in its thread.
+- An approval is not queued: the agent is stopped until answered, so it is asked at once, as before.
+- **Across sessions**: the queue itself lives in the page, but what was told is kept on the thread by the server
+  (`voice.told`, `POST …/voice/told`: the agent's replies up to a message, `voice_told`; for each thread followed,
+  how it stood when told, `told` on its link in `started`). A new session queues what came back since and was not
+  told, marked "from while the owner was away", and opens with it: "While you were away, Kestrely finished the
+  pricing page…", then names who else waits. What the owner read on screen in between is not said again, unless
+  its agent still needs them.
+
+## Anticipation, kept simple
+
+- **Preload**: when the session opens, the voice model's instructions get the thread, the workspace's
+  knowledge index and recent history digests (it reads up to 131k tokens).
+- **Background tools**: it starts work and lookups while the talk goes on.
+- No separate system that predicts what is needed. Add one only if this still feels short of foresight.
+
+## Spoken approvals
+
+- The gate (`gate.py`) leaves an approval as today. In a voice thread, Swim also picks a **fun word**
+  for it ("banana", "pineapple") and tells the voice model, which asks: "Swimmy wants to push. Say banana."
+- Saying the word is the yes. A plain "yes" is not enough: a word chosen per approval cannot be
+  said by accident, misheard from a "yeah, wait", or carried over from an earlier one.
+- Swim checks the word, not the voice model: it must appear in the transcript of the **owner's** speech
+  (the session transcribes what comes in), after the question. The voice model only passes the approval's id.
+- No word, or "no": the approval stays as a card for later.
+
+## The pill
+
+- While a voice session is open, a pill stays on screen whatever page is shown: who is talking (a thread,
+  or Zero for a drive-by), mute, hang up. A click goes to the conversation.
+
+## The voice model's instructions
+
+- Speech is lossy. When something is ambiguous, ask one short question. Never fill the gap with a guess.
+- Keep turns short. Show, do not read out: lists, plans, diffs and tables go to the projector.
+- Stop the moment the owner speaks.
+- French or English only, never a third language. Native audio models pick the language themselves and take no
+  language code, so Google's way to restrict it is the system instruction: it opens with the conversation's language
+  in capitals (`voice.language`: the owner's words in the thread, else their last message in the workspace) and
+  allows a switch only between the two, when the owner clearly speaks the other.
+  [Configure language and voice](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/live-api/configure-language-voice)
+- What the agent does is said in a few words, not narrated step by step.
+
+## The agent in a voice thread
+
+- A flag on the thread (`voice`). It adds an instruction to what the agent reads, like a `!!` command:
+  the talk is spoken, project rather than write, no blocks with buttons, keep replies short; the voice
+  model will say them.
+
+## How it is built
+
+- **The key**: `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), the workspace's own key first, else the one in Settings → Keys.
+  Swim's own use, like Composio's: the server mints the token, and the key never reaches the page nor an agent.
+- **The token** (`POST /api/ws/<id>/threads/<tid>/voice`, the owner only): one session, to be opened within a minute,
+  good for 30 minutes. Its setup is locked by the server: the model, the voice model's instructions with the preload
+  (the thread's last 30 messages, the knowledge base's files, the history's recent entries and digests), the tools,
+  the transcriptions, context compression. The page sends only the model and the resumption handle.
+- **The thread** becomes a voice thread (`voice` on it, the time the session opened) until the owner hangs up.
+- **The tools**, run by the page: `ask_agent` posts the owner's message marked `voice` (the agent reads `voice.ASK`
+  with it) and is answered with the agent's reply, `WHEN_IDLE`, when the queue gives it; its other replies and the
+  other follow-ups (through the queue), the approvals and, every 20 seconds at most, what the agent is at, are told
+  to the voice model as text starting with `[Swim]`. `look_up` is a plain word
+  search (`voice.look_up`). `show` opens a projection by its title. `answer_approval` sends the owner's transcript
+  since the question to `…/voice/approvals/<id>`, where Swim looks for the word (`voice.heard`).
+- **Audio**: the microphone with echo cancellation (so the owner can cut it off over speakers), taken down to 16 kHz
+  in an AudioWorklet; the answer played at 24 kHz, stopped at once on `interrupted`.
+- **The phone**: the page's session needs nothing of the rest of the web app: `SwimVoice.start({wid, tid, base,
+  onShow, onState, onCaption, onError})`, `SwimVoice.mute(on)`, `SwimVoice.stop()`, `SwimVoice.available(wid)`.
+  It must be called from a tap. The microphone needs a secure page: localhost, or HTTPS (Tailscale Serve).
+
+## Later: the phone in the pocket
+
+Not built. Talking with the screen off and the phone in a pocket needs what a web page cannot have:
+
+- **A web page loses the microphone in the background.** iOS Safari (and a PWA added to the home screen) stops
+  `getUserMedia` when the screen locks or the app leaves the foreground; Android Chrome keeps it a little while,
+  then the tab is frozen. No Web API asks for a background microphone.
+- **So a native shell**: a small app (Swift on iOS, or one codebase in React Native / Capacitor) whose only job is
+  the session: the `audio` background mode (iOS `UIBackgroundModes`, Android a foreground service of type
+  `microphone` with its notification), an audio session that plays and records with the screen off, and that
+  survives a phone call or a Bluetooth headset coming and going. It reaches Swim as the page does (the token,
+  the tools' routes) over the owner's network (Tailscale), and holds the Live session itself.
+- **Controls without the screen**: headset buttons (play/pause to mute, a double press to hang up), and the
+  lock-screen's now-playing card as the pill.
+- **What it changes here**: nothing on the server. The tools' routes and the token are the same; `show` waits until
+  the owner looks (the projection is on the thread when they do).
+- Worth doing once the page version has been used for a while and feels right.
+
+## First step
+
+1. Before any code, talk 10 minutes each to `gemini-3.8-live` in Google AI Studio and to OpenAI's realtime
+   model in its playground. Pick by ear.
+2. A "Talk" button in a thread: a session with `ask_agent` only, the agent's replies fed back. Approvals
+   unchanged. Enough to know whether it feels right.
+3. Then `look_up`, `show`, the preload and spoken approvals.

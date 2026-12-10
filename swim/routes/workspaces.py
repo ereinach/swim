@@ -1,0 +1,274 @@
+"""Workspaces, the state the page loads, preferences, connections, keys and apps."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from .. import access, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, mail, mcpcheck, people, permissions, settings, setup, store, terminal, usage
+from .common import PORT, DEV, fast, web_version, Text
+
+router = APIRouter()
+
+class NewWorkspace(BaseModel):
+    path: str
+    name: str | None = None
+    agent_name: str | None = None  # what its main agent is called; left out, its name ending in -y (store.default_agent_name)
+    setup: bool = True  # a folder that already holds a project is set up by Main in a first thread
+
+
+class WorkspacePatch(BaseModel):
+    name: str | None = None
+    agent_name: str | None = None  # "" goes back to the default
+    colour: str | None = None
+    permission_mode: str | None = None
+    model: str | None = None
+    model_source: str | None = None
+    resources: list[dict] | None = None
+    panels: list[str] | None = None  # the panels switched on in it (store.PANELS)
+    general: list[str] | None = None  # the general specialists and skills ticked here (store.general)
+    people: bool | None = None  # whether its agents reach the address book (store.people_on)
+    mail_about: str | None = None  # what mail belongs in it: the triage sorts by it (mail.about)
+    guardian: dict | None = None  # when it steps in, and why the owner turned it on (guardian.py)
+    accountability: dict | None = None  # the day's goals, the hourly take-over and the guardian's voice: Zero's only (day.py)
+
+
+class NewAccount(BaseModel):
+    app: str
+    name: str = ""
+    home: str = ""  # the workspace it is connected from, when not Settings: the account is then its own (access.py)
+
+
+class Preferences(BaseModel):
+    permission_mode: str | None = None
+    model: str | None = None
+    model_source: str | None = None
+    quick_keys: str | None = None  # the quick bar's keys (quick.py)
+
+
+class Connection(BaseModel):
+    name: str
+    url: str = ""  # a remote MCP server
+    key: str = ""
+    command: str = ""  # or a local one: the command line that starts it, given `keys` as environment variables
+    keys: list[str] = []
+
+
+class FromCatalog(BaseModel):
+    route: int = 0
+    keys: dict[str, str] = {}
+
+
+def _quiet(read, wid: str) -> int:
+    """A count the rail shows, 0 when it cannot be read: the state still loads."""
+    try:
+        return read(wid)
+    except Exception:
+        return 0
+
+
+@router.get("/api/state")
+def state(request: Request):
+    local = getattr(request.state, "local", True)
+    out = []
+    for ws in store.workspaces():
+        every = store.thread_heads(ws["id"])  # no messages: the rail only counts
+        threads = [t for t in every if not t["archived"] and not t.get("quick")]
+        out.append({**ws, "unread": sum(1 for t in threads if t["unread"]),
+                    "unread_mail": _quiet(lambda w: mail.unread_count(w, wait=False), ws["id"]),
+                    "focus": focus.count(ws["id"], every, wait=False),
+                    "working": sum(1 for t in threads if agent.running(t)),
+                    "busy": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
+                    "runs": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
+                    "asking": sum(1 for t in threads if permissions.pending(t)),
+                    "asked": [a["id"] for t in threads for a in permissions.pending(t)],  # chime.js: a new one rings
+                    "shortcuts": terminal.shortcuts(ws), "terminals": terminal.listing(ws["id"]),
+                    "own_keys": settings.workspace_keys(ws["id"]), "models": settings.model_sources(ws),
+                    "git": store.git_info(ws["path"])})
+    return fast({"workspaces": out, "permission_modes": store.PERMISSION_MODES, "colours": store.BANK, "auth": auth.state(),
+            "tools": {"known": permissions.known(), "global": permissions.global_prefs()},
+            "settings": {**settings.public(), "accounts": access.accounts(), "catalog": catalog.public()},
+            "access": access.table(),
+            "models": settings.model_sources(), "usage": usage.usage(),
+            "general": {"agents": agents.listing("zero"), "skills": agents.library("zero")},
+            "apps": apps.installed() if local else [],  # "Open in" opens on the server: only for the page on it
+            "host": {"local": local, "platform": sys.platform}, "dev": DEV, "web": web_version() if DEV else 0})
+
+
+# The global admin defines them; a workspace is given them tick by tick (routes/access.py).
+
+@router.put("/api/preferences")
+def save_preferences(body: Preferences):
+    return settings.set_preferences(body.permission_mode, body.model, body.model_source, body.quick_keys)
+
+
+@router.post("/api/connections")
+def add_connection(body: Connection):
+    return settings.add_connection(body.name, body.url, body.key, body.command, body.keys)
+
+
+@router.post("/api/catalog/{sid}")
+def add_from_catalog(sid: str, body: FromCatalog):
+    """Add a service of the catalog: a connection."""
+    return catalog.add(sid, body.route, body.keys)
+
+
+@router.post("/api/connections/{cid}/check")
+def check_connection(cid: str):
+    """Start the connection's server and ask it for its tools, or say why it cannot answer."""
+    return mcpcheck.check(cid)
+
+
+@router.delete("/api/connections/{cid}")
+def remove_connection(cid: str):
+    settings.remove_connection(cid)
+    return {"ok": True}
+
+
+@router.put("/api/keys/{name}")
+def save_key(name: str, body: Text):
+    return settings.set_key(name, body.text)
+
+
+@router.delete("/api/keys/{name}")
+def remove_key(name: str):
+    return settings.set_key(name, None)
+
+
+@router.put("/api/ws/{wid}/keys/{name}")
+def save_workspace_key(wid: str, name: str, body: Text):
+    return settings.set_workspace_key(wid, name, body.text)
+
+
+@router.delete("/api/ws/{wid}/keys/{name}")
+def remove_workspace_key(wid: str, name: str):
+    return settings.set_workspace_key(wid, name, None)
+
+
+# The owner's accounts on outside services, through Composio (composio.py). Connected once, here;
+# a workspace's agents act only on the ones ticked for it (routes/access.py).
+
+@router.post("/api/accounts/refresh")
+def refresh_accounts():
+    """Ask Composio which accounts are connected."""
+    return composio.refresh()
+
+
+@router.get("/api/accounts/apps")
+def account_apps():
+    """Every service an account can be connected on, for Settings to complete the name."""
+    return composio.toolkits()
+
+
+@router.post("/api/accounts/connect")
+def connect_account(body: NewAccount):
+    """Start connecting an account. Returns the sign-in page for the owner to open."""
+    return composio.connect(body.app, body.name, body.home)
+
+
+@router.post("/api/accounts/{cid}/refresh")
+def reconnect_account(cid: str):
+    """Sign in to one account again. Returns the sign-in page for the owner to open."""
+    return composio.reconnect(cid)
+
+
+@router.put("/api/accounts/{cid}/alias")
+def rename_account(cid: str, body: Text):
+    return composio.rename(cid, body.text)
+
+
+@router.delete("/api/accounts/{cid}")
+def remove_account(cid: str):
+    return composio.remove(cid)
+
+
+@router.put("/api/accounts/user")
+def set_accounts_user(body: Text):
+    return composio.set_user(body.text)
+
+
+@router.post("/api/workspaces")
+def add_workspace(body: NewWorkspace):
+    """Make a workspace from a folder. `setup` in the answer is the thread in which its agent sets it up, if any."""
+    if not body.path.strip():
+        raise ValueError("a folder path is required")
+    project = body.setup and setup.wanted(body.path.strip())  # asked before `.swim/` is made in it
+    ws = store.add_workspace(body.path.strip(), (body.name or "").strip() or None, agent_name=body.agent_name)
+    directory.start(ws["id"])  # who the owner wrote to, ready for its People
+    return {**ws, "setup": setup.start(ws["id"], PORT) if project else None}
+
+
+@router.post("/api/ws/{wid}/setup")
+def set_up(wid: str):
+    """Have the workspace's agent read the project again, in a new thread: its knowledge and its launch buttons."""
+    return {"thread": setup.start(wid, PORT)}
+
+
+@router.get("/api/folders")
+def folders(path: str = "", hidden: bool = False):
+    """The folders inside `path` (home by default), for the folder picker in Settings."""
+    here = Path(path.strip() or "~").expanduser().resolve()
+    if not here.is_dir():
+        raise ValueError("not a folder")
+    entries = []
+    try:
+        for p in here.iterdir():
+            if not hidden and p.name.startswith("."):
+                continue
+            try:
+                entries.append({"name": p.name, "dir": p.is_dir(), "mtime": int(p.stat().st_mtime)})
+            except OSError:
+                pass
+    except PermissionError:
+        pass
+    entries.sort(key=lambda e: (not e["dir"], e["name"].lower()))
+    names = [e["name"] for e in entries if e["dir"]]
+    home = Path.home()
+    places = [{"name": "Home", "path": str(home)}] + [{"name": n, "path": str(home / n)} for n in ("Desktop", "Documents", "Downloads", "code", "Code", "Projects") if (home / n).is_dir()]
+    return {"path": str(here), "parent": str(here.parent) if here.parent != here else None, "folders": names, "entries": entries, "places": places}
+
+
+class NewFolder(BaseModel):
+    path: str
+    name: str
+
+
+@router.post("/api/folders")
+def make_folder(body: NewFolder):
+    """Make a folder named `name` inside `path`, for the folder picker; answers the new folder's path."""
+    here = Path(body.path.strip() or "~").expanduser().resolve()
+    name = body.name.strip()
+    if not here.is_dir():
+        raise ValueError("not a folder")
+    if not name or name in (".", "..") or "/" in name or "\\" in name:
+        raise ValueError("give a name without slashes")
+    made = here / name
+    made.mkdir(exist_ok=True)
+    return {"path": str(made)}
+
+
+@router.patch("/api/ws/{wid}")
+def patch_workspace(wid: str, body: WorkspacePatch, request: Request):
+    changes = body.model_dump()
+    if changes["guardian"] is not None:
+        if getattr(request.state, "agent", None):
+            raise HTTPException(403, "only the owner sets the guardian")
+        changes["guardian"] = guardian.clean(changes["guardian"])
+    if changes["accountability"] is not None:
+        if getattr(request.state, "agent", None):
+            raise HTTPException(403, "only the owner sets the day's goals and reminders")
+        if wid != "zero":
+            raise HTTPException(400, "the day's goals and reminders are set in Settings, for every workspace")
+        changes["accountability"] = day.clean(changes["accountability"])
+    ws = store.update_workspace(wid, changes)
+    if body.people:  # People turned on: read who the owner wrote to
+        directory.start(wid)
+    return ws
+
+
+@router.delete("/api/ws/{wid}")
+def remove_workspace(wid: str):
+    store.remove_workspace(wid)
+    return {"ok": True}

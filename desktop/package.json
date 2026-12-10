@@ -1,0 +1,14 @@
+{
+  "name": "swim-desktop",
+  "productName": "Swim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The desktop window of Swim: a shell around the web app, with a browser pane.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.3.1"
+  }
+}

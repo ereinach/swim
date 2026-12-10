@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Swim prototype</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kode+Mono:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+button{font-family:inherit;letter-spacing:inherit}
+</style>
+</helmet>
+<div style="display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; background: {{bg}}; color: {{fg}}; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5; transition: background 0.25s, color 0.25s">
+
+  <nav aria-label="Workspaces" style="grid-row: 2; grid-column: 1; width: {{railW}}; box-sizing: border-box; margin: 16px 0 16px 16px; padding: 16px; display: flex; flex-direction: column; gap: 6px; border: 0.5px solid {{frame}}; border-radius: 12px; background: transparent; transition: width 0.2s">
+    <button onClick="{{toggleRail}}" aria-expanded="{{expanded}}" aria-label="{{railLabel}}" style="width: 40px; height: 40px; margin-bottom: 18px; padding: 0; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: {{mu}}">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"></rect><line x1="9.5" y1="4.5" x2="9.5" y2="19.5"></line></svg>
+    </button>
+    <sc-for list="{{spaces}}" as="w" hint-placeholder-count="4">
+      <button onClick="{{w.go}}" aria-pressed="{{w.current}}" aria-label="{{w.label}}" style="display: flex; align-items: center; gap: 14px; height: 40px; padding: 0; border: 0; background: transparent; font-size: 14px; text-align: left; cursor: pointer; color: {{w.color}}; font-weight: {{w.weight}}">
+        <span style="flex: 0 0 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-family: 'Kode Mono', 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 500; background: {{w.chipBg}}; color: {{w.chipFg}}">{{w.num}}</span>
+        <sc-if value="{{w.expanded}}" hint-placeholder-val="{{false}}"><span style="white-space: nowrap">{{w.name}}</span></sc-if>
+      </button>
+    </sc-for>
+  </nav>
+
+    <div style="grid-row: 1; grid-column: 1 / -1; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 40px; margin: 16px 16px 0 16px; padding: 7px 24px 7px 16px; border: 0.5px solid {{frame}}; border-radius: 12px; background: transparent">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 40px">
+        <div style="display: flex; align-items: baseline; gap: 12px; min-height: 40px; align-items: center"><span style="font-family: 'Kode Mono', 'IBM Plex Mono', monospace; font-size: 14px; color: {{ac}}; font-weight: 500">{{barNum}}</span><span style="font-size: 15px; font-weight: 600; letter-spacing: -0.015em">{{barName}}</span></div>
+        <sc-if value="{{inWorkspace}}" hint-placeholder-val="{{true}}">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 28px">
+            <button onClick="{{back}}" style="min-height: 40px; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 500; cursor: pointer; color: {{fg}}">Inbox</button>
+            <button style="min-height: 40px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Knowledge</button>
+            <button style="min-height: 40px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Doctrine</button>
+            <button style="min-height: 40px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Resources</button>
+            <button style="min-height: 40px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Agents</button>
+          </div>
+        </sc-if>
+      </div>
+      <div style="display: flex; align-items: center; gap: 28px">
+        <button onClick="{{toggleMode}}" aria-label="{{modeLabel}}" style="width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: {{mu}}"><sc-if value="{{isDark}}" hint-placeholder-val="{{true}}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2.5" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="21.5"></line><line x1="2.5" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="21.5" y2="12"></line><line x1="5.3" y1="5.3" x2="7" y2="7"></line><line x1="17" y1="17" x2="18.7" y2="18.7"></line><line x1="5.3" y1="18.7" x2="7" y2="17"></line><line x1="17" y1="7" x2="18.7" y2="5.3"></line></svg></sc-if><sc-if value="{{isLight}}" hint-placeholder-val="{{false}}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></sc-if></button>
+        <button onClick="{{openAdmin}}" style="min-height: 40px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{adminColor}}; font-weight: {{adminWeight}}">Admin</button>
+      </div>
+    </div>
+
+  <main style="grid-row: 2; grid-column: 2; min-width: 0; box-sizing: border-box; padding: 44px 16px 40px 16px; display: flex; flex-direction: column">
+
+    <sc-if value="{{isInbox}}" hint-placeholder-val="{{true}}">
+      <div style="max-width: 1060px; width: 100%; box-sizing: border-box; padding-left: 10px; flex-grow: 1; display: flex; flex-direction: column">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 0 14px 40px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 28px">
+            <button style="min-height: 36px; padding: 0; border: 0; border-bottom: 1.5px solid {{ac}}; background: transparent; font-size: 14px; font-weight: 500; cursor: pointer; color: {{fg}}">Home</button>
+            <button style="min-height: 36px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Communication</button>
+            <button style="min-height: 36px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Operations</button>
+            <button style="min-height: 36px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Marketing</button>
+          </div>
+          <button style="display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: {{fill}}; color: {{onFill}}; font-size: 14px; font-weight: 500; cursor: pointer">New thread</button>
+        </div>
+
+        <sc-for list="{{sections}}" as="s" hint-placeholder-count="3">
+          <div style="display: flex; flex-direction: column; padding-bottom: 32px">
+            <div style="padding: 0 14px 10px; font-size: 12px; letter-spacing: 0.02em; color: {{s.color}}; font-weight: {{s.weight}}">{{s.label}}</div>
+            <sc-for list="{{s.rows}}" as="t" hint-placeholder-count="3">
+              <button onClick="{{t.open}}" style="display: flex; align-items: center; gap: 16px; width: 100%; min-height: 46px; padding: 0 14px; border: 0; border-radius: 10px; font-size: 14px; text-align: left; cursor: pointer; background: {{t.bg}}; color: {{t.mu}}">
+                <span style="flex: 0 0 172px; min-width: 0; display: flex; align-items: center; gap: 12px; color: {{t.fromColor}}; font-weight: {{t.fromWeight}}">
+                  <span aria-hidden="true" style="flex: 0 0 6px; height: 6px; border-radius: 1.5px; background: {{t.mark}}"></span>
+                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{t.from}}</span>
+                </span>
+                <span style="flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span style="color: {{t.titleColor}}; font-weight: {{t.titleWeight}}">{{t.title}}</span>&nbsp;&nbsp;&nbsp;{{t.preview}}</span>
+                <span style="flex: 0 0 auto; font-family: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif; font-size: 13px">{{t.meta}}</span>
+                <span style="flex: 0 0 72px; text-align: right; font-family: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif; font-size: 13px">{{t.time}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-for>
+
+        <div style="flex-grow: 1"></div>
+        <div style="padding: 24px 14px 0; font-size: 12px; color: {{mu}}">Main checked in 18 minutes ago and last dreamed at 03:00.</div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{isThread}}" hint-placeholder-val="{{false}}">
+      <div style="max-width: 1060px; width: 100%; flex-grow: 1; display: flex; flex-direction: column; padding-left: 24px; box-sizing: border-box">
+        <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 44px">
+          <button onClick="{{back}}" style="display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Back to {{wsName}}</button>
+          <button style="min-height: 36px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Add agent</button>
+        </div>
+
+        <div style="flex-grow: 1; display: flex; flex-wrap: wrap; gap: 80px">
+          <div style="flex: 999 1 420px; min-width: 0; max-width: 620px; display: flex; flex-direction: column">
+            <h1 style="margin: 0; font-size: 32px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.15">{{threadTitle}}</h1>
+            <div style="padding-top: 12px; color: {{mu}}">{{threadSub}}</div>
+
+            <div style="padding-top: 52px; display: flex; flex-direction: column; gap: 34px">
+              <sc-for list="{{messages}}" as="m" hint-placeholder-count="4">
+                <div style="display: flex; flex-direction: column; gap: 6px">
+                  <div style="font-size: 13px"><span style="font-weight: 500">{{m.who}}</span>&nbsp;&nbsp;&nbsp;<span style="color: {{m.mu}}">{{m.time}}</span></div>
+                  <div style="font-size: 15px; line-height: 1.65; color: {{m.soft}}">{{m.text}}</div>
+                </div>
+              </sc-for>
+
+              <sc-if value="{{needsYou}}" hint-placeholder-val="{{false}}">
+                <div style="display: flex; flex-direction: column; gap: 6px">
+                  <div style="font-size: 13px"><span style="font-weight: 500">Main</span>&nbsp;&nbsp;&nbsp;<span style="color: {{mu}}">08:05</span>&nbsp;&nbsp;&nbsp;<span style="color: {{ac}}; font-weight: 500">Needs you</span></div>
+                  <div style="font-size: 15px; line-height: 1.65">Payments is blocked. It needs Stripe, and this workspace has no access to it. Turn it on in Admin, or tell me to leave payments out of the first version.</div>
+                  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 24px; padding-top: 12px">
+                    <button onClick="{{openAdmin}}" style="min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: {{fill}}; color: {{onFill}}; font-size: 14px; font-weight: 500; cursor: pointer">Open Admin</button>
+                    <button style="min-height: 36px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Leave payments out</button>
+                  </div>
+                </div>
+              </sc-if>
+            </div>
+
+            <div style="flex-grow: 1; min-height: 56px"></div>
+            <div style="display: flex; align-items: center; gap: 12px; padding: 4px 6px 4px 18px; border-radius: 14px; background: {{tint}}">
+              <label for="reply" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Reply</label>
+              <input id="reply" type="text" placeholder="Reply" style="flex: 1 1 0; min-width: 0; min-height: 44px; border: 0; background: transparent; font-family: inherit; font-size: 15px; outline-offset: 4px; color: {{fg}}">
+              <button style="min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: {{fill}}; color: {{onFill}}; font-size: 14px; font-weight: 500; cursor: pointer">Send</button>
+            </div>
+          </div>
+
+          <sc-if value="{{hasPlan}}" hint-placeholder-val="{{false}}">
+            <aside aria-label="Plan" style="flex: 1 1 260px; min-width: 0; max-width: 300px; display: flex; flex-direction: column; gap: 14px; padding-top: 8px">
+              <div style="display: flex; align-items: baseline; justify-content: space-between">
+                <div style="font-weight: 500">Plan</div>
+                <div style="font-size: 13px; color: {{mu}}">4 of 14</div>
+              </div>
+              <div style="height: 2px; border-radius: 1px; background: {{line}}"><div style="width: 29%; height: 2px; border-radius: 1px; background: {{ac}}"></div></div>
+              <div style="display: flex; flex-direction: column; padding-top: 6px">
+                <sc-for list="{{tasks}}" as="k" hint-placeholder-count="14">
+                  <div style="display: flex; align-items: center; gap: 12px; min-height: 31px; padding-left: {{k.indent}}">
+                    <span aria-hidden="true" style="flex: 0 0 9px; height: 9px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid {{k.ring}}; background: {{k.fill}}"></span>
+                    <span style="flex: 1 1 0; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: {{k.color}}; font-weight: {{k.weight}}">{{k.title}}</span>
+                    <span style="font-size: 12px; color: {{k.noteColor}}">{{k.note}}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </aside>
+          </sc-if>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{isAdmin}}" hint-placeholder-val="{{false}}">
+      <div style="max-width: 1180px; width: 100%; display: flex; flex-direction: column; gap: 76px; padding-left: 24px; box-sizing: border-box">
+        <header style="display: flex; flex-direction: column; gap: 12px">
+          <h1 style="margin: 0; font-size: 32px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.1">Admin</h1>
+          <div style="color: {{mu}}">What each workspace and each agent can reach. Nothing is shared unless it is switched on here.</div>
+        </header>
+
+        <section style="display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px">
+            <h2 style="margin: 0; font-size: 14px; font-weight: 500">Access</h2>
+            <button style="min-height: 36px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">Add connection</button>
+          </div>
+          <div style="overflow-x: auto">
+            <div style="min-width: 1040px">
+              <div style="display: flex; align-items: center; min-height: 36px; font-size: 13px">
+                <span style="flex: 1 1 0"></span>
+                <sc-for list="{{cols}}" as="c" hint-placeholder-count="4">
+                  <span style="flex: 0 0 74px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: {{c.color}}"><span aria-hidden="true" style="flex: 0 0 7px; height: 7px; box-sizing: border-box; border-radius: 50%; background: {{c.dot}}; border: 1.5px solid {{c.ring}}"></span>{{c.name}}</span>
+                </sc-for>
+              </div>
+              <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+                <div style="display: flex; align-items: center; min-height: 50px; border-top: 1px solid {{r.line}}">
+                  <span style="flex: 1 1 0; min-width: 0"><span>{{r.name}}</span>&nbsp;&nbsp;&nbsp;<span style="color: {{r.mu}}">{{r.detail}}</span></span>
+                  <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="4">
+                    <span style="flex: 0 0 74px; display: flex; justify-content: center">
+                      <button onClick="{{c.toggle}}" aria-pressed="{{c.on}}" aria-label="{{c.label}}" style="width: 48px; height: 44px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                        <span style="width: 30px; height: 18px; box-sizing: border-box; padding: 2px; border-radius: 999px; display: flex; justify-content: {{c.justify}}; background: {{c.track}}; transition: background 0.2s">
+                          <span style="width: 14px; height: 14px; border-radius: 50%; background: {{c.knob}}"></span>
+                        </span>
+                      </button>
+                    </span>
+                  </sc-for>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </section>
+
+        <section style="display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px">
+            <h2 style="margin: 0; font-size: 14px; font-weight: 500">Agents</h2>
+            <button style="min-height: 36px; padding: 0; border: 0; background: transparent; font-size: 14px; cursor: pointer; color: {{mu}}">New agent</button>
+          </div>
+          <div style="overflow-x: auto">
+            <div style="min-width: 760px">
+              <div style="display: flex; align-items: center; gap: 16px; min-height: 36px; font-size: 13px; color: {{mu}}">
+                <span style="flex: 0.8 1 0">Agent</span>
+                <span style="flex: 0.9 1 0">Scope</span>
+                <span style="flex: 1.7 1 0">Skills and tools</span>
+                <span style="flex: 0.9 1 0">Runs on</span>
+                <span style="flex: 1.1 1 0">Heartbeat</span>
+                <span style="flex: 0.9 1 0">Dreams</span>
+              </div>
+              <sc-for list="{{agents}}" as="g" hint-placeholder-count="6">
+                <div style="display: flex; align-items: center; gap: 16px; min-height: 50px; border-top: 1px solid {{g.line}}; color: {{g.mu}}">
+                  <span style="flex: 0.8 1 0; font-weight: 500; color: {{g.fg}}">{{g.name}}</span>
+                  <span style="flex: 0.9 1 0; display: flex; align-items: center; gap: 8px; color: {{g.scopeColor}}"><span aria-hidden="true" style="width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; background: {{g.dot}}; border: 1.5px solid {{g.ring}}"></span>{{g.scope}}</span>
+                  <span style="flex: 1.7 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{g.skills}}</span>
+                  <span style="flex: 0.9 1 0">{{g.runs}}</span>
+                  <span style="flex: 1.1 1 0">{{g.heartbeat}}</span>
+                  <span style="flex: 0.9 1 0">{{g.dreams}}</span>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </section>
+
+        <section style="display: flex; flex-direction: column; gap: 16px">
+          <h2 style="margin: 0; font-size: 14px; font-weight: 500">Subscriptions and runtime</h2>
+          <div style="overflow-x: auto">
+            <div style="min-width: 560px">
+              <div style="display: flex; align-items: center; gap: 16px; min-height: 36px; font-size: 13px; color: {{mu}}">
+                <span style="flex: 1 1 0">Workspace</span>
+                <span style="flex: 1 1 0">Claude Code</span>
+                <span style="flex: 1 1 0">Codex</span>
+                <span style="flex: 1 1 0">Remote VM</span>
+              </div>
+              <sc-for list="{{subs}}" as="s" hint-placeholder-count="4">
+                <div style="display: flex; align-items: center; gap: 16px; min-height: 50px; border-top: 1px solid {{s.line}}">
+                  <span style="flex: 1 1 0; display: flex; align-items: center; gap: 10px; font-weight: 500"><span aria-hidden="true" style="width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; background: {{s.dot}}; border: 1.5px solid {{s.ring}}"></span>{{s.ws}}</span>
+                  <span style="flex: 1 1 0; color: {{s.ccColor}}">{{s.cc}}</span>
+                  <span style="flex: 1 1 0; color: {{s.cxColor}}">{{s.cx}}</span>
+                  <span style="flex: 1 1 0; color: {{s.vmColor}}">{{s.vm}}</span>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </section>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["light","dark"],"default":"dark"},"workspace":{"editor":"enum","options":["Zero","Lambi","Kestrel","Paloma","Orso","Vela","Nori","Tamber","Quill","Brava","Fennel"],"default":"Lambi"},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      mode: null,
+      ws: null,
+      screen: 'inbox',
+      thread: null,
+      access: {
+        mail_hello: [false, true, false, false, false, false],
+        mail_me: [true, true, true, true, true, false],
+        whatsapp: [false, true, false, true, false, false],
+        calendar: [true, true, true, true, true, true],
+        github: [false, true, true, false, false, true],
+        drive: [true, true, false, true, true, false],
+        stripe: [false, false, true, false, false, false]
+      }
+    };
+  }
+
+  renderVals() {
+    var self = this;
+    var st = this.state;
+    var dark = (st.mode || this.props.mode || 'dark') === 'dark';
+    var ws = st.ws || this.props.workspace || 'Lambi';
+    var names = ['Zero', 'Lambi', 'Kestrel', 'Paloma', 'Orso', 'Vela', 'Nori', 'Tamber', 'Quill', 'Brava', 'Fennel'];
+    var BANK = ['#C2F970', '#F72585', '#FBFF12', '#2EC4B6', '#6FFFE9', '#F6AE2D', '#B9FAF8', '#7209B7', '#4F772D', '#F95738'];
+    function pad(i) { return ('0' + i).slice(-2); }
+    var W = {
+      Zero: { h: 0, s: 0, light: '#111111', dark: '#F2F2F2' },
+      Lambi: { h: 278, s: 1, light: '#7400B8', dark: '#C77DFF', pure: '#7400B8', on: '#FFFFFF' },
+      Kestrel: { h: 239, s: 1, light: '#5154C4', dark: '#9A9CF5', pure: '#5E60CE', on: '#FFFFFF' },
+      Paloma: { h: 194, s: 1, light: '#0F6F8A', dark: '#48BFE3', pure: '#48BFE3', on: '#04222C' },
+      Orso: { h: 180, s: 1, light: '#0E6B6B', dark: '#64DFDF', pure: '#64DFDF', on: '#042626' },
+      Vela: { h: 163, s: 1, light: '#0B6B50', dark: '#80FFDB', pure: '#80FFDB', on: '#04261C' }
+    };
+    function lum(c) {
+      function ch(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+      return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+    }
+    names.forEach(function (n, i) {
+      if (i === 0) return;
+      var A = h2r(BANK[i - 1]), t = 0, lt = A, dk = A;
+      while (lum(lt) > 0.15 && t < 1) { t += 0.05; lt = mix(A, [0, 0, 0], t); }
+      t = 0;
+      while (lum(dk) < 0.3 && t < 1) { t += 0.05; dk = mix(A, [255, 255, 255], t); }
+      W[n] = { h: 0, s: 1, pure: BANK[i - 1], on: lum(A) > 0.18 ? css(mix(A, [0, 0, 0], 0.86)) : '#FFFFFF', light: css(lt), dark: css(dk) };
+    });
+    function hsl(w, s, l) { return 'hsl(' + w.h + ', ' + (s * w.s) + '%, ' + l + '%)'; }
+    function theme(name) {
+      var w = W[name];
+      return dark ? {
+        bg: hsl(w, 62, 4.5), rail: hsl(w, 58, 7), frame: hsl(w, 60, 24), fg: hsl(w, 90, 88), soft: hsl(w, 70, 80), mu: hsl(w, 48, 66),
+        line: hsl(w, 55, 17), tint: hsl(w, 70, 15), faint: hsl(w, 45, 40), off: hsl(w, 40, 25),
+        ac: w.dark, onAc: hsl(w, 60, 6)
+      } : {
+        bg: hsl(w, 100, 97), rail: hsl(w, 100, 98.6), frame: hsl(w, 70, 82), fg: hsl(w, 78, 20), soft: hsl(w, 58, 30), mu: hsl(w, 40, 36),
+        line: hsl(w, 75, 88), tint: hsl(w, 100, 92), faint: hsl(w, 55, 70), off: hsl(w, 42, 78),
+        ac: w.light, onAc: '#FFFFFF'
+      };
+    }
+    var isAdmin = st.screen === 'admin';
+    function h2r(hex) { var n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+    function css(c) { return 'rgb(' + Math.round(c[0]) + ', ' + Math.round(c[1]) + ', ' + Math.round(c[2]) + ')'; }
+    function hueOf(c) {
+      var r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, h = 0;
+      if (d === 0) return 0;
+      if (mx === r) h = ((g - b) / d) % 6; else if (mx === g) h = (b - r) / d + 2; else h = (r - g) / d + 4;
+      return (h * 60 + 360) % 360;
+    }
+    function hsl2rgb(h, s, l) {
+      var a = s * Math.min(l, 1 - l);
+      function f(n) { var k = (n + h / 30) % 12; return (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255; }
+      return [f(0), f(8), f(4)];
+    }
+    function theme2(name) {
+      var w = W[name];
+      var A = w.pure ? h2r(w.pure) : [138, 138, 138];
+      var B = w.pure ? hsl2rgb((hueOf(A) + 172) % 360, 0.53, 0.17) : [43, 43, 43];
+      var white = [255, 255, 255], black = [0, 0, 0];
+      function ramp(t) { return mix(A, B, t); }
+      if (dark) {
+        var bg = mix(B, black, 0.5);
+        return {
+          bg: css(bg), rail: css(bg), frame: css(mix(bg, ramp(0.55), 0.6)),
+          fg: css(mix(A, white, 0.84)), soft: css(mix(A, white, 0.68)), mu: css(mix(mix(A, white, 0.55), ramp(0.6), 0.3)),
+          line: css(mix(bg, ramp(0.6), 0.35)), tint: css(mix(bg, A, 0.24)),
+          faint: css(mix(ramp(0.5), white, 0.12)), off: css(mix(bg, ramp(0.6), 0.6)),
+          ac: w.dark, onAc: css(bg)
+        };
+      }
+      var lbg = mix(mix(white, A, 0.045), B, 0.02);
+      return {
+        bg: css(lbg), rail: css(lbg), frame: css(mix(white, ramp(0.45), 0.42)),
+        fg: css(mix(B, black, 0.3)), soft: css(mix(B, white, 0.12)), mu: css(mix(B, white, 0.3)),
+        line: css(mix(white, ramp(0.5), 0.2)), tint: css(mix(white, A, 0.15)),
+        faint: css(mix(white, ramp(0.5), 0.5)), off: css(mix(white, ramp(0.6), 0.32)),
+        ac: w.light, onAc: '#FFFFFF'
+      };
+    }
+    var T = theme2(isAdmin ? 'Zero' : ws);
+    function pureOf(name) { return W[name].pure || (dark ? '#F2F2F2' : '#111111'); }
+    function onPureOf(name) { return W[name].on || (dark ? '#111111' : '#FFFFFF'); }
+    T.fill = pureOf(isAdmin ? 'Zero' : ws);
+    T.onFill = onPureOf(isAdmin ? 'Zero' : ws);
+    function accent(name) { return dark ? W[name].dark : W[name].light; }
+    function dotOf(name) {
+      return name === 'Zero' ? { dot: 'transparent', ring: T.mu } : { dot: accent(name), ring: accent(name) };
+    }
+
+    var spaces = names.map(function (n) {
+      var cur = !isAdmin && n === ws;
+      var num = pad(names.indexOf(n));
+      return Object.assign({
+        name: n, num: num, label: num + ' ' + n, current: cur, expanded: !!st.expanded,
+        color: cur ? T.fg : T.mu, weight: cur ? 500 : 400,
+        chipBg: cur ? pureOf(n) : 'transparent',
+        chipFg: cur ? onPureOf(n) : accent(n),
+        go: function () { self.setState({ ws: n, screen: 'inbox', thread: null }); }
+      }, dotOf(n));
+    });
+
+    var DATA = {
+      Lambi: [
+        { label: 'Needs you', hot: true, rows: [
+          { agent: true, unread: true, full: true, from: 'Main', title: 'Build the Lambi app', preview: 'Payments is blocked. This workspace has no access to Stripe.', meta: '4 of 14', time: '08:05' }
+        ] },
+        { label: 'Today', rows: [
+          { unread: true, from: 'Maya Okafor', title: 'Re: beta access', preview: 'Happy to test it. Can you send me the link when it is ready?', meta: 'Email', time: '07:52' },
+          { agent: true, from: 'Scout', title: 'Pricing review', preview: 'The summary is in the knowledge base as pricing-review.md.', meta: 'Done', time: '06:30' }
+        ] },
+        { label: 'Earlier', rows: [
+          { unread: true, from: 'Jonas Weber', title: 'Logo drafts', preview: 'Sent you two directions. Tell me which one you prefer.', meta: 'WhatsApp', time: 'Yesterday' },
+          { from: 'Registrar', title: 'Your domain renews in 30 days', preview: 'No action is needed if automatic renewal is on.', meta: 'Email', time: 'Yesterday' },
+          { agent: true, from: 'Main', title: 'Dream report', preview: 'Merged 4 notes, archived 2 stale ones, updated the roadmap.', meta: '', time: 'Mon' },
+          { agent: true, from: 'Main', title: 'Name and positioning', preview: 'Final wording is saved. Closing this thread.', meta: 'Done', time: 'Mon' }
+        ] }
+      ],
+      Zero: [
+        { label: 'Today', rows: [
+          { agent: true, unread: true, from: 'Main', title: 'Morning brief', preview: 'One thread needs you in Lambi. Nothing is waiting in Kestrel or Paloma.', meta: '', time: '08:10' },
+          { agent: true, from: 'Main', title: 'Idea: a newsletter for founders', preview: 'I listed three angles. Tell me which one to dig into.', meta: '', time: '07:15' }
+        ] },
+        { label: 'Earlier', rows: [
+          { agent: true, from: 'Main', title: 'Idea: Lambi', preview: 'This thread became a workspace.', meta: 'Moved to Lambi', time: 'Last week' }
+        ] }
+      ],
+      Kestrel: [
+        { label: 'Today', rows: [
+          { unread: true, from: 'Priya Nair', title: 'Invoice for October', preview: 'Attached. Payment is due in 30 days.', meta: 'Email', time: '09:20' },
+          { agent: true, from: 'Main', title: 'Weekly numbers', preview: 'The report is in the knowledge base.', meta: 'Done', time: '07:00' }
+        ] },
+        { label: 'Earlier', rows: [
+          { agent: true, from: 'Main', title: 'Server update', preview: 'Both servers were patched and restarted without downtime.', meta: 'Done', time: 'Tue' }
+        ] }
+      ],
+      Paloma: [
+        { label: 'Today', rows: [
+          { agent: true, unread: true, from: 'Writer', title: 'Launch post drafts', preview: 'Two versions are ready for you to read.', meta: '2 of 3', time: '08:40' }
+        ] },
+        { label: 'Earlier', rows: [
+          { from: 'Tomas Reyes', title: 'Photos from the shoot', preview: 'Here is the full set. The selects are in the first folder.', meta: 'WhatsApp', time: 'Yesterday' }
+        ] }
+      ],
+      Orso: [
+        { label: 'Today', rows: [
+          { agent: true, unread: true, from: 'Main', title: 'Supplier shortlist', preview: 'Three suppliers match the brief. The comparison is in the knowledge base.', meta: '3 of 5', time: '09:02' },
+          { from: 'Lena Fischer', title: 'Sample delivery', preview: 'The samples ship on Thursday.', meta: 'Email', time: '08:15' }
+        ] }
+      ],
+      Vela: [
+        { label: 'Today', rows: [
+          { agent: true, from: 'Main', title: 'Workspace created', preview: 'The knowledge base is seeded from the Zero thread.', meta: 'Done', time: '10:30' }
+        ] }
+      ]
+    };
+
+    names.forEach(function (n) {
+      if (!DATA[n]) DATA[n] = [{ label: 'Today', rows: [
+        { agent: true, from: 'Main', title: 'Workspace created', preview: 'The knowledge base is ready. Tell me what to start with.', meta: '', time: '10:30' }
+      ] }];
+    });
+    var sections = DATA[ws].map(function (s) {
+      return {
+        label: s.label,
+        color: s.hot ? T.ac : T.mu,
+        weight: s.hot ? 500 : 400,
+        rows: s.rows.map(function (t) {
+          return Object.assign({}, t, {
+            mu: T.mu,
+            bg: s.hot ? T.tint : 'transparent',
+            mark: t.agent ? (t.unread ? T.ac : T.faint) : 'transparent',
+            fromColor: t.unread ? T.fg : T.mu,
+            fromWeight: t.unread ? 500 : 400,
+            titleColor: t.unread ? T.fg : T.soft,
+            titleWeight: t.unread ? 500 : 400,
+            open: function () { self.setState({ screen: 'thread', thread: t }); }
+          });
+        })
+      };
+    });
+
+    var th = st.thread || DATA[ws][0].rows[0];
+    var full = !!th.full;
+    var messages = (full ? [
+      { who: 'You', time: 'Yesterday 18:40', text: 'Go ahead with the plan. Keep it simple and ship a first version before polishing.' },
+      { who: 'Main', time: 'Yesterday 18:41', text: 'Starting. Builder takes the code and Scout takes the pricing review. I will write here when something needs you.' },
+      { who: 'Builder', time: '02:14', text: 'Tasks 1 to 3 are done and a preview is deployed. Starting the core screens.' },
+      { who: 'Scout', time: '06:30', text: 'The pricing review is done. I saved it in the knowledge base as pricing-review.md.' }
+    ] : [
+      { who: th.from, time: th.time, text: th.preview }
+    ]).map(function (m) { return Object.assign({}, m, { mu: T.mu, soft: T.soft }); });
+
+    var S = {
+      done: { ring: T.faint, fill: T.faint, color: T.mu, weight: 400, noteColor: T.mu },
+      run: { ring: T.ac, fill: 'transparent', color: T.fg, weight: 500, noteColor: T.mu },
+      block: { ring: T.ac, fill: T.ac, color: T.ac, weight: 500, noteColor: T.ac },
+      todo: { ring: T.faint, fill: 'transparent', color: T.soft, weight: 400, noteColor: T.mu }
+    };
+    var tasks = [
+      { title: 'Repository, CI and preview deploys', s: 'done' },
+      { title: 'Data model and migrations', s: 'done' },
+      { title: 'Sign-in and accounts', s: 'done' },
+      { title: 'Core screens', s: 'run', note: 'Builder' },
+      { title: 'Home', s: 'done', sub: true },
+      { title: 'Detail', s: 'done', sub: true },
+      { title: 'Settings', s: 'run', sub: true },
+      { title: 'Onboarding flow', s: 'run', note: 'Main' },
+      { title: 'Payments', s: 'block', note: 'Needs you' },
+      { title: 'Transactional email', s: 'todo' },
+      { title: 'Pricing review', s: 'done' },
+      { title: 'Landing page', s: 'todo' },
+      { title: 'Analytics events', s: 'todo' },
+      { title: 'Error tracking', s: 'todo' },
+      { title: 'Beta invite list', s: 'todo' },
+      { title: 'Store listing assets', s: 'todo' },
+      { title: 'Launch checklist', s: 'todo' }
+    ].map(function (k) {
+      return Object.assign({ note: '' }, k, S[k.s], { indent: k.sub ? '21px' : '0px' });
+    });
+
+    var cols = names.map(function (n) { return Object.assign({ name: n, color: T.fg }, dotOf(n)); });
+    var defs = [
+      { id: 'mail_hello', name: 'hello@lambi.example', detail: 'Email' },
+      { id: 'mail_me', name: 'me@example.com', detail: 'Email, dispatched' },
+      { id: 'whatsapp', name: 'WhatsApp', detail: '' },
+      { id: 'calendar', name: 'Calendar', detail: '' },
+      { id: 'github', name: 'GitHub', detail: '' },
+      { id: 'drive', name: 'Drive', detail: '' },
+      { id: 'stripe', name: 'Stripe', detail: '' }
+    ];
+    var rows = defs.map(function (d) {
+      var vals = names.map(function (n, i) { return !!st.access[d.id][i]; });
+      return {
+        name: d.name, detail: d.detail, line: T.line, mu: T.mu,
+        cells: vals.map(function (on, i) {
+          return {
+            on: on,
+            label: d.name + ' for ' + names[i],
+            justify: on ? 'flex-end' : 'flex-start',
+            track: on ? accent(names[i]) : T.off,
+            knob: T.bg,
+            toggle: function () {
+              var next = Object.assign({}, st.access);
+              next[d.id] = vals.map(function (v, j) { return j === i ? !v : v; });
+              self.setState({ access: next });
+            }
+          };
+        })
+      };
+    });
+
+    var agents = [
+      { name: 'Scout', scope: 'General', skills: 'Research, web search, summaries', runs: 'Claude Code', heartbeat: 'Every 60 min', dreams: 'Nightly' },
+      { name: 'Writer', scope: 'General', skills: 'Copy, email drafts', runs: 'Codex', heartbeat: 'On request', dreams: 'Weekly' },
+      { name: 'Main', scope: 'Zero', skills: 'Planning, dispatch, create workspace', runs: 'Claude Code', heartbeat: 'Every 30 min', dreams: 'Nightly' },
+      { name: 'Main', scope: 'Lambi', skills: 'Planning, dispatch, email', runs: 'Claude Code', heartbeat: 'Every 30 min', dreams: 'Nightly' },
+      { name: 'Builder', scope: 'Lambi', skills: 'Code, GitHub, deploys', runs: 'Claude Code', heartbeat: 'While tasks are open', dreams: 'After each thread' },
+      { name: 'Main', scope: 'Kestrel', skills: 'Planning, dispatch', runs: 'Codex', heartbeat: 'Every 60 min', dreams: 'Nightly' }
+    ].map(function (g) {
+      var d = W[g.scope] ? dotOf(g.scope) : { dot: 'transparent', ring: 'transparent' };
+      return Object.assign({}, g, d, { line: T.line, mu: T.mu, fg: T.fg, scopeColor: T.soft });
+    });
+
+    var subs = [
+      { ws: 'Zero', cc: true, cx: false, vm: 'Idle' },
+      { ws: 'Lambi', cc: true, cx: false, vm: 'Running for 13 hours', live: true },
+      { ws: 'Kestrel', cc: false, cx: true, vm: 'Idle' },
+      { ws: 'Paloma', cc: true, cx: true, vm: 'Idle' },
+      { ws: 'Orso', cc: true, cx: false, vm: 'Idle' },
+      { ws: 'Vela', cc: false, cx: false, vm: 'Not started' }
+    ].concat(names.slice(6).map(function (n) { return { ws: n, cc: false, cx: false, vm: 'Not started' }; })).map(function (s) {
+      return Object.assign({
+        ws: s.ws, line: T.line,
+        cc: s.cc ? 'Connected' : 'Not connected', ccColor: s.cc ? T.fg : T.mu,
+        cx: s.cx ? 'Connected' : 'Not connected', cxColor: s.cx ? T.fg : T.mu,
+        vm: s.vm, vmColor: s.live ? T.fg : T.mu
+      }, dotOf(s.ws));
+    });
+
+    return {
+      fill: T.fill, onFill: T.onFill,
+      bg: T.bg, fg: T.fg, soft: T.soft, mu: T.mu, line: T.line, tint: T.tint, ac: T.ac, onAc: T.onAc,
+      spaces: spaces, wsName: ws,
+      rail: T.rail, frame: T.frame, railW: st.expanded ? '212px' : '74px', expanded: !!st.expanded,
+      railLabel: st.expanded ? 'Collapse workspaces' : 'Expand workspaces',
+      toggleRail: function () { self.setState({ expanded: !st.expanded }); },
+      barNum: isAdmin ? '' : pad(names.indexOf(ws)), barName: isAdmin ? 'Swim' : ws,
+      inWorkspace: !isAdmin,
+      isInbox: st.screen === 'inbox', isThread: st.screen === 'thread', isAdmin: isAdmin,
+      adminColor: isAdmin ? T.fg : T.mu, adminWeight: isAdmin ? 500 : 400,
+      modeLabel: dark ? 'Switch to light mode' : 'Switch to dark mode', isDark: dark, isLight: !dark,
+      toggleMode: function () { self.setState({ mode: dark ? 'light' : 'dark' }); },
+      openAdmin: function () { self.setState({ screen: 'admin' }); },
+      back: function () { self.setState({ screen: 'inbox' }); },
+      sections: sections,
+      threadTitle: th.title,
+      threadSub: full ? 'You, Main, Builder and Scout. Running remotely for 13 hours.' : 'You and ' + th.from + '.',
+      messages: messages, needsYou: full, hasPlan: full, tasks: tasks,
+      cols: cols, rows: rows, agents: agents, subs: subs
+    };
+  }
+}
+</script>
+</body>
+</html>

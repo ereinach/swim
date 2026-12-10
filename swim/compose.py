@@ -1,0 +1,244 @@
+"""Emails an agent writes for the owner, in an `email` block of its reply.
+
+The block is a mail ready to go: a few header lines, a blank line, then the body.
+
+    ```email
+    to: Jean-Sébastien Bouchard <jean-sebastien@example.com>
+    cc: someone@example.com
+    subject: The pricing grid
+    from: work                 (optional: which mailbox, by its label or its address)
+    reply: <conversation key>  (optional: a reply in that conversation of the Inbox)
+
+    Salut JS, …
+    ```
+
+It is kept on the message (`emails`), and drawn as a card the owner edits in place (`web/compose.js`). From
+there the owner saves it as a draft in the mailbox, or sends it. Only the owner does: the route refuses an
+agent. What went out is kept on the card, as it went.
+
+Standard library only, but for the mailboxes, which mail.py reaches.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from datetime import datetime
+from email.utils import getaddresses
+
+from . import composio, mail, store
+
+EMAIL_RE = re.compile(r"```(?:email|message)[ \t]*\n(.*?)```", re.S)  # a `message` is a reply on LinkedIn
+HEADS = ("to", "cc", "bcc", "subject", "from", "reply", "later")
+BODY_MAX = 50_000
+
+
+def addresses(value) -> list[str]:
+    """`Name <a@b>, c@d` or a list of them, as they were written, one each."""
+    raw = ", ".join(value) if isinstance(value, list) else str(value or "")
+    return [f"{n} <{a}>" if n else a for n, a in getaddresses([raw]) if "@" in a]
+
+
+def bare(value: list[str]) -> list[str]:
+    """The addresses alone, as the mailboxes take them."""
+    return [a for _, a in getaddresses([", ".join(value)]) if a]
+
+
+def parse_email(text: str) -> tuple[str, list[dict] | None]:
+    """Split a reply into (text without email blocks, the emails they hold, in order)."""
+    found = []
+    for block in EMAIL_RE.findall(text):
+        lines, heads = block.strip("\n").splitlines(), {}
+        while lines:
+            m = re.match(r"^\s*(\w+)\s*:\s*(.*)$", lines[0])
+            if not m or m.group(1).lower() not in HEADS:
+                break
+            heads[m.group(1).lower()] = m.group(2).strip()
+            lines.pop(0)
+        body = "\n".join(lines).strip("\n")
+        if not heads and not body.strip():
+            continue
+        found.append({"to": addresses(heads.get("to")), "cc": addresses(heads.get("cc")), "bcc": addresses(heads.get("bcc")),
+                      "subject": " ".join(heads.get("subject", "").split())[:300], "from": heads.get("from", "")[:120],
+                      "reply": heads.get("reply", "").strip("`<> ")[:200], "body": body[:BODY_MAX]}
+                     | ({"later": heads["later"]} if _when(heads.get("later")) else {}))
+    return (EMAIL_RE.sub("", text).strip(), found) if found else (text, None)
+
+
+def _when(at) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(at).strip())
+    except ValueError:
+        return None
+
+
+def channel(wid: str, emails: list[dict]) -> list[dict]:
+    """Each reply that answers a web session's conversation (LinkedIn) says so (`channel`, and `with`, who it goes to):
+    it has no subject nor addresses, and goes as the session sends (mail.send, mail.draft)."""
+    for e in emails:
+        if not e.get("reply"):
+            continue
+        try:
+            ms = sorted((m for m in mail._box(wid)["messages"].values() if mail._conv(m) == e["reply"]), key=lambda m: m["date"])
+        except Exception:
+            ms = []
+        if ms and str(ms[-1]["account"]).startswith("web:"):
+            them = next((m["from"]["name"] for m in reversed(ms) if not m.get("me") and m["from"].get("name")), "")
+            e |= {"channel": ms[-1]["app"], "with": them}
+    return emails
+
+
+def mailboxes(wid: str) -> list[dict]:
+    """The workspace's mailboxes an email may go from: Gmail and Outlook, as Settings names them."""
+    known = {a["id"]: a for a in composio.public()["accounts"]}
+    return [{"id": acc, "app": app, "name": (known.get(acc) or {}).get("name", ""), "alias": (known.get(acc) or {}).get("alias", "")}
+            for acc, app in mail.boxes(store.workspace(wid)).items() if app in mail.EMAIL]
+
+
+def pick(boxes: list[dict], hint: str) -> str:
+    """The mailbox a block names (`from:`, a label or an address), else the first."""
+    hint = hint.strip().lower()
+    for b in boxes:
+        if hint and hint in (b["alias"].lower(), b["name"].lower(), b["id"].lower()):
+            return b["id"]
+    for b in boxes:
+        if hint and hint in b["name"].lower():
+            return b["id"]
+    return boxes[0]["id"] if boxes else ""
+
+
+def _find(t: dict, message: int, item: int) -> dict:
+    m = next((x for x in t["messages"] if x["id"] == message and x.get("emails")), None)
+    if m is None or not 0 <= item < len(m["emails"]):
+        raise KeyError(message)
+    return m
+
+
+def go(wid: str, tid: str, message: int, item: int, do: str, fields: dict, account: str = "", at: str = "") -> dict:
+    """Save the email as a draft in its mailbox (`draft`) or send it (`send`), as the owner left it. Returns the thread.
+
+    A reply (`reply` on the block) goes into its conversation; a new email starts one."""
+    if do not in ("draft", "send", "later", "unlater"):
+        raise ValueError("Say draft, send or later.")
+    if do == "later" and (_when(at) is None or _when(at) <= datetime.now(_when(at).tzinfo)):
+        raise ValueError("Pick a time in the future.")
+    e = {**_find(store.get_thread(wid, tid), message, item)["emails"][item]}
+    if e.get("sent"):
+        raise ValueError("This email has gone already.")
+    e |= {k: addresses(fields[k]) for k in ("to", "cc", "bcc") if k in fields}
+    e |= {k: str(fields[k]) for k in ("subject", "body") if k in fields}
+    e["subject"], e["body"] = " ".join(e["subject"].split())[:300], e["body"][:BODY_MAX]
+    if do == "unlater":
+        _queue(wid, tid, message, item, None)
+        return _done(wid, tid, message, item, {k: v for k, v in e.items() if k != "scheduled"}, "edit", e.get("account", ""))
+    if do == "later":  # kept as the owner left it, sent by the clock at that time
+        if not e.get("channel") and not e["to"]:
+            raise ValueError("Say who it goes to.")
+        _queue(wid, tid, message, item, at)
+        return _done(wid, tid, message, item, e | {"scheduled": at.strip()}, "edit", account if any(b["id"] == account for b in mailboxes(wid)) else "")
+    if e.get("channel"):  # a reply on LinkedIn: kept as the conversation's draft, or put in the outbox
+        if do == "draft":
+            mail.draft(wid, e["reply"], e["body"])
+        else:
+            mail.send(wid, e["reply"], "reply", [], [], e["body"])
+        return _done(wid, tid, message, item, e, do, "")
+    if not e["to"]:
+        raise ValueError("Say who it goes to.")
+    boxes = mailboxes(wid)
+    account = account if any(b["id"] == account for b in boxes) else pick(boxes, e.get("from", ""))
+    if not account:
+        raise ValueError("No mailbox is ticked in this workspace: tick one under Apps in its Preferences.")
+    app = next(b["app"] for b in boxes if b["id"] == account)
+    if do == "send" and e.get("reply"):
+        mail.send(wid, e["reply"], "all", bare(e["to"]), bare(e["cc"] + e["bcc"]), e["body"])
+    else:
+        svc = mail.SERVICES[app]
+        (svc.draft if do == "draft" else svc.compose)(account, bare(e["to"]), bare(e["cc"]), bare(e["bcc"]), e["subject"], e["body"])
+    return _done(wid, tid, message, item, e, do, account)
+
+
+def write(wid: str, do: str, fields: dict, account: str = "", at: str = "") -> dict:
+    """A new email the owner wrote themselves (no thread): saved as a draft or sent from a ticked mailbox, now or `later`."""
+    if do not in ("draft", "send", "later"):
+        raise ValueError("Say draft, send or later.")
+    if do == "later" and (_when(at) is None or _when(at) <= datetime.now(_when(at).tzinfo)):
+        raise ValueError("Pick a time in the future.")
+    to, cc, bcc = (addresses(fields.get(k)) for k in ("to", "cc", "bcc"))
+    if not to:
+        raise ValueError("Say who it goes to.")
+    subject, body = " ".join(str(fields.get("subject") or "").split())[:300], str(fields.get("body") or "")[:BODY_MAX]
+    boxes = mailboxes(wid)
+    if not any(b["id"] == account for b in boxes):
+        account = pick(boxes, "")
+    if not account:
+        raise ValueError("No mailbox is ticked in this workspace: tick one under Apps in its Preferences.")
+    if do == "later":  # kept in the queue with what it says, sent by the clock
+        with store.lock:
+            store.write_json(_later_path(wid), [*(store.read_json(_later_path(wid)) or []), {"tid": "", "message": 0, "item": 0, "at": at.strip(),
+                             "new": {"to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body, "account": account}}])
+        return {"account": account, "done": do}
+    svc = mail.SERVICES[next(b["app"] for b in boxes if b["id"] == account)]
+    (svc.draft if do == "draft" else svc.compose)(account, bare(to), bare(cc), bare(bcc), subject, body)
+    return {"account": account, "done": do}
+
+
+def _done(wid: str, tid: str, message: int, item: int, e: dict, do: str, account: str) -> dict:
+    with store.lock:  # read again: the thread may have moved while the mail went
+        t = store.get_thread(wid, tid)
+        m = _find(t, message, item)
+        stamp = {"sent": store.now()} if do == "send" else {"drafted": store.now()} if do == "draft" else {}
+        if do != "edit":
+            e = {k: v for k, v in e.items() if k not in ("scheduled", "failed")}
+        m["emails"][item] = {**e, "account": account or e.get("account", ""), **stamp}
+        if all(x.get("sent") or x.get("drafted") for x in m["emails"]):
+            t["needs_you"] = False
+        store.save_thread(t)
+    return t
+
+
+# ------------------------------------------------------------- later: sent by the clock
+
+def _later_path(wid: str):
+    return store.state_dir(wid) / "runs" / "later.json"
+
+
+def _queue(wid: str, tid: str, message: int, item: int, at: str | None) -> None:
+    """The emails waiting for their time: one line each, `at` None takes it out."""
+    with store.lock:
+        q = [x for x in (store.read_json(_later_path(wid)) or []) if (x["tid"], x["message"], x["item"]) != (tid, message, item)]
+        if at:
+            q.append({"tid": tid, "message": message, "item": item, "at": at.strip()})
+        store.write_json(_later_path(wid), q)
+
+
+def due(wid: str, now: datetime | None = None) -> int:
+    """Send the emails whose time has come, as the owner left them. One that fails is not tried again: the card says why."""
+    now, sent = now or datetime.now().astimezone(), 0
+    for x in list(store.read_json(_later_path(wid)) or []):
+        at = _when(x["at"])
+        if at is None or (at if at.tzinfo else at.astimezone()) > now:
+            continue
+        with store.lock:
+            store.write_json(_later_path(wid), [y for y in (store.read_json(_later_path(wid)) or []) if y != x])
+        if x.get("new"):
+            try:
+                write(wid, "send", x["new"], x["new"]["account"])
+                sent += 1
+            except Exception as exc:
+                print(f"The email of {wid} set for later was not sent: {exc}", file=sys.stderr)
+            continue
+        try:
+            e = store.get_thread(wid, x["tid"])["messages"]
+            go(wid, x["tid"], x["message"], x["item"], "send", {}, next((m["emails"][x["item"]].get("account", "") for m in e if m["id"] == x["message"]), ""))
+            sent += 1
+        except Exception as exc:
+            print(f"The email of {wid}/{x['tid']} was not sent: {exc}", file=sys.stderr)
+            try:
+                with store.lock:
+                    t = store.get_thread(wid, x["tid"])
+                    m = next(m for m in t["messages"] if m["id"] == x["message"])
+                    m["emails"][x["item"]] |= {"failed": str(exc)[:300]}
+                    m["emails"][x["item"]].pop("scheduled", None)
+                    store.save_thread(t)
+            except Exception:
+                pass
+    return sent

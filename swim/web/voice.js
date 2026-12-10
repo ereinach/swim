@@ -1,0 +1,406 @@
+'use strict';
+
+/* ------------------------------------------------------------------ voice
+   Talking with a thread out loud (docs/VOICE.md, swim/voice.py). Gemini Live is the ears and the mouth, the
+   thread's agent the brain and the hands. The page opens the Live session itself, over a WebSocket, with a
+   short-lived token the server mints (POST …/voice); the setup is locked in the token by the server.
+
+   Two parts:
+   - VoiceSession: the session, the microphone, the playback, the voice model's tools. It needs none of the rest of
+     this app, so the phone's web app starts it too: `SwimVoice.start({ wid, tid, onShow, onState, onCaption })`,
+     `SwimVoice.stop()`, `SwimVoice.mute(on)`, `SwimVoice.session`.
+   - The glue for this page: the Talk button in a thread's composer, and the pill that stays on screen while a
+     session is open, whatever page is shown (who is talking, mute, hang up; a click goes to the conversation).
+
+   The microphone needs a secure page: localhost, or HTTPS (on a phone, e.g. Tailscale Serve). */
+
+const VOICE_IN = 16000, VOICE_OUT = 24000, VOICE_POLL = 2000, VOICE_CHUNK = 1600;   /* 100 ms of the owner's speech a message */
+const VOICE_NOTE = '[Swim]';   /* what Swim itself tells the voice model starts with this; RULES says so */
+
+/* An AudioWorklet that takes the microphone at the device's rate down to 16 kHz, 16-bit, in 100 ms pieces. */
+const VOICE_WORKLET = `
+class Down extends AudioWorkletProcessor {
+  constructor() { super(); this.step = sampleRate / ${VOICE_IN}; this.at = 0; this.buf = new Int16Array(${VOICE_CHUNK}); this.n = 0; }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    for (; this.at < ch.length; this.at += this.step) {
+      const s = Math.max(-1, Math.min(1, ch[Math.floor(this.at)]));
+      this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      if (this.n === this.buf.length) { this.port.postMessage(this.buf.buffer, [this.buf.buffer]); this.buf = new Int16Array(${VOICE_CHUNK}); this.n = 0; }
+    }
+    this.at -= ch.length;
+    return true;
+  }
+}
+registerProcessor('swim-down', Down);`;
+
+function voiceB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function voicePcm(b64) {
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1), out = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 0x8000;
+  return out;
+}
+/* The projection the voice model names: its exact title, else the newest whose title holds the words. */
+function voicePick(list, title) {
+  const low = (s) => String(s || '').toLowerCase().trim(), want = low(title);
+  return list.slice().reverse().find((p) => low(p.title) === want)
+    || list.slice().reverse().find((p) => low(p.title).includes(want) || want.includes(low(p.title)));
+}
+
+/* ------------------------------------------------------------ the follow-up queue
+   The owner may talk about several subjects in one session. What comes back meanwhile (the agent's reply to an earlier
+   request, a thread it started in another project that is done or waits on the owner) is not said when it lands: it
+   waits in a queue and is given to the voice model at a lull, one at a time. These helpers need no page
+   (tests/desktop/voice.test.js). */
+const VOICE_LULL = 5000;   /* nobody spoke for this long: the subject at hand is over, a follow-up may come */
+const VOICE_SOON = 2000;   /* the same for what should not wait: the answer to what was just asked, an agent that needs the owner */
+const VOICE_GAP = 8000;    /* between two follow-ups, so they never come in a row without the owner's word */
+const VOICE_STATES = { reply: 'replied', done: 'is done', waiting: 'needs the owner to go on' };
+
+/* The follow-up to give now, or null: never while someone speaks, what should not wait first, else the oldest. */
+function voiceNext(queue, now, s) {
+  if (!queue.length || s.state !== 'listening' || now - (s.gaveAt || 0) < VOICE_GAP) return null;
+  const item = queue.find((q) => q.soon) || queue[0];
+  return now - Math.max(s.spokeAt || 0, s.saidAt || 0) >= (item.soon ? VOICE_SOON : VOICE_LULL) ? item : null;
+}
+/* What the voice model is told of one: who it is from, by name, what it is about, and who else waits. */
+function voiceFollowText(item, others = []) {
+  const from = item.project ? `${item.who} (project ${item.project})` : item.who;
+  const also = others.length ? `\nAlso waiting, for after: ${others.map((o) => `${o.who} on "${o.title}"`).join('; ')}.` : '';
+  return `Follow-up${item.away ? ' from while the owner was away' : ''}. ${from} ${VOICE_STATES[item.state] || item.state}, on "${item.title}": ${item.text}${also}`;
+}
+/* The threads followed, as news gives them (`follow`), set against what was known of each (`sigs`, key: state and
+   last reply): the queue with what came back since. One that moved again replaces what waited of it. When a session
+   opens (`first`), what is known is what an earlier session told (`told`, kept by the server): what came back while
+   the owner was away joins the queue, unless they read it on screen since (an agent that still needs them stays). */
+function voiceTrack(queue, sigs, follow, first) {
+  for (const f of follow || []) {
+    const sig = `${f.state}:${f.last}`;
+    if (first ? f.told === sig || !(f.unread || f.state === 'waiting') : sigs[f.key] === sig) { sigs[f.key] = sig; continue; }
+    sigs[f.key] = sig;
+    queue = queue.filter((q) => q.key !== f.key);
+    if (f.state === 'working' || !f.last) continue;
+    queue.push({ key: f.key, sig, who: f.agent, project: f.project, title: f.title, state: f.state, text: f.text, soon: f.state === 'waiting', away: !!first });
+  }
+  return queue;
+}
+
+class VoiceSession {
+  constructor({ wid, tid, base = '/api', onState, onCaption, onShow, onError } = {}) {
+    Object.assign(this, { wid, tid, base, onState, onCaption, onShow, onError });
+    this.state = 'idle';     /* idle, opening, listening, speaking, closed */
+    this.muted = false;
+    this.handle = '';        /* to carry the conversation on in a new connection */
+    this.heard = [];         /* the owner's words, as the session transcribed them */
+    this.asks = [];          /* ask_agent calls waiting for the agent's reply: { id, after } */
+    this.agent = 'the agent'; this.title = '';   /* the thread's agent, by its name (news gives it) */
+    this.queue = [];         /* follow-ups waiting for a lull (voiceNext) */
+    this.sigs = {};          /* what is known of each thread followed (voiceTrack) */
+    this.following = [];     /* those threads, as news last gave them */
+    this.spokeAt = 0; this.saidAt = 0; this.gaveAt = 0;   /* when the owner last spoke, the voice last did, a follow-up was last given */
+    this.told = new Set();   /* approvals the voice model was told about */
+    this.asked = {};         /* approval id: where the owner's words start after its question */
+    this.last = 0; this.activity = ''; this.toldAt = 0;
+    this.playing = []; this.until = 0;
+  }
+  async call(path, method = 'GET', body) {
+    const res = await fetch(this.base + path, { method, headers: { 'Content-Type': 'application/json', 'X-Swim': '1' },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.detail || res.statusText), { status: res.status });
+    return data;
+  }
+  set(state) { if (this.state !== state) { this.state = state; this.onState?.(state, this); } }
+  fail(err) { this.onError?.(err); this.stop(); }
+
+  /* Called from a click: a browser lets a page hear and speak only after one. */
+  async start() {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error('The microphone needs a secure page: open Swim on localhost, or over HTTPS (on a phone, e.g. Tailscale Serve).');
+    }
+    this.set('opening');
+    this.out = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: VOICE_OUT });
+    this.inCtx = new (window.AudioContext || window.webkitAudioContext)();
+    this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const url = URL.createObjectURL(new Blob([VOICE_WORKLET], { type: 'application/javascript' }));
+    await this.inCtx.audioWorklet.addModule(url);
+    URL.revokeObjectURL(url);
+    this.node = new AudioWorkletNode(this.inCtx, 'swim-down');
+    this.node.port.onmessage = (e) => this.speak(e.data);
+    this.inCtx.createMediaStreamSource(this.mic).connect(this.node);
+    const news = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=0`);
+    /* what was said before the session is in its instructions; replies no session told and the owner has not read are queued */
+    this.opened = news.last;
+    this.last = news.told != null && news.unread ? Math.min(news.told, news.last) : news.last;
+    this.agent = news.agent || this.agent; this.title = news.title || '';
+    this.following = news.follow || [];
+    this.queue = voiceTrack(this.queue, this.sigs, news.follow, true);
+    await this.connect();
+    this.poll = setInterval(() => this.look().catch(() => {}), VOICE_POLL);
+  }
+  async connect() {
+    const got = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice`, 'POST', { handle: this.handle });
+    this.ready = false;
+    const ws = this.ws = new WebSocket(`${got.url}?access_token=${encodeURIComponent(got.token)}`);
+    ws.onopen = () => ws.send(JSON.stringify({ setup: { ...got.setup, sessionResumption: this.handle ? { handle: this.handle } : {} } }));
+    ws.onmessage = async (e) => {
+      try { this.hear(JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text())); } catch (err) { console.warn('voice', err); }
+    };
+    ws.onclose = (e) => {
+      if (ws !== this.ws || this.state === 'closed') return;
+      if (this.handle && !this.again) { this.again = true; this.connect().catch((err) => this.fail(err)); return; }   /* the network dropped: once */
+      this.fail(new Error(e.reason ? `The voice session closed: ${e.reason}` : 'The voice session closed.'));
+    };
+  }
+  send(msg) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg)); }
+  speak(buf) {
+    if (!this.ready || this.muted) return;
+    this.send({ realtimeInput: { audio: { data: voiceB64(buf), mimeType: `audio/pcm;rate=${VOICE_IN}` } } });
+  }
+  note(text) { this.send({ realtimeInput: { text: `${VOICE_NOTE} ${text}` } }); }
+
+  hear(msg) {
+    if (msg.setupComplete) { this.ready = true; this.again = false; this.set('listening'); }
+    if (msg.sessionResumptionUpdate?.resumable && msg.sessionResumptionUpdate.newHandle) this.handle = msg.sessionResumptionUpdate.newHandle;
+    if (msg.goAway) {   /* the connection ends soon: carry on in a new one */
+      const old = this.ws;
+      this.connect().then(() => old.close()).catch((err) => this.fail(err));
+    }
+    const sc = msg.serverContent;
+    if (sc) {
+      if (sc.interrupted) this.hush();
+      for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) this.play(voicePcm(p.inlineData.data));
+      if (sc.inputTranscription?.text) { this.spokeAt = Date.now(); this.heard.push(sc.inputTranscription.text); this.onCaption?.('you', sc.inputTranscription.text); }
+      if (sc.outputTranscription?.text) this.onCaption?.('voice', sc.outputTranscription.text);
+    }
+    for (const c of msg.toolCall?.functionCalls || []) this.tool(c).catch((err) => this.reply(c, { error: err.message }));
+  }
+  play(samples) {
+    const buf = this.out.createBuffer(1, samples.length, VOICE_OUT);
+    buf.copyToChannel(samples, 0);
+    const src = this.out.createBufferSource();
+    src.buffer = buf; src.connect(this.out.destination);
+    const at = Math.max(this.out.currentTime, this.until);
+    src.start(at); this.until = at + buf.duration;
+    this.playing.push(src);
+    src.onended = () => { this.playing = this.playing.filter((s) => s !== src); if (!this.playing.length && this.state === 'speaking') { this.saidAt = Date.now(); this.set('listening'); } };
+    this.set('speaking');
+  }
+  hush() {   /* the owner cut it off */
+    for (const s of this.playing) { try { s.stop(); } catch { /* already over */ } }
+    this.playing = []; this.until = 0;
+    if (this.state === 'speaking') { this.saidAt = Date.now(); this.set('listening'); }
+  }
+  reply(c, result, scheduling) {
+    this.send({ toolResponse: { functionResponses: [{ id: c.id, name: c.name, response: scheduling ? { result, scheduling } : { result } }] } });
+  }
+
+  /* The voice model's tools (TOOLS in voice.py). */
+  async tool(c) {
+    const a = c.args || {}, here = `/ws/${this.wid}/threads/${this.tid}`;
+    if (c.name === 'ask_agent') {
+      const r = await this.call(`${here}/voice/ask`, 'POST', { text: a.text || '' });
+      this.asks.push({ id: c.id, name: c.name, after: r.sent });   /* answered with the agent's reply, in look() */
+      return;
+    }
+    if (c.name === 'follow_ups') {   /* asked for: the whole queue goes now, and nothing of it is said twice */
+      const waiting = this.queue.map((q) => ({ from: q.who, project: q.project || undefined, about: q.title, state: VOICE_STATES[q.state], said: q.text }));
+      const working = this.following.filter((f) => f.state === 'working').map((f) => ({ from: f.agent, project: f.project, about: f.title }));
+      if (this.asks.length) working.push({ from: this.agent, about: 'what the owner last asked' });
+      for (const q of this.queue) if (q.ask) this.reply(q.ask, 'Given with follow_ups.', 'SILENT');
+      const given = this.queue;
+      this.queue = []; this.tell(given); this.gaveAt = Date.now(); this.onState?.(this.state, this);
+      return this.reply(c, { waiting, working });
+    }
+    if (c.name === 'look_up') {
+      const r = await this.call(`/ws/${this.wid}/voice/look_up`, 'POST', { query: a.query || '' });
+      return this.reply(c, r.found.length ? r.found : 'Nothing in the knowledge base or the history.', 'WHEN_IDLE');
+    }
+    if (c.name === 'show') {
+      const p = voicePick(this.projections || [], a.title);
+      if (!p) return this.reply(c, `No projection called "${a.title}". There are: ${(this.projections || []).map((x) => x.title).join(', ') || 'none'}.`);
+      this.onShow?.(p);
+      return this.reply(c, `On the projector: ${p.title}.`);
+    }
+    if (c.name === 'answer_approval') {
+      const from = this.asked[a.id] ?? this.heard.length;
+      const r = await this.call(`${here}/voice/approvals/${encodeURIComponent(a.id || '')}`, 'POST', { transcript: this.heard.slice(from).join(' ') });
+      return this.reply(c, r.say);
+    }
+    this.reply(c, { error: `no tool ${c.name}` });
+  }
+
+  /* What the agent did since: its replies and what it started elsewhere join the queue, the approvals it waits on
+     are put to the owner at once. Then the queue gives one follow-up, when there is a lull. */
+  async look() {
+    if (!this.ready) return;
+    const n = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=${this.last}`);
+    this.projections = n.projections;
+    const who = this.agent = n.agent || this.agent, before = this.queue.length;
+    for (const r of n.replies) {
+      const ask = this.asks.find((x) => x.after < r.id);
+      if (ask) this.asks = this.asks.filter((x) => x !== ask);
+      /* the answer to the last thing asked is on the subject at hand; asked something else since, it waits for a lull */
+      this.queue.push({ key: `own:${r.id}`, id: r.id, away: r.id <= this.opened, who, title: this.title, state: 'reply', text: r.text, ask, soon: !!ask && !this.asks.length });
+    }
+    this.last = Math.max(this.last, n.last);
+    this.following = n.follow || [];
+    this.queue = voiceTrack(this.queue, this.sigs, n.follow);
+    for (const a of n.approvals) {
+      if (this.told.has(a.id)) continue;
+      this.told.add(a.id); this.asked[a.id] = this.heard.length;   /* only what the owner says after the question counts */
+      this.note(a.word
+        ? `Approval ${a.id}: ${who} wants to use ${a.tool}${a.what ? `: ${a.what}` : ''}. Its word is "${a.word}". Ask the owner to say it to allow it, in their own language, and say the word exactly as written.`
+        : `Approval ${a.id}: ${who} wants to use ${a.tool}. It has no word: the owner answers it on screen.`);
+    }
+    const item = voiceNext(this.queue, Date.now(), this);
+    if (item) {
+      this.queue = this.queue.filter((q) => q !== item); this.gaveAt = Date.now();
+      const text = voiceFollowText(item, this.queue);
+      if (item.ask) this.reply(item.ask, text, 'WHEN_IDLE'); else this.note(text);
+      this.tell([item]);
+    }
+    if (item || this.queue.length !== before) this.onState?.(this.state, this);
+    const busy = n.running && n.activity && n.activity !== this.activity;
+    if (busy && Date.now() - this.toldAt > 20000 && this.state === 'listening') {   /* a few words now and then, not every step */
+      this.note(`${who} is at: ${n.activity}. Say it only if it helps the owner.`);
+      this.toldAt = Date.now();
+    }
+    if (n.activity) this.activity = n.activity;
+  }
+  /* Given to the voice model: the server keeps it, so it is not given again, in this session or the next. */
+  tell(items) {
+    const own = this.queue.filter((q) => q.id).map((q) => q.id), follow = {};
+    for (const q of items) if (q.sig) follow[q.key] = q.sig;
+    const last = items.some((q) => q.id) ? (own.length ? Math.min(...own) - 1 : this.last) : undefined;
+    this.call(`/ws/${this.wid}/threads/${this.tid}/voice/told`, 'POST', { last, follow }).catch(() => {});
+  }
+  mute(on) { this.muted = on; this.mic?.getAudioTracks().forEach((t) => { t.enabled = !on; }); this.onState?.(this.state, this); }
+  stop() {
+    if (this.state === 'closed') return;
+    this.set('closed');
+    clearInterval(this.poll);
+    this.hush();
+    try { this.ws?.close(); } catch { /* gone */ }
+    this.mic?.getTracks().forEach((t) => t.stop());
+    this.inCtx?.close().catch(() => {}); this.out?.close().catch(() => {});
+    this.call(`/ws/${this.wid}/threads/${this.tid}/voice`, 'DELETE').catch(() => {});
+  }
+}
+
+/* For this page, and for the phone's web app. */
+const SwimVoice = window.SwimVoice = {
+  session: null,
+  async start(opts) {
+    SwimVoice.stop();
+    const s = SwimVoice.session = new VoiceSession(opts);
+    try { await s.start(); } catch (err) { s.stop(); if (SwimVoice.session === s) SwimVoice.session = null; throw err; }
+    return s;
+  },
+  stop() { SwimVoice.session?.stop(); SwimVoice.session = null; },
+  mute(on) { SwimVoice.session?.mute(on); },
+  available: async (wid, base = '/api') => (await fetch(`${base}/ws/${wid}/voice`, { headers: { 'X-Swim': '1' } })).json(),
+};
+
+/* --------------------------------------------------------- this page's glue */
+const VOICE_MIC = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const voiceLive = () => SwimVoice.session && SwimVoice.session.state !== 'closed' ? SwimVoice.session : null;
+
+/* Where the Talk button shows: in a thread, and wherever the chat starts one (a new thread, a sub-thread, the small
+   chat of a workspace's pages), which it then starts by voice. Not on a mail, whose quote goes with what is typed. */
+function voiceCan() {
+  if (S.route.page === 'thread') return true;
+  const m = typeof chatMode === 'function' ? chatMode() : null;
+  return !!(m && !m.quote);
+}
+/* The thread a Talk button starts where there is none yet (dock.js's chat): what was typed goes as its first message,
+   else the owner says it. The phone's page defines this again. */
+function voiceNewTarget() {
+  const m = chatMode(), text = $('#say').value.trim(), files = F.files.filter((f) => f.id).flatMap((f) => [f.id, ...(f.more || [])]);
+  return {
+    wid: S.route.wid,
+    body: { text, files, parent: m.parent, model: F.model, effort: F.effort, ...(m.parent ? {} : { agent: F.agent }) },
+    done: (t) => {
+      $('#say').value = ''; grow($('#say')); clearFiles(); keepDraft(S.dkey, ''); F.model = ''; F.effort = ''; F.agent = '';
+      go(`#/w/${t.workspace}/t/${t.id}`);
+    },
+  };
+}
+
+/* Called by chat() in dock.js: the Talk button shows in the composer. */
+function voiceComposer(inThread) {
+  let b = $('#saytalk');
+  if (!b) {
+    b = document.createElement('button');
+    b.type = 'button'; b.id = 'saytalk'; b.className = 'talk'; b.innerHTML = VOICE_MIC;
+    $('#saysend').before(b);
+    b.onclick = () => guard(voiceToggle);
+  }
+  b.hidden = !inThread;
+  const s = voiceLive(), here = s && s.tid === S.route.arg && s.wid === S.route.wid;
+  b.classList.toggle('on', !!here);
+  b.title = here ? 'Hang up' : S.route.page === 'thread' ? 'Talk with this thread' : 'Start a thread by voice';
+  b.setAttribute('aria-label', b.title);
+}
+async function voiceToggle() {
+  const s = voiceLive();
+  let wid = S.route.wid, tid = ['thread', 'zero'].includes(S.route.page) ? S.route.arg || '' : '';   /* the phone's Zero chat is 'zero' */
+  if (s && tid && s.wid === wid && s.tid === tid) { SwimVoice.stop(); return voiceDraw(); }
+  const fresh = !tid ? voiceNewTarget() : null;   /* no thread yet: one is started, and the talk is with it */
+  if (fresh) wid = fresh.wid;
+  const st = await SwimVoice.available(wid);
+  if (!st.key) throw new Error('Add a Gemini API key, named GEMINI_API_KEY, in Settings → Keys, to talk with a thread.');
+  let title = (S.thread && S.thread.id === tid && S.thread.title) || 'this thread';
+  if (fresh) {
+    const t = await api(`/ws/${wid}/threads`, 'POST', { ...fresh.body, voice: true });
+    tid = t.id; title = t.messages.length ? t.title : 'New thread';
+    fresh.done(t);
+  }
+  VOICE_UI.title = title; VOICE_UI.wid = wid; VOICE_UI.tid = tid; VOICE_UI.caption = '';
+  await SwimVoice.start({
+    wid, tid,
+    onState: () => voiceDraw(),
+    onCaption: (who, text) => { VOICE_UI.caption = who === VOICE_UI.who ? VOICE_UI.caption + text : text; VOICE_UI.who = who; voiceDraw(); },
+    onShow: (p) => {
+      if (S.route.page !== 'thread' || S.route.arg !== tid) go(`#/w/${wid}/t/${tid}`);
+      const full = (S.thread?.projections || []).find((x) => x.id === p.id) || p;
+      setTimeout(() => openProjection(full), S.route.arg === tid ? 0 : 400);
+    },
+    onError: (err) => { alert(err.message); voiceDraw(); },
+  });
+  voiceDraw();
+}
+const VOICE_UI = { title: '', wid: '', tid: '', caption: '', who: '' };
+const VOICE_SAYS = { opening: 'Connecting…', listening: 'Listening', speaking: 'Speaking' };
+function voiceDraw() {
+  const s = voiceLive();
+  let pill = $('#voicepill');
+  if (!s) { pill?.remove(); voiceComposer(voiceCan()); return; }
+  if (!pill) {
+    pill = document.createElement('div');
+    pill.id = 'voicepill'; pill.setAttribute('role', 'status');
+    document.body.append(pill);
+    pill.onclick = (e) => {
+      const b = e.target.closest('[data-voice]');
+      if (!b) return go(`#/w/${VOICE_UI.wid}/t/${VOICE_UI.tid}`);
+      e.stopPropagation();
+      if (b.dataset.voice === 'mute') SwimVoice.mute(!s.muted);
+      else { SwimVoice.stop(); }
+      voiceDraw();
+    };
+  }
+  pill.className = `voicepill ${s.state}${s.muted ? ' muted' : ''}`;
+  pill.innerHTML = `<span class="dot" aria-hidden="true"></span>
+    <span class="who"><b>${esc(VOICE_UI.title)}</b><small>${esc(s.muted ? 'Muted' : VOICE_SAYS[s.state] || '')}${s.queue.length ? ` · ${s.queue.length} follow-up${s.queue.length > 1 ? 's' : ''} waiting` : ''}${VOICE_UI.caption ? ' · ' + esc(VOICE_UI.caption.slice(-90)) : ''}</small></span>
+    <button type="button" data-voice="mute" title="${s.muted ? 'Unmute' : 'Mute'}" aria-label="${s.muted ? 'Unmute' : 'Mute'}">${VOICE_MIC}</button>
+    <button type="button" class="end" data-voice="end" title="Hang up" aria-label="Hang up">×</button>`;
+  voiceComposer(voiceCan());
+}

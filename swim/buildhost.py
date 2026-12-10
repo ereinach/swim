@@ -1,0 +1,236 @@
+"""The build machine: another computer of the owner's where a workspace's agents build and run what this one cannot
+(a macOS app, with Swim on a Linux server). Per workspace, off until the owner sets it in Preferences (`buildhost` in
+workspace.json: `host`, `user`, `allow`).
+
+`run` copies the thread's folder there (rsync, less what git ignores, to `swim-builds/<workspace>/<thread>/`: the
+machine keeps its build caches between runs), runs one command in it over SSH and gives back its output. A command
+that starts with one of the owner's `allow` lines runs at once; any other is put to the owner in the thread first,
+each time (`permissions.owner_says`).
+
+Swim has a key of its own for this (`$SWIM_HOME/buildhost_ed25519`), and the machine lets that key do one thing: call
+the gate (`GATE`, installed there by the owner with `install`), which takes a copy into `swim-builds/` or a command
+run from a thread's folder there, logs each, and refuses the rest. An agent never gets a shell: gate.py puts any
+command of its own that names the key to the owner. Standard library only; needs `ssh` and `rsync` on both sides.
+"""
+from __future__ import annotations
+
+import base64
+import os
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+from . import permissions, store
+
+KEY = "buildhost_ed25519"
+ROOT = "swim-builds"
+MOST = 20_000  # characters of output given back: its end, where a build says what failed
+RISK = "It runs on your other computer, and is not one of the commands you allowed there."
+DEFAULT_ALLOW = ["cargo build", "cargo check", "cargo test", "cargo clippy", "swift build", "swift test", "xcodebuild", "open "]
+SSH = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-o", "IdentitiesOnly=yes"]
+
+# What the key may do on the machine. POSIX sh: it runs on macOS and Linux alike.
+GATE = r"""#!/bin/sh
+# Swim's gate (swim/buildhost.py): the one thing Swim's key may run on this computer.
+ROOT="$HOME/swim-builds"
+cmd="$SSH_ORIGINAL_COMMAND"
+mkdir -p "$ROOT" "$HOME/.swim-build"
+echo "$(date '+%F %T') $cmd" >> "$HOME/.swim-build/log"
+no() { echo "Swim's gate refused: $1" >&2; exit 1; }
+set -f
+case "$cmd" in
+  swim-ping) echo "ok $(uname -s) $(uname -m)"; exit 0 ;;
+  "rsync --server "*)
+    case "$cmd" in *..*|*\;*|*\&*|*\|*|*\`*|*\$*|*\<*|*\>*) no "not a plain copy" ;; esac
+    dest="${cmd##* }"
+    case "$dest" in swim-builds/?*) ;; *) no "a copy goes into swim-builds/ only" ;; esac
+    mkdir -p "$HOME/$dest"; cd "$HOME" || exit 1
+    exec $cmd ;;
+  "swim-run "*)
+    set -- $cmd
+    case "$2" in ""|/*|*..*|*[!A-Za-z0-9._/-]*) no "not a thread's folder" ;; esac
+    cd "$ROOT/$2" 2>/dev/null || no "no such folder: copy first"
+    line=$(printf %s "$3" | base64 -d 2>/dev/null || printf %s "$3" | base64 -D) || no "unreadable command"
+    exec "${SHELL:-/bin/sh}" -lc "$line" ;;
+  *) no "only Swim's copies and runs" ;;
+esac
+"""
+
+
+class Unset(RuntimeError):
+    """The workspace has no build machine, or it cannot be reached."""
+
+
+def _home() -> Path:
+    return Path(os.environ.get("SWIM_HOME", "~/.swim")).expanduser()
+
+
+def key(make: bool = True) -> Path:
+    """Swim's own key for build machines, made the first time it is needed."""
+    path = _home() / KEY
+    if make and not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "swim-build", "-f", str(path)], check=True,
+                       capture_output=True)
+    return path
+
+
+def config(ws: dict) -> dict:
+    got = ws.get("buildhost") or {}
+    return {"host": got.get("host", ""), "user": got.get("user", ""), "allow": list(got.get("allow") or [])}
+
+
+def clean(body: dict) -> dict:
+    """What the owner typed, checked: a host and a user that are plain names, and the commands allowed, one a line."""
+    host, user = str(body.get("host") or "").strip(), str(body.get("user") or "").strip()
+    if host and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", host):
+        raise ValueError("a host is a name or an address, such as my-mac or 100.64.0.2")
+    if user and not re.fullmatch(r"[A-Za-z0-9._-]+", user):
+        raise ValueError("a user is the short name of the account on that machine")
+    allow = body.get("allow")
+    allow = allow.splitlines() if isinstance(allow, str) else list(allow or [])
+    return {"host": host, "user": user, "allow": [a.strip() for a in allow if a.strip()][:40]}
+
+
+def install() -> str:
+    """What the owner pastes once in a terminal of the build machine: the gate, and the key allowed to call it only.
+    One pipe into `sh`, so it reads the same in any shell the owner uses there (zsh, bash, fish)."""
+    public = key().with_suffix(".pub").read_text().strip()
+    script = f"""set -e
+mkdir -p "$HOME/.swim-build" "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+cat > "$HOME/.swim-build/gate.sh" <<'SWIM_GATE_END'
+{GATE}SWIM_GATE_END
+chmod 700 "$HOME/.swim-build/gate.sh"
+keys="$HOME/.ssh/authorized_keys"
+touch "$keys"
+grep -v ' swim-build$' "$keys" > "$keys.swim" || true
+echo "command=\\"$HOME/.swim-build/gate.sh\\",restrict {public}" >> "$keys.swim"
+mv "$keys.swim" "$keys"
+chmod 600 "$keys"
+echo 'Swim may now build here.'
+"""
+    return f"echo {base64.b64encode(script.encode()).decode()} | base64 --decode | sh"
+
+
+def _target(cfg: dict) -> str:
+    if not cfg["host"] or not cfg["user"]:
+        raise Unset("This workspace has no build machine: the owner sets one in its Preferences, under Access.")
+    return f"{cfg['user']}@{cfg['host']}"
+
+
+def _ssh(cfg: dict, remote: str, timeout: float) -> subprocess.CompletedProcess:
+    return subprocess.run(["ssh", "-i", str(key()), *SSH, _target(cfg), remote], capture_output=True, text=True,
+                          timeout=timeout, errors="replace")
+
+
+def check(ws: dict) -> dict:
+    """Whether the machine answers Swim's gate: {ok, says}."""
+    cfg = config(ws)
+    try:
+        r = _ssh(cfg, "swim-ping", 20)
+    except Unset as why:
+        return {"ok": False, "says": str(why)}
+    except (subprocess.TimeoutExpired, OSError) as why:
+        return {"ok": False, "says": f"No answer from {cfg['host']}: {why}"}
+    if r.returncode == 0 and r.stdout.startswith("ok"):
+        return {"ok": True, "says": r.stdout.strip()[3:]}
+    said = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no answer"]
+    return {"ok": False, "says": said[0][:300]}
+
+
+def allowed(cfg: dict, command: str) -> bool:
+    """A command the owner allowed: it starts with one of their lines, and is one command (nothing chained to it)."""
+    if re.search(r"[;&|`\n]|\$\(|>|<", command):
+        return False
+    return any(command == a.strip() or command.startswith(a if a.endswith(" ") else a + " ") for a in cfg["allow"])
+
+
+def _place(wid: str, tid: str) -> str:
+    return f"{re.sub(r'[^A-Za-z0-9._-]', '_', wid)}/{re.sub(r'[^A-Za-z0-9._-]', '_', tid)}"
+
+
+def excludes(src: Path) -> list[str]:
+    """What git ignores in `src`, as rsync's own rules: its .gitignore files read here and passed one by one. The
+    Mac's rsync (openrsync) does not read a .gitignore itself, and what is ignored must be kept there: build caches
+    are made on that machine only. Git lets the last rule that matches win, rsync the first: so they go reversed."""
+    try:
+        r = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "--", ".gitignore", "*/.gitignore"], cwd=src,
+                           capture_output=True, text=True, timeout=30)
+        files = [f for f in r.stdout.splitlines() if f] if r.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        files = []
+    if not files and (src / ".gitignore").is_file():
+        files = [".gitignore"]
+    rules: list[str] = []
+    for name in sorted(files, key=lambda f: f.count("/")):
+        base = "/" + name[:-len(".gitignore")]  # "/" at the root, "/app/" below
+        try:
+            lines = (src / name).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            keep = line.startswith("!")
+            pat = line[1:] if keep else line
+            flag = "--include=" if keep else "--exclude="
+            if "/" in pat.rstrip("/"):  # a slash inside: from that .gitignore's folder
+                rules.append(flag + base + pat.lstrip("/"))
+            elif base == "/":  # a bare name: anywhere
+                rules.append(flag + pat)
+            else:
+                rules += [flag + base + pat, flag + base + "**/" + pat]
+    return rules[::-1]
+
+
+def copy(cfg: dict, src: Path, place: str) -> None:
+    """The thread's folder as it stands, to the machine: what git ignores stays here, and stays there (its caches)."""
+    r = subprocess.run(["rsync", "-az", "--delete", "--exclude=.git", "--exclude=.swim", *excludes(src),
+                        "-e", shlex.join(["ssh", "-i", str(key()), *SSH]), f"{src}/", f"{_target(cfg)}:{ROOT}/{place}/"],
+                       capture_output=True, text=True, timeout=900, errors="replace")
+    if r.returncode != 0:
+        raise Unset("The copy to the build machine failed: " + ((r.stderr or r.stdout).strip()[-400:] or "no reason given"))
+
+
+def run(wid: str, tid: str, command: str, timeout: float = 1800) -> dict:
+    """Copy the thread's folder to the build machine and run one command in it. An agent's command the owner did
+    not allow waits for their answer in the thread. Gives {ok, code, output, where}, or {error} when refused."""
+    command = str(command or "").strip()
+    if not command:
+        raise ValueError("command: what to run in the thread's folder on the build machine")
+    cfg = config(store.workspace(wid))
+    _target(cfg)
+    t = store.get_thread(wid, tid)
+    if not allowed(cfg, command):
+        why = permissions.owner_says(wid, tid, "Build machine", f"{command}\non {cfg['host']}", RISK)
+        if why:
+            return {"error": why, "refused": True}
+    place = _place(wid, tid)
+    copy(cfg, store.thread_dir(wid, t), place)
+    line = base64.b64encode(command.encode()).decode()
+    try:
+        r = _ssh(cfg, f"swim-run {place} {line}", timeout)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "code": None, "output": f"Still running after {int(timeout)} seconds: stopped waiting.", "where": place}
+    out = (r.stdout + ("\n" + r.stderr if r.stderr.strip() else "")).strip()
+    return {"ok": r.returncode == 0, "code": r.returncode, "output": out[-MOST:], "cut": len(out) > MOST,
+            "where": f"~/{ROOT}/{place} on {cfg['host']}"}
+
+
+def prompt(wid: str) -> str:
+    """What an agent is told, in a workspace that has a build machine."""
+    cfg = config(store.workspace(wid))
+    if not cfg["host"] or not cfg["user"]:
+        return ""
+    allow = ", ".join(f"`{a.strip()}`" for a in cfg["allow"]) or "none"
+    return f"""
+## The build machine
+This computer cannot build or run everything (a macOS app, for one). The owner's other computer, `{cfg['host']}`, can: Swim copies your working directory there as it stands (less what git ignores) and runs one command in it.
+- `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/build" -d '{{"command": "cargo build"}}'` gives `ok`, `code` and `output` (its end, where a build says what failed). It may take minutes: give the call time.
+- Allowed without asking: {allow}. One command at a time, nothing chained (`;`, `&&`, `|`, `>`). Any other command waits for the owner's answer in this thread; refused, do not get it done another way.
+- What it builds stays there, in the folder `where` names: to show the owner the app, open it there (`open <path to the .app>`), and say so. You do not see its screen.
+- Never reach that computer yourself (ssh, scp, rsync): only through this call.
+"""

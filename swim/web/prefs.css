@@ -1,0 +1,8 @@
+/* Preferences (prefs.js): the tabs under the title. Settings is Zero's Preferences. */
+.ptabs { display: flex; flex-wrap: wrap; gap: 28px; border-bottom: 1px solid var(--line); }
+.ptabs button { min-height: 36px; padding: 0 0 8px; color: var(--mu); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.ptabs button.on { color: var(--fg); font-weight: 500; border-bottom-color: var(--ac); }
+.ptabs button:hover { color: var(--fg); }
+
+/* the ▾ beside a button that opens a sign-in: the browser to open it in */
+.line > .fix.via { margin-left: -14px; padding: 0 2px; }
