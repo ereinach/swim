@@ -17,11 +17,13 @@ const brandIcon = (d) => `<svg viewBox="0 0 24 24" width="13" height="13" aria-h
 const GMAIL_ICON = brandIcon('M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z');
 const OUTLOOK_ICON = brandIcon('M7.88 12.04q0 .45-.11.87-.1.41-.33.74-.22.33-.58.52-.37.2-.87.2t-.85-.2q-.35-.21-.57-.55-.22-.33-.33-.75-.1-.42-.1-.86t.1-.87q.1-.43.34-.76.22-.34.59-.54.36-.2.87-.2t.86.2q.35.21.57.55.22.34.31.77.1.43.1.88zM24 12v9.38q0 .46-.33.8-.33.32-.8.32H7.13q-.46 0-.8-.33-.32-.33-.32-.8V18H1q-.41 0-.7-.3-.3-.29-.3-.7V7q0-.41.3-.7Q.58 6 1 6h6.5V2.55q0-.44.3-.75.3-.3.75-.3h12.9q.44 0 .75.3.3.3.3.75V10.85l1.24.72h.01q.1.07.18.18.07.12.07.25zm-6-8.25v3h3v-3zm0 4.5v3h3v-3zm0 4.5v1.83l3.05-1.83zm-5.25-9v3h3.75v-3zm0 4.5v3h3.75v-3zm0 4.5v2.03l2.41 1.5 1.34-.8v-2.73zM9 3.75V6h2l.13.01.12.04v-2.3zM5.98 15.98q.9 0 1.6-.3.7-.32 1.19-.86.48-.55.73-1.28.25-.74.25-1.61 0-.83-.25-1.55-.24-.71-.71-1.24t-1.15-.83q-.68-.3-1.55-.3-.92 0-1.64.3-.71.3-1.2.85-.5.54-.75 1.3-.25.74-.25 1.63 0 .85.26 1.56.26.72.74 1.23.48.52 1.17.81.69.3 1.56.3zM7.5 21h12.39L12 16.08V17q0 .41-.3.7-.29.3-.7.3H7.5zm15-.13v-7.24l-5.9 3.54Z');
 const LINKEDIN_MARK = brandIcon('M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z');
-const mailIcon = (c) => c.app === 'linkedin' ? LINKEDIN_MARK : c.app === 'outlook' ? OUTLOOK_ICON : GMAIL_ICON;
+/* WhatsApp's: a speech bubble with a tail, drawn here. */
+const WHATSAPP_MARK = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.6a6.4 6.4 0 0 0-5.5 9.7L1.6 14.4l3.2-.9A6.4 6.4 0 1 0 8 1.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.8 5.2c.3-.3.7-.3.9 0l.6 1.1c.1.3 0 .5-.2.7l-.3.3c.4.9 1.1 1.6 2 2l.3-.3c.2-.2.5-.3.7-.2l1.1.6c.3.2.3.6 0 .9-.6.6-1.5.7-2.3.3A6 6 0 0 1 5.5 7.5c-.4-.8-.3-1.7.3-2.3z" fill="currentColor"/></svg>';
+const mailIcon = (c) => c.app === 'linkedin' ? LINKEDIN_MARK : c.app === 'whatsapp' ? WHATSAPP_MARK : c.app === 'outlook' ? OUTLOOK_ICON : GMAIL_ICON;
 const MAIL_WHY = { contact: 'In your contacts', reply: 'Replies to you', 'placed:you': 'Placed here by you', 'placed:step': 'Placed here by the sort', rest: 'Not taken by another workspace' };
 const mailWhy = (w) => MAIL_WHY[w] || (String(w).startsWith('filter:') ? 'Let in by a filter' : '');
 const mailWho = (p) => p.name ? `${esc(p.name)} <span class="mu">&lt;${esc(p.address)}&gt;</span>` : esc(p.address);
-const mailService = (m) => ({ outlook: 'Outlook', linkedin: 'LinkedIn' })[m.app] || 'Gmail';
+const mailService = (m) => ({ outlook: 'Outlook', linkedin: 'LinkedIn', whatsapp: 'WhatsApp' })[m.app] || 'Gmail';
 
 const FUNNEL_ICON = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></svg>';
 
@@ -58,8 +60,7 @@ function mailBarWire() {
    asks: the owner's answer is what mail belongs here (`mail_about`), and the sort runs again with it. */
 async function mailAbout(wid) {
   const s = await api(`/ws/${wid}/mail?limit=0`);   /* the status alone */
-  let box = $('#mailmodal');
-  if (!box) { box = document.createElement('div'); box.id = 'mailmodal'; document.body.appendChild(box); }
+  const box = overlay('mailmodal');
   box.innerHTML = `<form class="mailsheet small mailform" role="dialog" aria-modal="true" aria-labelledby="mailtitle">
     <h2 id="mailtitle">What mail belongs here?</h2>
     <p class="note">${esc(s.need || 'Say what this workspace covers, so the nightly sort brings in only mail about it.')}</p>
@@ -280,12 +281,13 @@ function mailReplyWire(c) {
   }); };
 }
 
-/* A reply in a LinkedIn conversation: a draft first (the owner's, or one an agent wrote), kept as it is typed; Send
-   asks to confirm, then the desktop app sends it at its next look, through the sign-in it was read with. */
+/* A reply in a LinkedIn or WhatsApp conversation: a draft first (the owner's, or one an agent wrote), kept as it is typed;
+   Send asks to confirm, then the desktop app sends it at once (or at its next look), through the sign-in it was read
+   with. WhatsApp's is opened in the Mac's app with the text typed in: the owner presses Enter there. */
 function mailDraftBar(c, last) {
   const d = c.draft, waiting = (c.outbox || []).filter((o) => o.state === 'waiting'), failed = (c.outbox || []).filter((o) => o.state === 'failed');
   return `<div class="mailreply maildraft">
-    ${waiting.map((o) => `<div class="mu">Sending: “${esc(o.text.slice(0, 120))}”. The desktop app sends it within a minute.</div>`).join('')}
+    ${waiting.map((o) => `<div class="mu">Sending: “${esc(o.text.slice(0, 120))}”. ${last.app === 'whatsapp' ? 'WhatsApp opens on the Mac with it typed in: press Enter there.' : 'The desktop app sends it within a minute.'}</div>`).join('')}
     ${failed.slice(-1).map((o) => `<div style="color:var(--adv)">Not sent: ${esc(o.error || 'the service refused it')}. It is back as a draft below.</div>`).join('')}
     <form class="mailform"><textarea name="text" rows="5" placeholder="Write a reply to ${esc(mailService(last))}" aria-label="Reply">${esc(d ? d.text : '')}</textarea>
       <div class="inline"><button class="pill" type="submit">Send</button><span class="mu mailerr">${d ? (d.by === 'agent' ? `Drafted by ${esc(agentName())}: read it before sending.` : 'Draft saved.') : ''}</span></div></form></div>`;
@@ -313,6 +315,7 @@ function mailDraftWire(c, last) {
         if (!text) return;
         clearTimeout(timer);
         await api(url('send'), 'POST', { do: 'reply', to: [], text });
+        if (DESK && DESK.sessions) DESK.sessions.look().catch(() => {});   /* goes now, not at the next minute */
         await mail(true);
       });
     }, 1000);
@@ -441,8 +444,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-mailout]');
   if (!b) return;
   const row = b.parentElement.querySelector('.mailrow');
-  let box = $('#mailmodal');
-  if (!box) { box = document.createElement('div'); box.id = 'mailmodal'; document.body.appendChild(box); }
+  const box = overlay('mailmodal');
   ML.open = true;
   box.innerHTML = `<div class="mailsheet" role="dialog" aria-modal="true" aria-labelledby="mailouttitle">
     <div class="mailtop"><h2 id="mailouttitle" style="margin:0">Filter out</h2><button class="icon" id="mailx" aria-label="Close">×</button></div>
@@ -472,8 +474,7 @@ async function mailOpen(wid, start, got) {
   const s = got || await api(`/ws/${wid}/mail/triage`);
   ML.cards = s.cards; ML.at = 0; ML.wid = wid;
   if (!ML.cards.length) return;
-  let box = $('#mailmodal');
-  if (!box) { box = document.createElement('div'); box.id = 'mailmodal'; document.body.appendChild(box); }
+  const box = overlay('mailmodal');
   ML.open = true;
   if (start) return mailCard();
   const n = ML.cards.reduce((a, c) => a + c.messages.length, 0);

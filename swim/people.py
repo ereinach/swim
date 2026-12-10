@@ -121,7 +121,7 @@ def _save(p: dict) -> dict:
 def _new() -> dict:
     return {"id": "p-" + secrets.token_hex(4), "name": "", "company": "", "role": "", "city": "", "birthday": "",
             "notes": "", "emails": [], "phones": [], "links": [], "tags": [], "every": 0, "workspaces": [],
-            "relations": [], "own": [], "sources": [], "history": [], "distinct": [], "known": {},
+            "relations": [], "refs": [], "own": [], "sources": [], "history": [], "distinct": [], "known": {},
             "created": store.now(), "updated": store.now()}
 
 
@@ -425,6 +425,14 @@ def _links(p: dict, changes: dict) -> None:
     if changes.get("relations") is not None:
         p["relations"] = [{"to": r["to"], "kind": " ".join(str(r.get("kind", "")).split())}
                           for r in changes["relations"] if r.get("to") != p["id"] and _path(r.get("to", "")).exists()]
+    if changes.get("refs") is not None:  # links no field holds (links.py); a person is everyone's: any workspace's things
+        from . import links
+        try:
+            p["refs"] = links.check_refs("zero", changes["refs"], links.uri("person", p["id"]),
+                                         [("related", links.uri("person", r["to"])) for r in p["relations"]],
+                                         changes.get("by") or "you", {x["href"] for x in p.get("refs") or []})
+        except links.Unknown as why:
+            raise ValueError(str(why)) from None
 
 
 def create(fields: dict, by: str = "you", force: bool = False) -> dict:

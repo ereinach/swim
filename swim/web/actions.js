@@ -1,14 +1,31 @@
-/* Actions: the changes a reply puts to the owner, each applied with a click (actions.py): a task, an event, an edit
-   to a knowledge file, a person (new or in People) linked to the workspace. A thread made from a call is mostly one of these lists.
+/* Actions: the changes a reply puts to the owner, each applied with a click (actions.py): a task, a change to a task
+   already there, an event, an edit to a knowledge file, a person (new or in People) linked to the workspace. A thread made
+   from a call is mostly one of these lists. Each item has three buttons: its default (the verb the agent wrote as `do:`,
+   else one per kind, `actionVerb`), Discuss (the item put in the message box, blocks.js's `data-discuss`) and Skip.
    Stays usable after the turn, like later. Grouped by kind (people, tasks, events, knowledge), each group with its own Apply all.
    Drawn by blockCard (blocks.js); uses its helpers and core.js's. */
 'use strict';
 
 // One group per kind, in this order: who it is about, then what to do, then when, then what to know.
-const ACTION_GROUPS = [['person', 'People'], ['task', 'Tasks'], ['event', 'Events'], ['knowledge', 'Knowledge']];
+const ACTION_GROUPS = [['person', 'People'], ['task', 'New tasks'], ['change', 'Tasks to change'], ['event', 'Events'], ['knowledge', 'Knowledge']];
+const STATUS_WORD = { todo: 'to do', run: 'in progress', done: 'done', block: 'blocked' };
+
+/* The button's word: what clicking it does. */
+function actionVerb(a) {
+  if (a.do) return a.do;
+  if (a.kind === 'task') return 'Add task';
+  if (a.kind === 'event') return 'Add to calendar';
+  if (a.kind === 'person') return a.id ? 'Link' : 'Add to People';
+  if (a.kind === 'change') return a.into ? 'Close duplicate' : a.status === 'done' ? 'Mark done'
+    : a.status === 'todo' ? 'Back to todo' : a.status === 'block' ? 'Mark blocked' : a.status === 'run' ? 'Mark in progress' : 'Change it';
+  return 'Apply';
+}
 
 function actionDetail(a) {
   if (a.kind === 'task') return [a.due && `due ${a.due}`, a.note].filter(Boolean).join(' · ');
+  if (a.kind === 'change') return [a.into ? `merged into ${a.into}` : '', a.status && !a.into ? `status: ${STATUS_WORD[a.status] || a.status}` : '',
+    a.due && `due ${a.due}`, a.owner && `owner: ${a.owner === 'you' ? 'you' : 'the agent'}`, a.parent && `under ${a.parent}`,
+    a.blocked_by && `waits on ${a.blocked_by}`, a.note].filter(Boolean).join(' · ');
   if (a.kind === 'event') return [a.start, a.alert && a.alert !== 'none' ? `alert ${a.alert} min before` : '', a.note].filter(Boolean).join(' · ');
   if (a.kind === 'knowledge') return a.replace ? `“${a.replace}” → “${a.with || ''}”` : (a.under ? `Under ${a.under}\n\n` : '') + (a.add || '');
   if (a.kind === 'person') return [!a.id && ['New in People', a.company, a.role].filter(Boolean).join(', '), a.note || (a.id && 'Link to this workspace')].filter(Boolean).join(' · ');
@@ -18,7 +35,10 @@ function actionDetail(a) {
 function actionState(a, k) {
   if (a.done) return a.done === 'task' ? `<a class="cond" href="${base()}/tasks/${esc(a.id)}">Done</a>` : '<span class="cond">Done</span>';
   if (a.skipped) return '<span class="mu">Skipped</span>';
-  return `<button type="button" class="pill" data-action="${k}">Apply</button><button type="button" class="pill no" data-actionskip="${k}">Skip</button>`;
+  const said = actionVerb(a) + ': ' + a.title + (actionDetail(a) ? ' (' + actionDetail(a).replace(/\s+/g, ' ').slice(0, 300) + ')' : '');
+  return `<button type="button" class="pill yes" data-action="${k}">${esc(actionVerb(a))}</button>`
+    + `<button type="button" class="pill" data-discuss="${esc(said)}" title="Put it in the message box, to talk about it">Discuss</button>`
+    + `<button type="button" class="pill no" data-actionskip="${k}">Skip</button>`;
 }
 
 function actionItem(a, k) {

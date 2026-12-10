@@ -44,6 +44,11 @@ The Administration panel's four (books.py): the invoice (money a client owes the
 the payment (money that moved, tied to the invoice it settles), the filing (a tax return for one period) and the
 fact (a number or a name the business is asked for). Amounts are whole cents. An invoice or a payment an agent
 writes is not counted until the owner confirms it (`confirmed`).
+
+Every type has `refs`, links no field holds, in the shape of RFC 8288's web links: `{href, rel, title, at, by}`
+(links.py, docs/LINKS.md). The gate checks each one and drops one that repeats a field; one `about` a person goes into
+`people` where the type has it. A ref never keeps what it points to from being removed: it then leads nowhere, and
+Noctambulist says so.
 """
 from __future__ import annotations
 
@@ -95,7 +100,21 @@ class Record(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class Task(Record):
+class Ref(Record):
+    """A link no field holds (links.py): what it points to, how, and who said so when."""
+    href: str
+    rel: str = "related"
+    title: str = ""
+    at: str = ""
+    by: str = ""
+
+
+class Linked(Record):
+    """A type of record: it may hold refs."""
+    refs: list[Ref] = []
+
+
+class Task(Linked):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     kind: Literal["task", "group", "goal"] = "task"
     status: Literal["todo", "run", "done", "block"] = "todo"  # as in a thread's plan
@@ -143,7 +162,7 @@ class Task(Record):
                 todo += get(wid, "task", up)["fields"]["blocked_by"]
 
 
-class Event(Record):
+class Event(Linked):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     start: str  # "2026-11-14T10:00", or a day alone for the whole day
     end: str | None = None
@@ -191,10 +210,10 @@ class Event(Record):
                 raise Refused(f"agent: there is no agent {f['agent']!r} here") from None
 
 
-class Habit(Record):
+class Habit(Linked):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     when: Literal["thread.started", "thread.replied", "turn.ended", "thread.merged", "thread.archived",
-                  "task.created", "task.done", "task.blocked", "event.due", "command.run"]
+                  "branch.pushed", "task.created", "task.done", "task.blocked", "event.due", "command.run"]
     match: str = ""  # a pattern searched in the action's text (the command, the title); empty: every time
     do: Literal["run", "remind", "ask", "tell"]
     what: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]  # the command, or the instruction
@@ -228,7 +247,7 @@ class Origin(Record):
     date: str = ""
 
 
-class Filter(Record):
+class Filter(Linked):
     """An IN filter: mail it catches shows in the Inbox (mail.py). An OUT filter (`out`), Zero's: what it
     catches stays out of Zero's Inbox."""
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -246,7 +265,7 @@ class EventCondition(Record):
     value: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-class CalFilter(Record):
+class CalFilter(Linked):
     """A calendar rule: the outside events it catches show on the workspace's Calendar panel (calendars.py), read from
     the calendars it takes by rule. Proposed by a step, tested by Python, added by the owner, as a mail filter is."""
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -263,7 +282,7 @@ class CallCondition(Record):
     value: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-class Route(Record):
+class Route(Linked):
     """Where a recorded call goes (callroutes.py): the projects it concerns, or "zero" alone: it stays in Zero."""
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     match: Literal["all", "any"] = "all"
@@ -297,7 +316,7 @@ def _once(wid: str, kind: str, rid: str, f: dict) -> None:
         raise Refused(f"external: {f['external']!r} is already here")
 
 
-class Invoice(Record):
+class Invoice(Linked):
     """Money owed (books.py). `in`: a client owes the owner. `out`: a bill or an expense of the owner's."""
     title: Text  # what it is for
     direction: Literal["in", "out"] = "in"
@@ -323,7 +342,7 @@ class Invoice(Record):
         _once(wid, "invoice", rid, f)
 
 
-class Payment(Record):
+class Payment(Linked):
     """Money that moved: a line of a statement, a payment notice, a payout."""
     date: Dated
     amount: int  # in cents: above zero it came in, below it went out
@@ -348,7 +367,7 @@ class Payment(Record):
         _once(wid, "payment", rid, f)
 
 
-class Filing(Record):
+class Filing(Linked):
     """A tax return for one period (books.py works out its figures until it is filed, then they are kept)."""
     regime: Text  # an entry of regimes.json
     start: Dated
@@ -373,7 +392,7 @@ class Filing(Record):
             raise Refused("filed: a return that is filed says the day")
 
 
-class Fact(Record):
+class Fact(Linked):
     """Something the business is asked for again and again: a registration number, the fiscal year, the bank."""
     title: Text
     value: str = ""
@@ -410,7 +429,7 @@ class Review(Record):
     drop: list[str] = []  # the goals let go: their task goes back to the backlog, with no due day
 
 
-class Day(Record):
+class Day(Linked):
     """A day of the owner's, kept in Zero: its goals and the check-ins on them (day.py)."""
     date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
     goals: list[Goal] = []
@@ -426,7 +445,7 @@ class WeekGoal(Record):
     done_at: str = ""
 
 
-class Week(Record):
+class Week(Linked):
     """A week of the owner's, kept in Zero: its goals (day.py)."""
     week: Annotated[str, Field(pattern=r"^\d{4}-W\d{2}$")]  # the ISO week, "2026-W50": Monday first
     goals: list[WeekGoal] = []
@@ -487,7 +506,38 @@ def find(wid: str, kind: str, **where) -> list[dict]:
 
 # ------------------------------------------------------------------- the gate
 
-def _fit(wid: str, kind: str, fields: dict, rid: str = "") -> dict:
+def _refs(wid: str, kind: str, rid: str, out: dict, by: str) -> None:
+    """The refs as kept: checked, one `about` a person moved into `people`, none that repeats a field."""
+    from . import links
+    refs = []
+    for x in out["refs"]:
+        try:
+            n = links.parse(x["href"])
+        except links.Unknown as why:
+            raise Refused(f"refs: {why}") from None
+        if x["rel"] == "about" and "people" in out and n["kind"] == "person":
+            pid = n["id"]
+            from . import people
+            try:
+                people.get(pid)
+            except (KeyError, ValueError):
+                raise Refused(f"refs: there is no person {pid!r} in People") from None
+            if pid not in out["people"]:
+                out["people"] = [*out["people"], pid]
+            continue
+        refs.append(x)
+    try:
+        kept = {x["href"] for x in get(wid, kind, rid)["fields"].get("refs") or []} if rid else set()
+    except KeyError:
+        kept = set()
+    try:
+        out["refs"] = links.check_refs(wid, refs, links.uri(kind, wid, rid) if rid else "",
+                                       links.field_links(wid, kind, rid or "new", out), by, kept)
+    except links.Unknown as why:
+        raise Refused(str(why)) from None
+
+
+def _fit(wid: str, kind: str, fields: dict, rid: str = "", by: str = "") -> dict:
     """The fields as the type holds them, or `Refused`."""
     model = _model(kind)
     try:
@@ -515,6 +565,8 @@ def _fit(wid: str, kind: str, fields: dict, rid: str = "") -> dict:
                 people.get(pid)
             except KeyError:
                 raise Refused(f"people: there is no person {pid!r} in People") from None
+    if "refs" in out:
+        _refs(wid, kind, rid, out, by)
     if hasattr(model, "shape"):
         model.shape(wid, rid, out)
     if hasattr(model, "waits") and rid:  # a new record has nothing waiting on it yet
@@ -525,7 +577,7 @@ def _fit(wid: str, kind: str, fields: dict, rid: str = "") -> dict:
 def check(wid: str, kind: str, fields: dict, rid: str = "") -> str:
     """Why these fields would be refused for a record of this kind, or "" when they fit."""
     try:
-        _fit(wid, kind, fields, rid)
+        _fit(wid, kind, fields, rid, "you")
     except Refused as why:
         return str(why)
     return ""
@@ -560,7 +612,7 @@ def create(wid: str, kind: str, fields: dict, by: str = "you", commit: bool = Tr
         if kind in UNSEEN and by not in TRUSTED:
             fields = {**fields, "confirmed": False}
         _endless(kind, fields, by)
-        r = {"id": rid, "type": kind, "workspace": wid, "fields": _fit(wid, kind, fields, rid),
+        r = {"id": rid, "type": kind, "workspace": wid, "fields": _fit(wid, kind, fields, rid, by),
              "created": stamp, "updated": stamp}
         store.write_json(_path(wid, kind, rid), r)
     if commit:
@@ -580,7 +632,7 @@ def update(wid: str, kind: str, rid: str, changes: dict, by: str = "you", commit
             changes = {k: v for k, v in changes.items() if k != "confirmed"}  # only the owner confirms
             if any(changes[k] != r["fields"].get(k) for k in MONEY & set(changes)):
                 changes["confirmed"] = False  # and what it counts for changed: put to the owner again
-        fields = _fit(wid, kind, {**r["fields"], **changes}, rid)
+        fields = _fit(wid, kind, {**r["fields"], **changes}, rid, by)
         if "rrule" in changes:
             _endless(kind, fields, by)
         if fields == r["fields"]:

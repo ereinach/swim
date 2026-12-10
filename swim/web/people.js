@@ -157,6 +157,7 @@ async function person(pid) {
       <select class="field" id="lchan" aria-label="How" style="flex:0 0 130px">${CHANNELS.map((c) => `<option>${c}</option>`).join('')}</select>
       <input class="field" id="lsum" placeholder="What it was about" aria-label="What happened" style="flex-grow:4" autocomplete="off" required><button class="pill">Log</button></form>
     <div>${timeline || '<div class="tl mu">Nothing yet. Log it here, or tell the agent in a thread that you talked with them.</div>'}</div>
+    <div id="plinks"></div>
     <h2 style="padding-top:20px">Links to other people</h2>
     <div>${p.relations.map((r, n) => `<div class="tl"><span class="what"><span class="mu">${esc(r.kind)}</span> ${link(r.to, r.name)}</span><button class="adv" data-unrel="${n}">Remove</button></div>`).join('')}
       ${p.incoming.map((x) => `<div class="tl"><span class="what">${link(x.id, x.name)} <span class="mu">${esc(x.kind)} ${esc(p.name)}</span></span></div>`).join('')}</div>
@@ -165,6 +166,7 @@ async function person(pid) {
     ${seen.length ? `<div class="note" style="padding-top:20px">Also seen in ${esc(seen.join('; '))}.</div>` : ''}
     ${p.merges.map((m) => `<div class="note">Merged with another card of ${esc(m.name)} on ${fullDay(m.date)}. <button class="adv" data-unmerge="${esc(m.id)}">Undo</button></div>`).join('')}
   </div>`;
+  linksDraw($('#plinks'), `swim:person/${pid}`, 'h2');
   $('#pedit').onclick = () => personForm(p);
   $('#ptalk').onclick = () => { S.draft = `About ${p.name} (person ${p.id} in People): `; go(`${base()}/new`); };
   $('#pdel').onclick = () => guard(async () => {

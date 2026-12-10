@@ -8,12 +8,15 @@
 
    A service is read once, in the profile it was signed in to, never through a copy. Read-only, and paced
    like one person: a look every 15 minutes or so while Swim runs, the requests spaced out, and a stop
-   when the service pushes back (a limit, a security check, a sign-out), said in Preferences. */
+   when the service pushes back (a limit, a security check, a sign-out), said in Preferences.
+
+   A local reader (`local` on it: WhatsApp, read from its Mac app's own files) has no sign-in and no browser: it is
+   read in Zero alone, once the owner switched it on, and granted to others by their ticks, with nothing to copy. */
 const { BrowserWindow, app, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const SERVICES = ['linkedin'];   /* one reader each, in readers/ */
+const SERVICES = ['linkedin', 'whatsapp'];   /* one reader each, in readers/ */
 /* A service's reader, as its file is now: one that changed since it was loaded (a fix merged while Swim runs) is
    loaded again, so it does not wait for the owner to quit and reopen the window. One that no longer loads keeps the last. */
 const loaded = {};
@@ -99,7 +102,7 @@ async function read(wid, service, reader) {
   const key = `${wid}/${service}`;
   if (busy.has(key)) return;
   busy.add(key);
-  const w = worker(wid);
+  const w = reader.local ? null : worker(wid);
   try {
     const state = kept.readers[key] || {};
     let timer;
@@ -109,7 +112,8 @@ async function read(wid, service, reader) {
     ]).finally(() => clearTimeout(timer));
     kept.readers[key] = got.state;
     await call(`/api/sessions/${wid}/${service}/push`, { me: got.me, conversations: got.conversations, messages: got.messages });
-    kept.next[key] = Date.now() + EVERY + Math.random() * JITTER;
+    const every = reader.every || EVERY;
+    kept.next[key] = Date.now() + every + Math.random() * JITTER * every / EVERY;
     delete kept.backoff[key];
   } catch (err) {
     const kind = err.kind || 'error', n = kept.backoff[key] || 0;
@@ -119,7 +123,7 @@ async function read(wid, service, reader) {
     if (kind !== 'offline') await call(`/api/sessions/${wid}/${service}/report`, { signed: kind !== 'signedout', error: String(err.message || err).slice(0, 300), pushback: kind === 'pushback' }).catch(() => {});
   } finally {
     keep();
-    if (!w.isDestroyed()) w.destroy();
+    if (w && !w.isDestroyed()) w.destroy();
     busy.delete(key);
   }
 }
@@ -129,7 +133,7 @@ async function deliver(wid, service, reader, items) {
   const key = `${wid}/${service}`;
   if (busy.has(key)) return;
   busy.add(key);
-  const w = worker(wid), pause = (ms) => new Promise((ok) => setTimeout(ok, ms + Math.random() * ms));
+  const w = reader.local ? null : worker(wid), pause = (ms) => new Promise((ok) => setTimeout(ok, ms + Math.random() * ms));
   try {
     for (const item of items) {
       let ok = true, error = '';
@@ -138,7 +142,7 @@ async function deliver(wid, service, reader, items) {
       await pause(3000);
     }
   } finally {
-    if (!w.isDestroyed()) w.destroy();
+    if (w && !w.isDestroyed()) w.destroy();
     busy.delete(key);
   }
 }
@@ -171,6 +175,7 @@ async function lookOnce() {
     for (const [service, info] of Object.entries(plan.services || {})) {
       const reader = readerOf(service);
       if (!reader) continue;
+      if (reader.local) { await local(wid, p, service, reader); continue; }
       const grant = (p.copy || []).includes(service), copied = !!(kept.copied[wid] || {})[service];
       try {
         if (grant) await copy(wid, service, info.domains);
@@ -193,6 +198,25 @@ async function lookOnce() {
   }
 }
 
+/* A local reader, in Zero only and once switched on: whether it can be read (the app is there) is said back, and it
+   is read and sends as the others do. */
+async function local(wid, p, service, reader) {
+  const key = `${wid}/${service}`;
+  if (wid !== 'zero') return;
+  if ((p.signout || []).includes(service)) {   /* removed by the owner: what it read is forgotten here too */
+    await call(`/api/sessions/${wid}/${service}/report`, { signed: false, error: '' }).catch(() => {});
+    delete kept.readers[key]; delete kept.next[key]; keep();
+    return;
+  }
+  if (!(p.read || []).includes(service)) return;
+  const signed = await reader.signedIn();
+  if (signed !== !!(p.signed || {})[service]) await call(`/api/sessions/${wid}/${service}/report`, { signed, error: '' }).catch(() => {});
+  if (!signed) return;
+  if (((p.send || {})[service] || []).length) await deliver(wid, service, reader, p.send[service]);
+  if ((p.now || []).includes(service)) kept.next[key] = 0;
+  if ((kept.next[key] || 0) <= Date.now()) read(wid, service, reader);
+}
+
 /* A sign-in or a sign-out is seen at once, from the cookie a reader goes by, not at the next look. */
 const watched = new WeakSet();
 let soon = null;
@@ -213,4 +237,4 @@ function start(opts) {
   setInterval(look, LOOK);
 }
 
-module.exports = { start };
+module.exports = { start, look };

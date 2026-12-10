@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, blocks, books, buildhost, cards, clis, commands, compose, composio, connect, consulted, day, guardian, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, settings, store, surfaces, terminal, titles, usage
+from . import agents, auth, backlog, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, connect, consulted, contribute, day, guardian, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, store, surfaces, terminal, titles, usage
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -131,24 +131,55 @@ def named(wid: str, who: str) -> str:
     return store.agent_name(wid) if who == AGENT else ("Zero's agent" if who == "Main in Zero" else who)
 
 
+MERGE_SUB = """- A merge into the parent thread waits while the parent's agent is in a turn: the answer then says `"held": true`, and Swim makes it when that turn ends. Nothing more to do.
+- A merge into the parent thread that hits conflicts changes nothing. Resolve them yourself, without asking: merge the parent's branch into yours (`git merge <its branch>`), resolve, run the tests, commit, and merge again. Say in your reply which files conflicted and how you resolved them."""
+MERGE_TOP = """- A merge that hits conflicts changes nothing. Do not fix them on your own: say which files conflict and why, and end with a confirm block (merging the other branch into yours and resolving them). Once the owner says go ahead, merge it into your branch, resolve, commit, and merge again."""
+MERGE_CHILD = """- When you merge a sub-thread of yours into this thread and it conflicts, resolve it yourself, without asking: `git merge <its branch>` here, resolve, run the tests, commit, then call its merge again (it is then already in). Say which files conflicted and how you resolved them."""
+
+
 def system_prompt(ws: dict, port: int, t: dict | None = None, cwd: Path | None = None, apps: str = "") -> str:
     wid = ws["id"]
     aid = (t or {}).get("agent_id") or ""
     name = who(t)
     # a specialist is told who it is and what it has learned; Main is told who the specialists are
-    team = agents.prompt(wid, aid) + hire.prompt(wid, agents.get(wid, aid)) if aid else agents.roster(wid)
+    # (with Agents switched off, Main is told the skills library only)
+    team = agents.prompt(wid, aid) + hire.prompt(wid, agents.get(wid, aid)) if aid else agents.roster(wid, store.part_on(wid, "agents"))
     role = (f'a specialist agent working in the "{ws["name"]}" workspace of Swim' if aid
             else f'the main agent of the "{ws["name"]}" workspace in Swim')
-    knowledge = "\n".join(f"- {k['name']}" + (f": {k['summary']}" if k["summary"] else "")
-                          for k in store.list_knowledge(wid)) or "(empty)"
+    # the parts the owner may switch off (store.PARTS): each one off is left out of the prompt
+    principles = f"""## Principles (always apply)
+{store.read_doctrine(wid).strip() or "(none)"}
+
+""" if store.part_on(wid, "principles") else ""
+    knowledge = ""
+    if store.part_on(wid, "knowledge"):
+        listing = "\n".join(f"- {k['name']}" + (f": {k['summary']}" if k["summary"] else "")
+                            for k in store.list_knowledge(wid)) or "(empty)"
+        knowledge = f"""## Knowledge base ({ws['path']}/.swim/knowledge/)
+{listing}
+Read a file when it is relevant. The owner also drops documents here (PDFs, images, notes).
+Swim keeps no copy of what a source says, only that it says something about a subject, and where. A source is dated and never changes: a call, a thread's messages, a mail, a document the owner wrote or dropped, a page on the web. A copy goes stale; a pointer does not.
+- A pointer is a markdown link to a passage: `[call with Jane Park](swim:call/<thread id of Zero>#12-18)` (turns 12 to 18 of a recorded call), `swim:thread/{wid}/<thread id>#4-6` (messages 4 to 6 of a thread, this one included), `swim:mail/{wid}/<conversation key>#2`, `swim:doc/{wid}/<a path in the knowledge base, or uploads/<id>>`, or a web address.
+- Read a passage: `curl -s -G -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/source" --data-urlencode "ref=<the reference>"`. Its text numbers the parts as a pointer counts them; leave out `#…` for the whole source. A summary (what is known about a person, an entry of history) is a cache that tells you where to look: before you cite a fact or decide on it, read the passage it comes from. When two sources disagree, the newer one wins: say so.
+- The index is `index/<subject>.md`, one page per subject someone would look for (pricing, a client, an open question): a title, a line on what it covers, then one line per passage, newest first, with its date, the kind of source and who is in it, the subjects it holds in a few words, and the pointer: `- 2026-11-11 · call with Jane Park · free cap or paid tier; where it fits the roadmap → [turns 40-52](swim:call/<id>#40-52)`. Subjects, never claims: "pricing: free cap or paid tier", not "we will charge beyond 10 a month". Add pointers yourself as soon as a source touches a subject (a call sent here, a decision in a thread, a document); nobody approves them. One passage may go on several pages.
+- Every Swim thing has an address of the same form: `swim:person/<id>`, `swim:task/{wid}/<id>` (any record type: event, invoice…), beside the pointers above; a web page by its URL. Find a thing with search first, then follow its links one hop at a time: `curl -s -G -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/links" --data-urlencode "of=<address>"` gives what it links to (`out`) and what links to it (`in`), as addresses with a title and a date, never content (a task → the call it came from → the person on it → their latest mail). Add `rel=` or `dir=in|out` to narrow it.
+- When you make or change a record because of a source (a task born from a call, an invoice read from a mail), give it `refs`: `[{{"href": "<pointer to the passage>", "rel": "source", "title": "<a few words>"}}]`, with rel `source` (where it came from), `about` (who or what it concerns), `mentions` or `related`. A PATCH sends the whole list: read the record first. A person takes `refs` too (`PATCH $SWIM_URL/api/people/<id>`). What a field already says (parent, thread, people) is not repeated there.
+{bookmarks.prompt(wid)}
+- What is not a copy of a source is a document, and is kept as one: the vision and strategy, how the project runs (`project.md`), research under `research/<topic>/<question>.md` with its links and the day it was checked. A decision the owner makes in a thread is pointed to, from the index, at the message where they made it.
+- What is for the future (an idea, a plan for later, the research for a piece of work not started) belongs to the backlog, in the note of its task (below): read the backlog before you write here.
+- What is about people goes to People, as interactions that say what they were about and point to where they happened (below), never as notes that repeat them.
+- Every night Noctambulist, Swim's nightly pass, runs in each workspace's "Noctambulist" thread: it archives the threads resolved a week ago, has the day's new sources indexed, checks that each pointer still leads somewhere, and tidies the backlog and People.
+- Say in your reply which pointers and pages you added.
+"""
     resources = "\n".join(f"- {r.get('name', '')}: {r.get('location', '')}" for r in ws.get("resources", [])) or "(none)"
     if t and t.get("branch"):
+        merging = (MERGE_SUB if t.get("parent") and store._target(wid, t)[1] else MERGE_TOP) + "\n" + MERGE_CHILD
         place = f"""Your working directory: {cwd}
 This is the thread's own copy of the workspace folder (a git worktree) on branch `{t['branch']}`. Every thread has its own branch.
 - Do all your work here. Never edit {ws['path']} itself and never switch branch: the folder changes only when this thread is merged.
 - Swim commits your work to the branch at the end of every turn.
 - Merge it yourself, without asking, once the work is done and checked (or when the owner asks): `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' "$SWIM_URL/api/ws/{wid}/threads/{t['id']}/merge"`. It merges into {"its parent thread's branch" if t.get("parent") else "the folder's branch"}. Say in your reply that you merged.
-- A merge that hits conflicts changes nothing. Do not fix them on your own: say which files conflict and why, and end with a confirm block (merging the other branch into yours and resolving them). Once the owner says go ahead, merge it into your branch, resolve, commit, and merge again.
+{merging}
 - Files that git does not track in the owner's folder (.env, installed dependencies) are not in your copy."""
     else:
         place = f"Workspace folder (your working directory): {ws['path']}"
@@ -231,28 +262,13 @@ The owner's address book is in Swim, once for all their workspaces: who they kno
 Swim state for this workspace: {ws['path']}/.swim/
 {zero_line}Swim server: http://127.0.0.1:{port}
 
-## Principles (always apply)
-{store.read_doctrine(wid).strip() or "(none)"}
-
-## The owner's accounts are not this workspace's
+{principles}## The owner's accounts are not this workspace's
 The owner's mailboxes, recorded calls, calendars and other outside services serve all their projects and their life. A workspace gathers from them what it needs; it does not own them, and nothing in them is out of place for being unrelated to this project.
 - Read from them, filter what you read, and send through them when the owner asks.
 - Never organize them: no archiving, labelling, moving, marking read, deleting, or setting rules there. Making something new for the work (a Drive folder for the project's files) is not organizing them. Do it only when the owner explicitly asks for that very change, and never suggest it as a way to tidy them around this project.
 {"- The owner runs this workspace in Chaotic evil: nothing is put to them, so hold to this yourself." if settings.effective(ws)["permission_mode"] == "evil" else "- Swim puts each such call to the owner, one at a time, whatever the tool preferences say."}
 
-## Knowledge base ({ws['path']}/.swim/knowledge/)
 {knowledge}
-Read a file when it is relevant. The owner also drops documents here (PDFs, images, notes).
-Swim keeps no copy of what a source says, only that it says something about a subject, and where. A source is dated and never changes: a call, a thread's messages, a mail, a document the owner wrote or dropped, a page on the web. A copy goes stale; a pointer does not.
-- A pointer is a markdown link to a passage: `[call with Jane Park](swim:call/<thread id of Zero>#12-18)` (turns 12 to 18 of a recorded call), `swim:thread/{wid}/<thread id>#4-6` (messages 4 to 6 of a thread, this one included), `swim:mail/{wid}/<conversation key>#2`, `swim:doc/{wid}/<a path in the knowledge base, or uploads/<id>>`, or a web address.
-- Read a passage: `curl -s -G -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/source" --data-urlencode "ref=<the reference>"`. Its text numbers the parts as a pointer counts them; leave out `#…` for the whole source. A summary (what is known about a person, an entry of history) is a cache that tells you where to look: before you cite a fact or decide on it, read the passage it comes from. When two sources disagree, the newer one wins: say so.
-- The index is `index/<subject>.md`, one page per subject someone would look for (pricing, a client, an open question): a title, a line on what it covers, then one line per passage, newest first, with its date, the kind of source and who is in it, the subjects it holds in a few words, and the pointer: `- 2026-11-11 · call with Jane Park · free cap or paid tier; where it fits the roadmap → [turns 40-52](swim:call/<id>#40-52)`. Subjects, never claims: "pricing: free cap or paid tier", not "we will charge beyond 10 a month". Add pointers yourself as soon as a source touches a subject (a call sent here, a decision in a thread, a document); nobody approves them. One passage may go on several pages.
-- What is not a copy of a source is a document, and is kept as one: the vision and strategy, how the project runs (`project.md`), research under `research/<topic>/<question>.md` with its links and the day it was checked. A decision the owner makes in a thread is pointed to, from the index, at the message where they made it.
-- What is for the future (an idea, a plan for later, the research for a piece of work not started) belongs to the backlog, in the note of its task (below): read the backlog before you write here.
-- What is about people goes to People, as interactions that say what they were about and point to where they happened (below), never as notes that repeat them.
-- Every night Swim dreams, in each workspace's "Dream" thread: it archives the threads resolved a week ago, has the day's new sources indexed, checks that each pointer still leads somewhere, and tidies the backlog and People.
-- Say in your reply which pointers and pages you added.
-
 ## History ({ws['path']}/.swim/history/)
 {history.recent(wid)}
 The workspace's changelog: what each archived thread decided and did, one file per thread. Swim writes an entry when a thread is archived. Read one when past work or a past decision matters. `digests/` holds each past day (`2026-11-12.md`), week (`2026-W46.md`), month (`2026-11.md`) and year (`2026.md`) in a few lines: start there for an overview. Never edit them.
@@ -277,6 +293,7 @@ History is the index: search it (grep the entries and digests) before anything e
 The landing page is built and its form saves sign-ups.
 ```
 - To ask the owner questions, end your reply with a questions block. Swim shows them one at a time, each with its options and room for another answer, and sends you the answers together. `? ` asks for one answer, `?? ` for several. Each option is a line `- label | what it means`; mark the one you recommend with `(recommended)`. A question with no options is answered in words. Do not use the AskUserQuestion tool.
+- One decision, one card. Before you add a card that offers a choice (questions, tradeoff, compare, a surface), look back at the cards already in your reply: never offer the same options twice. Pick the card that fits the choice best (a tradeoff or a compare when options need pros and cons or columns, else a question), and put the other questions in a questions block only if they are other choices. Swim draws only the more specific card when two offer the same options.
 ```questions
 ? Where should the tasks be kept?
 - One JSON file per task (recommended) | readable, merges well in git
@@ -316,10 +333,14 @@ Three steps: the parser, then the cards, then the tests. Nothing outside swim/we
 ```later
 - A Calendar panel | the owner's and the agents' events by week, with each series' dates worked out
 ```
-- When what the owner brings (a call, a note, news) should change this workspace's tasks, calendar or people, and they have not told you to just do it, put the changes in an actions block instead of making them: Swim shows each with Apply and Skip, and applies it on their click. Pointers to the index are not put there: add them yourself. Each action is `- kind: title`, then indented `key: value` lines. Kinds: `task` (due, note, owner), `event` (start, end, alert, owner, note), `person` (the title is their name; `id:` in People, `note:` a line added to their notes; no `id:` adds someone new, with `company:`, `role:`, `emails:`), which links them to this workspace. Each person the news is about gets one: search People first.
+- Whenever you suggest something for the owner to do or decide (a task to close, a duplicate to merge, a date to set, a person to link), propose the default as an action they can click, never as prose that asks them to go and do it ("mark it done if you agree", "close one of them"). Put the changes in an actions block: Swim shows each with its default button, Discuss (it goes into the message box, to talk it over) and Skip, and applies it on their click. The same when what the owner brings (a call, a note, news) should change this workspace's tasks, calendar or people and they have not told you to just do it. Pointers to the index are not put there: add them yourself. Each action is `- kind: title`, then indented `key: value` lines, and may say `do:`, the verb of its button ("Mark done", "Close duplicate", "Back to todo"). Kinds: `task` (a new one: due, note, owner, parent), `change` (a task already there, the owner's too: the title is its title, `id:` its id, then any of `status:`, `note:` a line added to its note, `due:`, `owner:`, `parent:`, `blocked_by:`, or `into:` the id of the task it duplicates, which takes its note while it is marked done), `event` (start, end, alert, owner, note), `person` (the title is their name; `id:` in People, `note:` a line added to their notes; no `id:` adds someone new, with `company:`, `role:`, `emails:`), which links them to this workspace. Each person the news is about gets one: search People first. What only the owner can say (a choice with no default) is a questions block instead.
 ```actions
 - task: File the 2026 taxes
   due: 2027-05-01
+- change: Re-run setup from an agent's page
+  id: t-6602b09ed95ef76
+  into: t-6602acb27ad7a93
+  do: Close duplicate
 - event: Gather the tax papers
   start: 2027-04-20T10:00
   alert: 60
@@ -358,9 +379,16 @@ Salut Jean,
 
 …
 ```
-  A reply in a LinkedIn conversation of the Inbox is a `message` block: `reply:` its key, a blank line, the text. It goes the same way.
+  A reply in a LinkedIn or WhatsApp conversation of the Inbox is a `message` block: `reply:` its key, a blank line, the text. It goes the same way.
+- When you write a text for the owner to publish themselves (a LinkedIn post, a tweet, a paragraph for a newsletter or a site), put it in a post block, its title after the block's name saying where it goes (`LinkedIn`, `X`, `Bluesky`…): the text exactly as it will be pasted, in plain text with no Markdown (no `>`, no `**`), blank lines between paragraphs. Swim shows it as a card the owner edits in place and copies, with its length against what that site allows. One block per text; what you say about it goes outside the block. Never quote a text to publish with `>`.
+```post LinkedIn
+Can I guess where you are from the sound of your video?
+
+…
+```
 {connect.prompt()}
 {reports.prompt()}
+{contribute.prompt(ws)}
 - More cards the owner answers in place (each read as a block, out of your text):
   - `event`: a meeting or a moment to put on the owner's calendar: `title:`, `start:` (YYYY-MM-DDTHH:MM), `end:`, `where:`, `guests:`, `alert:` (minutes before), then a blank line and a note. The owner edits it and adds it with a click. Use it instead of an `event` action when you propose one meeting.
   - `person`: someone the reply is about who should be in People: `name:`, `company:`, `role:`, `emails:`, `linkedin:`, then a note on why. Swim says whether People has them already; the owner adds or links them with a click.
@@ -373,7 +401,7 @@ Month,2025,2026
 Jan,12,18
 Feb,9,21
 ```
-{surface}- A Markdown file you projected is shown live: the owner reads and edits the file itself there, and what you change in it shows by itself, the changed lines only. So change only the lines concerned, with a targeted edit (never write the whole file again for a small change), read the file again before you edit it (the owner may have changed it), and do not project it again. Any other projected file is a copy, kept as it was when you projected it: after changing the file, project it again under the same title to show the new one. The owner can keep a projection as a reference in the knowledge base, under `references/`.
+{surface}- A Markdown file you projected is shown live: the owner reads and edits the file itself there, and what you change in it shows by itself, the changed lines only. So change only the lines concerned, with a targeted edit (never write the whole file again for a small change), read the file again before you edit it (the owner may have changed it), and do not project it again. Any other projected file is a copy, kept as it was when you projected it: after changing the file, project it again under the same title to show the new one.{" The owner can bookmark a projection in the knowledge base, under `bookmarks/`." if store.part_on(wid, "knowledge") else ""}
 - Permissions are not yours to ask for in a message. When a tool needs the owner's approval, Swim shows them buttons in this thread and your call waits for their answer, so just make the call. If it comes back refused, do not get the same thing done another way: say what you could not do.
 - Never edit files in .swim/threads/ or .swim/runs/.
 
@@ -399,6 +427,17 @@ Start
 
 def running(t: dict) -> bool:
     return bool(t.get("run"))
+
+
+def can(wid: str, feature: str) -> bool:
+    """Whether the runner this workspace's agents run on has one of Claude Code's own features (runners/claude.py)."""
+    try:
+        return feature in runners.get(settings.runner(store.workspace(wid))).FEATURES
+    except Exception:
+        return True
+
+
+ONLY_CLAUDE = "{what} needs Claude Code, and this workspace's agents run on Codex (Preferences → Agents)."
 
 
 def _fork_of(wid: str, parent: str) -> dict | None:
@@ -451,12 +490,15 @@ def start(wid: str, tid: str, port: int) -> dict:
         if not pending:
             return t
         ws = store.workspace(wid)
-        claude = shutil.which("claude")
-        if not claude:
+        eff = settings.effective(ws)  # global settings, fine-tuned by the workspace
+        name = "claude" if t.get("fix") else settings.runner(ws)  # a fix of Swim is Claude Code's: Opus or Fable only
+        runner = runners.get(name)
+        program = shutil.which(runner.PROGRAM)
+        if not program:
             for m in pending:
                 m.pop("pending")
             store.save_thread(t)
-            return _finish(wid, tid, "Claude Code is not installed or not on the PATH. Install it and sign in with `claude`, then reply here.", needs_you=True, why="error")
+            return _finish(wid, tid, runner.MISSING, needs_you=True, why="error")
         try:
             cwd = store.thread_dir(wid, t)
         except Exception as exc:  # no worktree: do not fall back to the owner's folder
@@ -472,10 +514,14 @@ def start(wid: str, tid: str, port: int) -> dict:
                 m.pop("pending")
             store.save_thread(t)
             return _finish(wid, tid, f"**The agent this thread is with, `{aid}`, is no longer there.** Bring it back under Agents, or start a new thread.", needs_you=True, why="error")
+        switched = bool(t.get("session_id")) and (t.get("runner") or runners.DEFAULT) != name
+        if switched:  # a conversation is one runner's: another starts its own, told where the earlier one is
+            t["session_id"], t["at"] = None, None
+        t["runner"] = name
         if not t.get("session_id") and t.get("parent") and "forked" not in t:
             # a conversation is carried on by the agent that held it: a specialist starts from its brief
             same = (store.get_thread(wid, t["parent"]).get("agent_id") or "") == aid
-            t["forked"] = _fork_of(wid, t["parent"]) if same else None
+            t["forked"] = _fork_of(wid, t["parent"]) if same and "fork" in runner.FEATURES else None
         runs = store.state_dir(wid) / "runs"
         runs.mkdir(exist_ok=True)
         stem = f"{tid}-{len(t['messages'])}"
@@ -487,37 +533,23 @@ def start(wid: str, tid: str, port: int) -> dict:
         late = guardian.for_agent(wid)  # the owner is past their time here: what they said must be done before they leave
         goals = day.for_agent(wid)  # Zero's Main: the owner's goals for today and where they stood on the hour
         squeeze = any(m.get("compact") for m in pending)  # a manual compaction: Claude Code's /compact, alone in the prompt
+        moved = [SWITCHED.format(runner=runner.NAME, ref=f"swim:thread/{wid}/{tid}")] if switched else []
         (runs / f"{stem}.in").write_text(
             "\n".join(m["text"] for m in pending if m.get("compact")) if squeeze else
-            "\n\n".join([*(_said(wid, m) for m in pending), *([kept] if kept else []),
+            "\n\n".join([*moved, *(_said(wid, m) for m in pending), *([kept] if kept else []),
                           *([AGAIN] if again else []), *([late] if late else []), *([goals] if goals else [])]), encoding="utf-8")
-        eff = settings.effective(ws)  # global settings, fine-tuned by the workspace
-        cmd = [claude, "-p", "--output-format", "stream-json", "--verbose",
-               "--permission-mode", CLAUDE_MODE.get(eff["permission_mode"], eff["permission_mode"]),
-               "--append-system-prompt", system_prompt(ws, port, t, cwd, composio.prompt(apps["session"], apps["error"])),
-               # Claude Code otherwise keeps a session's first system prompt for good: doctrine,
-               # knowledge and resources edited later would never reach the thread
-               "--system-prompt-snapshot", "off",
-               # the agent sees the workspace's connections only, not the owner's own MCP servers,
-               # claude.ai connectors, plugins, hooks and allow rules (their user settings);
-               # the folder's .claude/ settings still apply
-               "--strict-mcp-config", "--setting-sources", "project,local"]
+        add_dirs = []
         if t.get("branch"):  # the knowledge base and the history are outside the worktree
-            cmd += ["--add-dir", str(store.state_dir(wid) / "knowledge")]
+            add_dirs.append(str(store.state_dir(wid) / "knowledge"))
             history.place(wid).mkdir(exist_ok=True)
-            cmd += ["--add-dir", str(history.place(wid))]
-        cmd += ["--add-dir", str(uploads)]  # what the owner pasted or dropped into the chat
-        for d in extra:
-            cmd += ["--add-dir", d]
-        try:
-            lib = agents.plugin(wid)  # the skills library, as skills the owner calls with /<id>
-        except OSError:  # the agent still reads them from their files
-            lib = None
-        if lib:
-            cmd += ["--plugin-dir", str(lib)]
-        # Anything Claude Code would stop and ask for goes to the gate, which asks the owner in the thread.
-        gate = {"mcpServers": {"swim": {"command": sys.executable, "args": [str(Path(__file__).with_name("gate.py"))]}}}
-        configs = [json.dumps(gate)]
+            add_dirs.append(str(history.place(wid)))
+        add_dirs += [str(uploads), *extra]  # what the owner pasted or dropped into the chat; the agent's folders
+        lib = None
+        if "plugins" in runner.FEATURES:
+            try:
+                lib = agents.plugin(wid)  # the skills library, as skills the owner calls with /<id>
+            except OSError:  # the agent still reads them from their files
+                lib = None
         servers = dict(eff["mcp"])  # the workspace's connections
         if apps["server"]:  # and its apps: the thread's Composio session
             if composio.SERVER in servers:  # a connection of that name keeps working, under another
@@ -525,58 +557,41 @@ def start(wid: str, tid: str, port: int) -> dict:
             servers[composio.SERVER] = apps["server"]
         if not apps["error"] and (apps["session"] or t.get("composio")):
             t["composio"] = apps["session"]
-        if servers:  # in a private file: they can carry keys
+        mcp = None
+        if servers and name == "claude":  # in a private file: they can carry keys
             mcp = runs / f"{stem}.mcp.json"
             store.write_json(mcp, {"mcpServers": servers})
             os.chmod(mcp, 0o600)
-            configs.append(str(mcp))
-        cmd += ["--mcp-config", *configs, "--permission-prompt-tool", "mcp__swim__approve"]
-        never = [*permissions.denied(ws), "AskUserQuestion"]  # questions come in a questions block, which the thread shows
-        if never:
-            cmd += ["--disallowedTools", ",".join(never)]
-        # the thread's pick, else the specialist's own, else the workspace's; "" lets Claude Code choose
+        # the thread's pick, else the specialist's own, else the workspace's; "" lets the runner choose
         model = t.get("model") or (aid and agents.get(wid, aid)["model"]) or eff["model"]
-        if model:
-            cmd += ["--model", model]
-        # an overloaded or unavailable model hands the turn to another one rather than failing it
-        cmd += ["--fallback-model", "opus" if "sonnet" in model else "sonnet"]
-        if t.get("effort") in EFFORTS:  # "" lets Claude Code choose
-            cmd += ["--effort", t["effort"]]
-        # the reply shows as it is written, and Claude Code guesses the owner's next message
-        cmd += ["--include-partial-messages", "--prompt-suggestions", "--name", t["title"]]
+        if t.get("fix"):  # a fix of Swim (reports.fix) runs on Opus or Fable only, whatever was picked since
+            model = reports.fix_model(model)
         dirs = [str(cwd), str(uploads), *extra] + ([str(store.state_dir(wid) / "knowledge")] if t.get("branch") else [])
         # Chaotic good asks before what cannot be taken back; Chaotic neutral before deleting production data (gate.py)
         risky = {"auto": "1", "bypassPermissions": "prod"}.get(eff["permission_mode"], "")
-        extra_settings = {}
-        hook = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).with_name('gate.py')))}"
-        # after each tool call, what the owner sent "immediately" during the turn reaches the agent (urgent)
-        extra_settings["hooks"] = {"PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook + " news"}]}]}
-        # Chaotic good and neutral: their floor is still put to the owner. In every mode: organizing an account (gate.py)
-        # Chaotic evil: no floor at all, nothing is ever asked
-        if eff["permission_mode"] != "evil":
-            extra_settings["hooks"]["PreToolUse"] = [{"matcher": "*" if risky else "mcp__.*",
-                                                      "hooks": [{"type": "command", "command": hook + " hook"}]}]
-        if habits.listens(wid, "command.run", aid):  # say what it ran, for the habits that listen to it (gate.py)
-            extra_settings["hooks"]["PostToolUse"].append({"matcher": "Bash", "hooks": [{"type": "command", "command": hook + " did"}]})
-        if any("fast" in m.get("commands", []) for m in pending):  # !!fast: this turn in Claude Code's fast mode
-            extra_settings["fastMode"] = True
-        cmd += ["--settings", json.dumps(extra_settings)]
-        if t.get("session_id"):
-            cmd += ["--resume", t["session_id"]]
-            if again and again.get("at"):  # the session as it was before the reply being written again
-                cmd += ["--resume-session-at", again["at"]]
-        elif t.get("forked"):  # a sub-thread's first turn carries on from a copy of its parent's conversation
-            cmd += ["--resume", t["forked"]["session"], "--fork-session"]
+        gate = Path(__file__).with_name("gate.py")
+        cmd, more_env = runner.command({
+            "program": program, "mode": eff["permission_mode"], "cwd": str(cwd),
+            "system": system_prompt(ws, port, t, cwd, composio.prompt(apps["session"], apps["error"])),
+            "add_dirs": add_dirs, "plugin": str(lib) if lib else "",
+            "gate": [sys.executable, str(gate)], "hook": f"{shlex.quote(sys.executable)} {shlex.quote(str(gate))}",
+            "mcp_file": str(mcp) if mcp else "", "servers": servers,
+            "never": [*permissions.denied(ws), "AskUserQuestion"],  # questions come in a questions block, which the thread shows
+            "model": model, "fallback": reports.fix_fallback(model) if t.get("fix") else "", "effort": t.get("effort") if t.get("effort") in EFFORTS else "", "title": t["title"],
+            "risky": risky, "did": habits.listens(wid, "command.run", aid),
+            "fast": any("fast" in m.get("commands", []) for m in pending),
+            "session": t.get("session_id") or (t["forked"]["session"] if t.get("forked") and "fork" in runner.FEATURES else ""),
+            "at": t.get("session_id") and again and again.get("at"), "fork": bool(not t.get("session_id") and t.get("forked"))})
         with open(runs / f"{stem}.in", "rb") as fin, open(log, "wb") as fout, open(runs / f"{stem}.err", "wb") as ferr:
             proc = subprocess.Popen(cmd, cwd=cwd, stdin=fin, stdout=fout, stderr=ferr,
                                     start_new_session=True,
-                                    env={**_env(eff, port, wid, tid, (t.get("context") or {}).get("window")),
+                                    env={**_env(eff, port, wid, tid, (t.get("context") or {}).get("window")), **more_env,
                                          "SWIM_DIRS": os.pathsep.join(dirs),
                                          "SWIM_RISKY": risky})  # set every time: never inherited
         for m in pending:
             m.pop("pending")
             m.pop("now", None)
-        t["run"] = {"pid": proc.pid, "log": str(log), "started": store.now(), "sent": sent,
+        t["run"] = {"pid": proc.pid, "log": str(log), "started": store.now(), "sent": sent, "runner": name,
                     "prev_session": t.get("session_id"), "prev_at": t.get("at"), "again": again,
                     "head": store.head(wid, t), "tries": t.pop("retrying", 0), **({"compact": True} if squeeze else {})}
         if aid:
@@ -612,7 +627,9 @@ def urgent(wid: str, tid: str) -> str:
     return f"(From Swim: the owner wrote this while you were working. Take it into account from here on.)\n\n{said}"
 
 
-CLAUDE_MODE = {"evil": "bypassPermissions"}  # Swim's modes that Claude Code knows under another name
+CLAUDE_MODE = runners.claude.MODE  # Swim's modes that Claude Code knows under another name
+SWITCHED = ("(From Swim: this workspace's agents now run on {runner}, so this thread's earlier conversation is not in your "
+            "context. Read it before you answer when it matters: `{ref}` through the source API.)")
 
 
 AGAIN = ("(From Swim: the owner asked for your reply to this to be written again, so the conversation was taken "
@@ -628,6 +645,8 @@ def regenerate(wid: str, tid: str, model: str | None, port: int) -> dict:
     with store.lock:
         t = store.get_thread(wid, tid)
         last = t["messages"][-1] if t["messages"] else None
+        if not can(wid, "regenerate"):
+            raise ValueError(ONLY_CLAUDE.format(what="Writing a reply again"))
         if running(t) or not last or last["role"] != "agent":
             raise ValueError("Only the last reply of a thread can be written again, once the agent has finished.")
         turn = last.get("turn")
@@ -902,6 +921,9 @@ def _running_on(wid: str, tid: str, model: str | None) -> None:
 def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
     try:
         t0 = store.get_thread(wid, tid)
+        if (t0["run"].get("runner") or runners.DEFAULT) != "claude":  # a runner that reads into the neutral shape
+            _follow(wid, tid, proc, t0, runners.get(t0["run"]["runner"]))
+            return
         run, ctx = t0["run"], dict(t0.get("context") or {})
         log, pid, sent, prev = Path(run["log"]), run["pid"], run.get("sent", []), run.get("prev_session")
         offset, buf, texts, result, refused, limit = 0, b"", [], None, False, None
@@ -1065,6 +1087,82 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
     start(wid, tid, port)  # the owner may have written while the agent was working
 
 
+def _follow(wid: str, tid: str, proc: subprocess.Popen | None, t0: dict, runner) -> None:
+    """Follow a turn of a runner that reads its events into the neutral shape (runners/__init__.py): Codex.
+
+    What Claude Code's own stream gives beyond it (the reply as it is written, the context's fill, the
+    guess of the owner's next message, the subscription's limits) is not shown for these runners."""
+    run = t0["run"]
+    log, pid, sent, prev = Path(run["log"]), run["pid"], run.get("sent", []), run.get("prev_session")
+    cwd, model = store.thread_dir(wid, t0), getattr(runner, "model_of", lambda m: m)(t0.get("model") or "") or runner.NAME
+    offset, buf, texts, errors, done, seen = 0, b"", [], [], None, set()
+    did = habits.listens(wid, "command.run", t0.get("agent_id") or "")
+    while done is None:
+        alive = _alive(pid, proc)
+        if log.exists():
+            with open(log, "rb") as f:
+                f.seek(offset)
+                chunk = f.read()
+            offset += len(chunk)
+            buf += chunk
+        *lines, buf = buf.split(b"\n")
+        for raw in lines:
+            try:
+                ev = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            for e in runner.read(ev, seen):
+                k = e["kind"]
+                if k == "session" and e.get("id"):
+                    store.update_thread(wid, tid, session_id=e["id"], activity="Thinking")
+                    _running_on(wid, tid, model)
+                elif k == "activity" and e.get("text"):
+                    store.update_thread(wid, tid, activity=e["text"])
+                elif k == "text":
+                    texts.append(e["text"])
+                    store.update_thread(wid, tid, draft=e["text"].strip(), activity="Writing")
+                elif k == "tool":
+                    _consulted(wid, tid, cwd, {"message": {"content": [
+                        {"type": "tool_use", "id": None, "name": e["name"], "input": e["input"]}]}}, {})
+                elif k == "command" and did:
+                    try:
+                        habits.happened(wid, "command.run", e["command"], tid)
+                    except Exception:
+                        pass  # never stop following a turn over a habit
+                elif k == "tokens":
+                    with store.lock:
+                        t = store.get_thread(wid, tid)
+                        if t.get("run") is not None:
+                            t["run"]["tokens"] = {x: e[x] for x in ("input", "cached", "output")}
+                            store.save_thread(t)
+                elif k == "error" and e.get("text"):
+                    errors.append(e["text"])
+                elif k == "done":
+                    done = e
+        if done is None:
+            if not alive:
+                break
+            time.sleep(0.4)
+    text = texts[-1] if texts else ""
+    if done is not None and not done.get("error"):
+        _finish(wid, tid, text or "(no reply)", session_id=store.get_thread(wid, tid).get("session_id"), model=model)
+        return
+    err = Path(str(log)[:-6] + ".err")
+    detail = (done or {}).get("error") or (errors[-1] if errors else "") or \
+        (err.read_text(encoding="utf-8", errors="replace").strip()[-600:] if err.exists() else "")
+    trouble = runner.trouble(detail)
+    if trouble == "auth":
+        _auth_failed(wid, tid, detail, sent, prev, signed_out=runner.SIGNED_OUT, mark=False)
+    elif trouble == "limit":
+        _limited(wid, tid, detail, runner.resets(detail), model=model, session_id=store.get_thread(wid, tid).get("session_id"))
+    else:
+        partial = text + "\n\n" if text else ""
+        _failed(wid, tid, f"{partial}**The agent stopped before finishing.**" + (f"\n\n```\n{detail}\n```" if detail else ""),
+                transient(detail) or runner.passing(detail), model=model)
+
+
 def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: str | None = None,
             model: str | None = None, at: str | None = None, why: str = "") -> dict:
     """The turn is over: its reply becomes a message. `model` wrote it; `at` is the session's last entry.
@@ -1090,6 +1188,9 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     body, sent = reports.parse(body)  # a bug or an idea for Swim's makers, sent to GitHub by the owner
     if sent:
         asks["reports"] = sent
+    body, change = contribute.parse(body)  # a change to Swim, sent as a pull request by the owner
+    if change:
+        asks["contribute"] = change
     body, more = cards.parse(body)  # an event, a person, a comparison, a text revised
     for e in more.get("events") or []:  # where its button will put it: the owner's Google Calendar when the workspace has one
         try:
@@ -1099,6 +1200,7 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     if more.get("contacts"):
         more["contacts"] = cards.known(more["contacts"])
     asks |= more
+    merged = blocks.one_card(asks)  # one decision, one card: a choice offered twice is drawn once, the more specific card
     try:
         body, drawn = surfaces.parse(body)  # interfaces drawn as A2UI, which the owner fills in and answers
     except Exception:
@@ -1127,10 +1229,14 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
         t = store.get_thread(wid, tid)
         # what it takes to write this reply again (regenerate): the messages it answers, and where the session was
         run, extra = t.get("run"), {**({"model": model} if model else {}), **asks}
+        if merged:
+            extra["merged"] = merged  # the cards not drawn, and which one absorbed each
         if run and run.get("recalled"):
             extra["recalled"] = run["recalled"]  # the past it looked into, shown under the reply
         if run and run.get("skills"):
             extra["skills"] = run["skills"]  # the skills it used, shown under the reply
+        if run and run.get("tokens"):
+            extra["tokens"] = run["tokens"]  # what the turn used, when its runner says (Codex)
         if run is not None:  # the sources it drew on, and those its reply names without having read them
             seen = list(run.get("sources") or [])
             consulted.merge(seen, consulted.cited(wid, body))
@@ -1208,20 +1314,51 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
         titles.start(wid, tid)  # after its 1st, 5th and 15th exchange, the thread is named again
     except Exception:
         pass
+    if t.get("merge_held") or store.held_merges(wid, tid):  # merges held while a parent worked: made now if they can be
+        threading.Thread(target=merge_held, args=(wid, tid), daemon=True, name="merge-held").start()
     return said
+
+
+HELD_FAILED = ("Your merge waited for the parent thread's turn to end, then could not be made: {why}\n\n"
+               "If it is a conflict, merge `{into}` into your branch, resolve it, run the tests, commit, and merge again; no need "
+               "to ask. Otherwise, merge again.")
+
+
+def merge_held(wid: str, tid: str) -> None:
+    """The merges held while a parent thread's agent worked (routes/threads.py), made one by one at the end of a turn:
+    the parent's (its sub-threads waiting) or a sub-thread's own (it was held, then worked again). One is made only when
+    neither side is in a turn. One that fails goes back to the sub-thread's agent, which resolves it on its own branch."""
+    from . import habits
+    t = store.get_thread(wid, tid)
+    waiting = [*store.held_merges(wid, tid), *([t] if t.get("merge_held") else [])]
+    for sub in waiting:
+        sub = store.get_thread(wid, sub["id"])
+        if not sub.get("merge_held") or running(sub) or running(store.get_thread(wid, sub["parent"])):
+            continue  # it waits for the next end of a turn
+        try:
+            merged = store.merge(wid, sub["id"])
+            habits.happened(wid, "thread.merged", merged["title"], sub["id"])
+        except Exception as exc:  # a conflict, or git busy: the sub-thread's agent takes it from there
+            store.update_thread(wid, sub["id"], merge_held=None)
+            into = getattr(exc, "into", "") or store._target(wid, sub)[0]
+            store.add_message(wid, sub["id"], "Swim", "user", HELD_FAILED.format(into=into, why=exc), pending=True)
+            if not running(store.get_thread(wid, sub["id"])):
+                start(wid, sub["id"], habits.PORT)
 
 
 SIGNED_OUT = ("**Claude Code is not signed in on this computer.** Its saved login was refused"
               "{why}. Sign in with the button below and I will send your message again.")
 
 
-def _auth_failed(wid: str, tid: str, detail: str, sent: list[int], prev_session: str | None) -> dict:
+def _auth_failed(wid: str, tid: str, detail: str, sent: list[int], prev_session: str | None,
+                 signed_out: str = SIGNED_OUT, mark: bool = True) -> dict:
     """The login was refused: say so, and keep the owner's messages to send again after sign-in.
 
     The failed run's session id is not kept, so the retry resumes from the last good turn.
     """
     detail = " ".join(detail.split())
-    auth.mark_signed_out(detail)
+    if mark:  # Claude Code's login, which Swim signs in to (auth.py); another runner's is its own
+        auth.mark_signed_out(detail)
     with store.lock:
         t = store.get_thread(wid, tid)
         # anything the owner wrote during the run waits for the sign-in too
@@ -1231,7 +1368,7 @@ def _auth_failed(wid: str, tid: str, detail: str, sent: list[int], prev_session:
         if (t.get("run") or {}).get("again"):  # a reply being written again still is, after the sign-in
             t["again"] = t["run"]["again"]
         store.save_thread(t)
-    return _finish(wid, tid, SIGNED_OUT.format(why=f" (`{detail[:200]}`)" if detail else ""), needs_you=True, why="lock")
+    return _finish(wid, tid, signed_out.format(why=f" (`{detail[:200]}`)" if detail else ""), needs_you=True, why="lock")
 
 
 # ------------------------------------------------- session limit
@@ -1323,6 +1460,9 @@ def compact(wid: str, tid: str, port: int, focus: str = "") -> dict:
     """Compact the thread's conversation now, in place: Claude Code's /compact on its session.
 
     `focus` says what the summary must keep. Nothing happens while the agent works or before it has a session."""
+    if not can(wid, "compact"):
+        raise ValueError(ONLY_CLAUDE.format(what="Compacting a conversation in place") +
+                         " Carry the work on in a new thread instead.")
     t = store.get_thread(wid, tid)
     if running(t) or not t.get("session_id"):
         return t

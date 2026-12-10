@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run the test suite on Linux, in a throwaway Docker container: the check that Swim still runs headless
-# on a server (docs/HOSTING.md). Needs Docker; nothing is installed on this computer.
+# on a server (private/docs/HOSTING.md). Needs Docker; nothing is installed on this computer.
 #   scripts/test-linux.sh            the whole suite
 #   scripts/test-linux.sh -k remote  pytest's own arguments
 set -eu

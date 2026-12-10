@@ -18,6 +18,11 @@ Replies: a draft is kept on its conversation (`drafts`), written by the owner or
 Send, confirmed, puts it in the outbox (`outbox`); the desktop app sends it at its next look, through the sign-in
 the conversation was read with, and says how it went. An agent never sends.
 
+A local session (`local` in SERVICES: WhatsApp, read from WhatsApp Desktop's own database on the Mac) has no
+sign-in and no browser: it is the Mac's, so it is Zero's alone, read once the owner switched it on (never just because
+the app is there), and granted to other workspaces by their ticks. `signed` then says the app was found. A reply opens
+WhatsApp at its chat with the text typed in: the owner presses Enter there.
+
 Under `runs/`, never committed. The Inbox shows them as mail (mail.py, `Session`): each workspace that reads
 the account, its home or granted, gets the conversations the router lets in (routing.py).
 """
@@ -33,6 +38,7 @@ from . import store
 SERVICES = {
     "linkedin": {"name": "LinkedIn", "domains": [".linkedin.com", "www.linkedin.com", "linkedin.com"],
                  "signin": "https://www.linkedin.com/login", "label": "LINKEDIN"},
+    "whatsapp": {"name": "WhatsApp", "domains": [], "signin": "", "label": "WHATSAPP", "local": True},
 }
 DAYS = 90  # days of messages kept
 HOME = "zero"  # the only workspace whose sessions may be granted to others
@@ -136,7 +142,9 @@ def plan() -> dict:
     out = {}
     for w in store.workspaces():
         p = {"read": [], "copy": [], "signed": {}, "now": [], "send": {}, "signout": []}
-        for service in SERVICES:
+        for service, info in SERVICES.items():
+            if info.get("local") and w["id"] != HOME:
+                continue  # the Mac's own app: read in Zero, granted by ticks, nothing to copy
             s = head(w["id"], service)
             if s["signout"]:
                 p["signout"].append(service)
@@ -152,7 +160,7 @@ def plan() -> dict:
                 if waiting and s["signed"]:
                     p["send"][service] = waiting
         out[w["id"]] = p
-    return {"services": {k: {"domains": v["domains"]} for k, v in SERVICES.items()}, "profiles": out}
+    return {"services": {k: {"domains": v["domains"], "local": bool(v.get("local"))} for k, v in SERVICES.items()}, "profiles": out}
 
 
 def report(home: str, service: str, signed: bool, error: str = "", pushback: bool = False) -> dict:
@@ -164,8 +172,8 @@ def report(home: str, service: str, signed: bool, error: str = "", pushback: boo
             if signed:
                 return public_one(home, service)
             s["signout"] = False
-        if signed and not s["signed"]:
-            s.update(on=True, now=True)
+        if signed and not s["signed"] and (s["on"] or not SERVICES[service].get("local")):
+            s.update(on=True, now=True)  # a local app found is no go: only the owner's switch turns it on
         s.update(signed=bool(signed), error=" ".join(str(error or "").split())[:300], pushback=bool(pushback))
         if not signed:
             s["me"] = {}
@@ -221,6 +229,8 @@ def _who(p: dict) -> dict:
 
 def switch(home: str, service: str, on: bool) -> dict:
     """Read a session, or stop reading it. Stopped, it is offered nowhere."""
+    if on and SERVICES[service].get("local") and home != HOME:
+        raise Error(f"{SERVICES[service]['name']} is read from the Mac's own app: connect it in Settings, then tick it here.")
     with store.lock:
         s = load(home, service)
         s["on"] = bool(on)
@@ -275,7 +285,9 @@ def public(wid: str) -> dict:
     """What a workspace's Preferences show: its own sign-ins, and Zero's it may tick (or, in Zero, who has it)."""
     ws = store.workspace(wid)
     out = []
-    for service in SERVICES:
+    for service, info in SERVICES.items():
+        if info.get("local") and wid != HOME:
+            continue  # the Mac's own: Zero's, ticked under Apps
         row = {"own": public_one(wid, service)}
         if wid == HOME:
             acc = account(HOME, service)
@@ -335,7 +347,8 @@ def send(acc: str, cid: str, text: str) -> dict:
         if cid not in s["conversations"]:
             raise KeyError(cid)
         if not s["signed"]:
-            raise Error(f"Signed out of {SERVICES[service]['name']}: sign in again in the browser first.")
+            raise Error("WhatsApp Desktop was not found on the Mac: open it there first." if SERVICES[service].get("local")
+                        else f"Signed out of {SERVICES[service]['name']}: sign in again in the browser first.")
         s["outbox"].append({"id": secrets.token_hex(6), "conversation": cid, "text": text[:8000], "state": "waiting",
                             "at": store.now(), "error": ""})
         s["drafts"].pop(cid, None)

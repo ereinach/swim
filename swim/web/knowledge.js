@@ -29,7 +29,8 @@ async function knowledge() {
   const empty = (t) => `<div class="trow mu" style="--depth:1"><span class="nm">${t}</span></div>`;
   const tree = `<nav class="ktree" aria-label="Files">
       <div class="label">Knowledge base</div>
-      ${kb.length ? mdTree(kb.map((f) => ({ ...f, path: f.name })), (p) => p, name, 0, 'kb:') : empty('No files yet.')}
+      ${kb.length ? mdTree(kb.map((f) => ({ ...f, path: f.name })), (p) => p, name, 0, 'kb:') : ''}
+      ${kb.some((f) => f.name.startsWith('bookmarks/')) ? '' : folderRow('kb:bookmarks/', 'bookmarks', 0, empty('Bookmark a page from the projector.'))}
       <button class="trow new" data-go="${base()}/knowledge/new" data-layer="ctrl" data-key="n" ${name === 'new' ? 'aria-current="page"' : ''}><span class="nm">+ New file</span></button>
       <div class="trow mu kdrophint"><span class="nm">or drop files here</span></div>
       <div class="label" style="padding-top:18px" title="${esc(ws().path)}">${esc(folder)}/</div>
@@ -42,10 +43,13 @@ async function knowledge() {
       d.ontoggle = () => { KB.closed[d.open ? 'delete' : 'add'](d.dataset.key); };
     });
     dropInto($('.kpage'), wid, name);
+    /* a bookmark picked in the tree opens its address in the projector too */
+    $('.ktree').addEventListener('click', (e) => { const r = e.target.closest('.trow[data-go]'); if (r) KB.go = decodeURIComponent(r.dataset.go.split('/knowledge/')[1] || ''); });
   };
   if (name === undefined) {
     return frame(`<div class="head" style="padding-bottom:8px"><h1>Knowledge</h1></div>
       <div class="note">What is known about this project. The knowledge base is the agent's: it reads it, and keeps its research there in folders by subject. Drop documents anywhere on this page to add them, or on a folder to put them in it. The files of the workspace folder can be read and edited here too.</div>
+      <div class="note">Your bookmarks are in <code>bookmarks/</code>: the Bookmark button of the projector saves the page on screen there, as a pointer to its address. Pick one to open it.</div>
       <div class="mu kpick">Pick a file on the left.</div>`);
   }
   /* A knowledge base file (`clients/acme.md`) or, with a leading slash, a file of the workspace
@@ -57,10 +61,14 @@ async function knowledge() {
   const kpath = (n) => inFolder ? `/ws/${wid}/docs/${enc(shown)}` : `/ws/${wid}/knowledge/${enc(n)}`;
   let text = isNew || !isText ? '' : (await api(kpath(name))).text;
   const raw = `/api${kpath(name)}?raw=1`;
+  /* a bookmark (bookmarks.py): a pointer to a page, whose address opens in the projector */
+  const mark = !inFolder && name.startsWith('bookmarks/') && ext === '.md' ? ((m) => m ? m[1] || m[2] : '')(text.match(/^(?:<(\S+)>|\[[^\]\n]*\]\((\S+)\))$/m)) : '';
+  if (mark && KB.go === name) openBrowser(mark);
+  KB.go = '';
   const show = (editing) => {
     const acts = editing
       ? `${isNew ? '' : '<button id="cancel" data-layer="ctrl" data-key="c">Cancel</button>'}<button class="pill" id="save" data-layer="ctrl" data-key="s">Save</button>`
-      : `<button id="ask" data-layer="ctrl" data-key="t">Edit in a thread</button>${inFolder ? '' : '<button class="adv hard" id="del">Delete</button>'}${isText ? '<button class="pill" id="edit" data-layer="ctrl" data-key="e">Edit</button>' : `<a class="pill" href="${raw}" target="_blank" rel="noopener">Open</a>`}`;
+      : `${mark ? '<button class="pill" id="kopen" title="Open this page in the projector">Open</button>' : ''}<button id="ask" data-layer="ctrl" data-key="t">Edit in a thread</button>${inFolder ? '' : '<button class="adv hard" id="del">Delete</button>'}${isText ? '<button class="pill" id="edit" data-layer="ctrl" data-key="e">Edit</button>' : `<a class="pill" href="${raw}" target="_blank" rel="noopener">Open</a>`}`;
     const body = editing ? '<textarea class="field" id="text" aria-label="Content"></textarea>'
       : !isText ? (/\.(png|jpe?g|gif|webp|svg)$/.test(ext) ? `<img class="kimg" src="${raw}" alt="${esc(shown)}">` : `<div class="mu">This file is kept as it is. The agent can read it; open it to see it.</div>`)
       : ext === '.md' || inFolder ? `<div class="msg"><div class="body doc">${md(text) || '<span class="mu">Empty.</span>'}</div></div>`
@@ -85,6 +93,7 @@ async function knowledge() {
       return;
     }
     if (isText) $('#edit').onclick = () => show(true);
+    if (mark) $('#kopen').onclick = () => openBrowser(mark);
     $('#ask').onclick = () => {
       S.draft = inFolder ? `Edit \`${shown}\` in the workspace folder: ` : `About the knowledge file \`${shown}\`: `;
       go(`${base()}/new`);

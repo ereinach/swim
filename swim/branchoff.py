@@ -47,11 +47,12 @@ def compact(wid: str, t: dict) -> str:
     return f"Its last reply:\n\n{last[:6000]}" + (f"\n\nIts plan:\n{plan}" if plan else "")
 
 
-def copies(t: dict) -> bool:
-    """Whether the new thread gets a copy of the whole conversation rather than a brief."""
+def copies(t: dict, wid: str | None = None) -> bool:
+    """Whether the new thread gets a copy of the whole conversation rather than a brief.
+    Never on a runner that cannot copy a conversation (Codex): it gets the brief."""
     ctx = t.get("context") or {}
     frac = ctx["used"] / ctx["window"] if ctx.get("used") and ctx.get("window") else 0.0
-    return bool(t.get("session_id")) and not agent.running(t) and frac < COMPACT_AT
+    return bool(t.get("session_id")) and not agent.running(t) and frac < COMPACT_AT and (wid is None or agent.can(wid, "fork"))
 
 
 def branch_off(wid: str, tid: str, text: str, files: list[dict], port: int, cmds: list[str] | None = None) -> dict:
@@ -59,7 +60,7 @@ def branch_off(wid: str, tid: str, text: str, files: list[dict], port: int, cmds
     t = store.get_thread(wid, tid)
     new = store.create_thread(wid, text, tid, files, model=t.get("model") or "", effort=t.get("effort") or "",
                               agent_id=t.get("agent_id") or "")
-    copy = copies(t)
+    copy = copies(t, wid)
     with store.lock:
         new = store.get_thread(wid, new["id"])
         if cmds:  # !! commands, as a reply keeps them (routes/threads.py `_send`)

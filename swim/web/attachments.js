@@ -32,8 +32,8 @@ function attPending(files, box) {
 }
 function attOpen(list, at, above) {
   $('#attmodal')?.close();
-  const box = document.createElement('div');
-  box.id = 'attmodal';
+  /* above the message box, the box stays usable (a popover); else a modal */
+  const box = overlay('attmodal', { modal: !above });
   const many = list.length > 1;
   box.innerHTML = `<div class="attsheet" role="dialog" aria-modal="true" aria-labelledby="atttitle">
     <div class="atttop"><h2 id="atttitle"></h2><small class="mu" id="attcount"></small>
@@ -44,7 +44,6 @@ function attOpen(list, at, above) {
     box.classList.add('above');
     box.style.setProperty('--below', Math.max(0, window.innerHeight - above.getBoundingClientRect().top) + 'px');
   }
-  document.body.appendChild(box);
   const show = (i) => {
     at = (i + list.length) % list.length;
     const f = list[at], el = $('#attshow');

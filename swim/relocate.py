@@ -1,4 +1,4 @@
-"""Moving Swim to another machine (docs/HOSTING.md): its folders copied over under another path.
+"""Moving Swim to another machine (private/docs/HOSTING.md): its folders copied over under another path.
 
 `swim relocate /Users/me /home/me` then makes what names the old paths name the new ones:
 

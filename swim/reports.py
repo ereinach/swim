@@ -37,7 +37,7 @@ from . import settings, store
 
 REPO = os.environ.get("SWIM_REPORTS_REPO", "ereinach/swim")  # where the issues go: Swim's own repository
 KEY = "GITHUB_REPORTS_TOKEN"  # the owner's token, a key of Settings; never an agent's (settings.PRIVATE)
-TOKEN_URL = "https://github.com/settings/personal-access-tokens/new"
+TOKEN_URL = "https://github.com/settings/tokens/new?scopes=public_repo&description=Swim"  # classic: issues and pull requests (contribute.py)
 API = "https://api.github.com"
 KINDS = {"bug": "bug", "idea": "enhancement"}  # a report's kind, and the label it asks for on GitHub
 REPORT_RE = re.compile(r"```report[ \t]*\n(.*?)```", re.S)
@@ -203,7 +203,7 @@ def token() -> str:
 def _call(method: str, path: str, body: dict | None = None) -> dict | list:
     tok = token()
     if not tok:
-        raise Refused(f"Paste a GitHub token first: one that may write issues on {REPO}.")
+        raise Refused("Paste a GitHub token first: a classic one with the public_repo scope.")
     req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json",
                                           "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "swim",
@@ -218,7 +218,7 @@ def _call(method: str, path: str, body: dict | None = None) -> dict | list:
         except Exception:
             pass
         if exc.code in (401, 403):
-            raise Refused(f"GitHub refused the token ({said or exc.code}): it must be able to write issues on {REPO}.") from None
+            raise Refused(f"GitHub refused the token ({said or exc.code}): it must be a classic token with the public_repo scope.") from None
         if exc.code == 404:
             raise Refused(f"GitHub does not show {REPO} to this token: give it this repository.") from None
         raise Refused(f"GitHub said {exc.code}: {said}".strip()) from None
@@ -227,8 +227,9 @@ def _call(method: str, path: str, body: dict | None = None) -> dict | list:
 
 
 def status() -> dict:
-    """For the card: whether a token is there, and where the issues go."""
-    return {"ready": bool(token()), "repo": REPO, "token_url": TOKEN_URL}
+    """For the card: whether a token is there, where the issues go, and where a fix would be made (or why not)."""
+    wid, why = source()
+    return {"ready": bool(token()), "repo": REPO, "token_url": TOKEN_URL, "fix": wid, "fix_why": why}
 
 
 def set_token(value: str) -> dict:
@@ -286,13 +287,96 @@ def go(wid: str, tid: str, message: int, item: int, do: str, fields: dict, numbe
         m = _find(t, message, item)
         m["reports"][item] = {**r, "at": store.now()}
         if all(x.get("issue") or x.get("dismissed") for x in m["reports"]) and not any(
-                m.get(k) for k in ("questions", "tradeoff", "confirm", "approve", "emails", "events", "contacts", "compare", "revise", "connect")):
+                m.get(k) for k in ("questions", "tradeoff", "confirm", "approve", "emails", "events", "contacts", "compare", "revise", "connect", "contribute")):
             t["needs_you"] = False
         store.save_thread(t)
     return t
 
 
-PROMPT = """- When you meet a bug in Swim itself (the app you run in: its pages, its cards, its routes, the desktop window), or see something it lacks that would have helped you or the owner, tell Swim's makers with a report block. Not for the project you work on: only Swim. Swim shows it as a card the owner reads, edits and sends as an issue on Swim's GitHub; nothing goes without their click. That repository is public: describe Swim, never the owner's project. No client, person, workspace or company name, no mail, call or document content, no business detail, no key, no path of the owner's. Write instead what anyone could reproduce on their own Swim: what you did, what Swim did, what you expected, the steps, the error and the stack as Swim printed them, the file and line in Swim's code, what you think the cause is and how you would fix it. Swim takes out what it can find and adds its version and the system, but you are the first filter. `kind:` is `bug` or `idea`, `title:` one line, `where:` the file or the screen, then a blank line and the text in markdown.
+# ------------------------------------------------------------------ Fix it
+
+# A fix is the owner's contribution, made on their own subscription: a thread in the workspace that holds Swim's code,
+# on one of the strongest models only. Never Sonnet or Haiku: a fix that looks right and is not costs more than it saves.
+FIX_MODELS = ("claude-opus-5-5", "claude-fable-5-2")
+FIX_DEFAULT = "claude-opus-5-5"
+
+
+def fix_model(model: str) -> str:
+    """The model a fix thread runs on: the one asked if it is Opus or Fable, else Opus."""
+    m = (model or "").strip().lower()
+    return model.strip() if ("opus" in m or "fable" in m) else FIX_DEFAULT
+
+
+def fix_fallback(model: str) -> str:
+    """When the fix's model is overloaded, the other strong one takes the turn, never a lighter one."""
+    return "claude-fable-5-2" if "opus" in (model or "").lower() else "claude-opus-5-5"
+
+
+def source() -> tuple[str, str]:
+    """The workspace whose folder is the code Swim runs from, where a fix can be made and tested; else "" and why not."""
+    root = Path(__file__).resolve().parent.parent
+    if not (root / ".git").exists():
+        return "", f"Swim runs from an install, not from its code. To fix it, clone github.com/{REPO} and add that folder as a workspace."
+    for w in store.workspaces():
+        try:
+            if Path(w["path"]).resolve() == root:
+                return w["id"], ""
+        except OSError:
+            continue
+    return "", "Swim's own code is in no workspace yet. Add the folder Swim runs from as a workspace to fix it from there."
+
+
+FIX_BRIEF = """Fix this {kind} in Swim, reported in another thread ({ref}). The owner asked for the fix: it is their contribution, made on their own subscription.
+
+**{title}**
+Where: {where}
+
+{body}
+
+How to go about it:
+1. Research first, before any plan or code. Find the code involved, read it and its tests, and look in the history for the decisions behind it. Reproduce the {kind} when you can (a failing test is best), or say why you cannot. If the fix touches a known pattern (atomic writes, concurrency, focus in a dialog, a protocol), look up today's best practice for it on the web, and favour sources written for a world where agents do the work. Write down what you found, with its sources.
+2. Then decide the fix. Say what the root cause is, and choose the smallest change that removes it. When it is large or there are several honest ways to do it, show the plan with an approve block and wait for the owner.
+3. Code it and add a test that fails without it. Run the tests, and put a checks block in your reply.
+4. Write the pull request, whoever will read it: a maintainer who knows Swim but not this thread must be able to judge the change from it alone. Project it as `fix-pr.md`, in this shape:
+   - **TL;DR**: two or three lines. What was wrong, for whom, and what the change does about it.
+   - **Background**: how this part of Swim works and why it was built so (with the history and code you read), enough to follow the rest without opening another file.
+   - **The problem**: what happened, the steps to reproduce it, the error as printed, the root cause, with file and line.
+   - **Research**: what you looked up and what you took from it, each with its link, and the options you weighed and why you picked this one.
+   - **The change**: file by file, what changed and why. What it leaves alone on purpose.
+   - **Tests**: the test that failed before and passes now, the suite's result, and what you checked by hand.
+   - **Risks and follow-ups**: what could break, what is left for later.
+   Link the report it comes from: the issue's number when the report was sent (#N), else its title.
+5. Merge it as usual, with the TL;DR as the merge's message. When this workspace is a clone of {repo} (you are told so), also end your reply with a contribute block: its title is the PR's title, its text the whole PR above, so the owner opens the pull request with one click."""
+
+
+def fix(wid: str, tid: str, message: int, item: int, fields: dict) -> dict:
+    """The owner's Fix it on a report: a thread in Swim's own workspace, on Opus or Fable, that researches the report,
+    then fixes it. The report keeps a link to it (`fix`). Returns the new thread; the caller starts its agent."""
+    where, why = source()
+    if not where:
+        raise ValueError(why)
+    r = {**_find(store.get_thread(wid, tid), message, item)["reports"][item], **{
+        f: str(fields[f]) for f in ("kind", "title", "where", "body") if f in fields}}
+    if r.get("fix"):
+        raise ValueError("A fix is on its way already.")
+    kind = "idea" if r.get("kind") == "idea" else "bug"
+    text = FIX_BRIEF.format(kind="feature" if kind == "idea" else "bug", ref=f"swim:thread/{wid}/{tid}#{message}",
+                            title=r.get("title", "").strip(), where=r.get("where", "").strip() or "not said",
+                            body=r.get("body", "").strip(), repo=REPO)
+    ws = store.workspace(where)
+    model = fix_model(ws.get("model") or "")
+    t = store.create_thread(where, text, model=model, who="Swim")
+    t = store.update_thread(where, t["id"], fix={"wid": wid, "tid": tid, "message": message, "item": item},
+                            title=("Fix: " + r.get("title", "").strip())[:70])
+    with store.lock:
+        th = store.get_thread(wid, tid)
+        m = _find(th, message, item)
+        m["reports"][item] = {**m["reports"][item], "fix": {"wid": where, "tid": t["id"]}}
+        store.save_thread(th)
+    return t
+
+
+PROMPT = """- When you meet a bug in Swim itself (the app you run in: its pages, its cards, its routes, the desktop window), or see something it lacks that would have helped you or the owner, tell Swim's makers with a report block. Not for the project you work on: only Swim. Swim shows it as a card the owner reads, edits and sends as an issue on Swim's GitHub; nothing goes without their click. That repository is public: describe Swim, never the owner's project. No client, person, workspace or company name, no mail, call or document content, no business detail, no key, no path of the owner's. Write instead what anyone could reproduce on their own Swim: what you did, what Swim did, what you expected, the steps, the error and the stack as Swim printed them, the file and line in Swim's code, what you think the cause is and how you would fix it (the owner may hand the report as it is to a thread that fixes it). Swim takes out what it can find and adds its version and the system, but you are the first filter. `kind:` is `bug` or `idea`, `title:` one line, `where:` the file or the screen, then a blank line and the text in markdown.
 ```report
 kind: bug
 title: The desktop window crashes when a pane's page is gone

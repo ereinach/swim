@@ -7,8 +7,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import reports
-from .threads import full
+from .. import habits, reports, store
+from .threads import _send, full
 
 router = APIRouter()
 
@@ -25,7 +25,7 @@ class Token(BaseModel):
 class Go(BaseModel):
     message: int
     item: int = 0
-    do: Literal["send", "add", "dismiss"]
+    do: Literal["send", "add", "dismiss", "fix"]
     number: int = 0  # the issue a comment goes on (`add`)
     fields: dict[str, str] = {}
 
@@ -57,6 +57,16 @@ def report_similar(title: str, request: Request):
 @router.post("/api/ws/{wid}/threads/{tid}/reports")
 def report_go(wid: str, tid: str, body: Go, request: Request):
     _owner(request)
+    if body.do == "fix":  # a thread in Swim's own workspace takes the fix on, at once
+        try:
+            t = reports.fix(wid, tid, body.message, body.item, body.fields)
+        except KeyError:
+            raise HTTPException(404, "no such report") from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        habits.happened(t["workspace"], "thread.started", t["title"], t["id"])
+        _send(t["workspace"], t, [])
+        return full(store.get_thread(wid, tid))
     try:
         return full(reports.go(wid, tid, body.message, body.item, body.do, body.fields, body.number))
     except KeyError:

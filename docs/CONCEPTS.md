@@ -27,12 +27,18 @@ moving the folder moves it.
 Each workspace has a colour and a number, its own agents, knowledge, principles, panels and outside access. Nothing of
 one workspace reaches another unless you say so.
 
+Three of its **parts** can be switched off in its Preferences: Knowledge, Agents (the specialists beside Main) and
+Principles. Each is on until you switch it off (`off` in its `workspace.json`). Off, its tab is hidden and its agents'
+prompt leaves it out; nothing on disk is deleted, so switching it on again brings it all back. Zero keeps all three.
+
 *Example: `swim add ~/code/kestrel --name Kestrel`. Main reads the README, writes what it learned to the knowledge
 base, and sets one "Launch" button that starts the whole project.*
 
 Code: `swim/store.py`, `swim/setup.py`.
 
 ## Zero
+
+<p align="center"><img src="images/overview.svg" alt="Mail, calls, messages and your own requests go through Zero to one workspace per project" width="760"></p>
 
 **The workspace for everything else, and the one that sees all the others.** Zero is always there, numbered 00. It
 handles what belongs to no project (your mail that no workspace takes, your calls, your day), reads every other
@@ -45,12 +51,16 @@ Code: `web/across.js`, `swim/quick.py`, `swim/briefing.py`.
 
 ## Thread
 
+<p align="center"><img src="images/threads.svg" alt="Threads branch off main, each merged by its agent when its tests pass" width="760"></p>
+
 **A conversation with an agent, and a branch of work.** You talk to agents the way you write to people: one thread
 per subject. When the workspace's folder is a git repo, each thread works in its own copy of the folder (a git
 worktree, `.swim/worktrees/<thread>/`) on its own branch, `swim/<thread>`. Ten threads can work at once without
 touching each other, and the folder changes only when a thread is **merged**: by its agent once the work is done
 and checked, or by your click. A thread can split into **sub-threads**, each on a branch started from its parent's
-work and merged back into it.
+work and merged back into it. Sub-threads that finish together merge one at a time, and never while the parent's
+agent is in a turn: theirs waits for it to end. When a sub-thread clashes with its parent, its agent resolves the
+conflict on its own branch, without asking; a conflict with the folder is still put to you.
 
 A thread that has reached its goal is **archived**, which writes its entry in the workspace's history.
 
@@ -61,7 +71,9 @@ Code: `swim/store.py`, `swim/agent.py`, `swim/branchoff.py`.
 
 ## Agent
 
-**Claude Code, running headless on your own subscription.** Each workspace has a **Main** agent, named after it
+**An AI agent, run on your own subscription.** Claude Code or Codex, running headless, picked per workspace (its
+**runner**); the agent is one piece, so another can take its place. Codex is newer: Claude Code's own extras (writing a
+reply again, compacting in place, a sub-thread copying the conversation, Swim's approvals) are not there on it. Each workspace has a **Main** agent, named after it
 (Kestrel's is Kestrely). You can also hire **specialists**: an agent is a folder that grows (a brief, its own
 skills, a cheatsheet it writes for itself, notes on your feedback), so it gets better at one kind of work the way a
 freelancer does. A specialist can be general (hired in any workspace, keeping what it learns about a project in that
@@ -72,6 +84,8 @@ Agents keep working when you close the window or restart Swim. A **skills librar
 Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`.
 
 ## Blocks
+
+<p align="center"><img src="images/reply.svg" alt="A reply with a plan, a tradeoff and a Go ahead card, beside the projector" width="760"></p>
 
 **Replies you answer with a click.** An agent's reply is not only text. It holds blocks that Swim draws as cards:
 
@@ -85,14 +99,19 @@ Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`.
 | `checks` | The tests and builds the agent ran, passed or failed, with Fix it |
 | `later` | Ideas for later, added to the backlog with a click |
 | `email`, `message` | A mail or a LinkedIn reply, edited in place, sent or drafted by you |
+| `post` | A text for you to publish (a LinkedIn post, a tweet), edited in place and copied |
 | `connect` | An outside service the agent needs, connected right there |
-| `event`, `person`, `actions` | A meeting, a contact, changes to tasks and the calendar, applied with a click |
+| `report`, `contribute` | A bug or an idea for Swim's makers, sent as an issue; a change to Swim made in its own workspace, opened as a pull request on its public repository. Both scrubbed of what looks private, both sent by your click |
+| `event`, `person` | A meeting, a contact, added with a click |
+| `actions` | Every suggestion the agent makes (a new task, a task to mark done or merge, an event, a person to link), each with its default as a button, Discuss and Skip |
 | `svg`, `mindmap`, `chart` | Drawings in the conversation |
 | `<a2ui>` surfaces | A small form or interface the agent builds for the moment ([A2UI](https://a2ui.org/)) |
 
-You decide; the agent does the typing. Nothing is sent, published or paid without your click.
+One decision, one card: when a reply offers the same choice twice (a `questions` block and a `compare` table with the same options), Swim draws only the more specific card.
 
-Code: `swim/blocks.py`, `swim/cards.py`, `swim/compose.py`, `swim/surfaces.py`, `web/blocks.js`.
+You decide; the agent does the typing. When it suggests something, it proposes the default for you to click, never a chore to go and do. Nothing is sent, published or paid without your click.
+
+Code: `swim/blocks.py`, `swim/cards.py`, `swim/compose.py`, `swim/surfaces.py`, `swim/reports.py`, `swim/contribute.py`, `web/blocks.js`.
 
 ## Projector
 
@@ -106,6 +125,8 @@ Code: `swim/projector.py`, `web/projector.js`, `swim/pilot.py`, `desktop/`.
 
 ## Knowledge: pointers, not copies
 
+<p align="center"><img src="images/knowledge.svg" alt="An index page pointing to passages of a call and a thread" width="760"></p>
+
 **What a workspace knows, kept so it cannot go stale.** A source is dated and never changes: a recorded call, a
 thread's messages, a mail, a document, a web page. Swim keeps no copy of what a source says, only that it says
 something about a subject, and where. The **index** (`.swim/knowledge/index/<subject>.md`) is one page per subject,
@@ -118,7 +139,19 @@ each line a pointer to a passage:
 Agents read the passage before they cite it or decide on it. What is not a copy of a source (the vision, how the
 project runs, research) stays a plain document in the knowledge base.
 
-Code: `swim/sources.py`, `swim/routes/knowledge.py`.
+**Bookmarks** are the owner's pages, in `knowledge/bookmarks/`: the projector's Bookmark button saves the page on
+screen there as a pointer, one small file per address (its title, the address, the day, who saved it, a note), never
+the page's text. The same address saved again updates its one file. A projected file is kept there as it is: a
+document the thread made. A bookmark picked in Knowledge opens its page in the projector.
+
+**Links.** Every Swim thing has an address of the same form (`swim:task/<workspace>/<id>`, `swim:person/<id>`, beside
+the pointers above), and one lookup says what it links to and what links to it, one hop: a task → the call it came up in
+→ the person on that call → their latest mail. The links are the ones the fields already hold (a task's parent, a
+payment's invoice, an interaction's pointers, an index page's lines), plus `refs` on every record and person for the
+rest. Search finds a thing; links make the next hop exact. The Backlog, People and the books show them as "Linked to"
+and "Mentioned in". The grammar and the types of links are in [LINKS.md](LINKS.md).
+
+Code: `swim/sources.py`, `swim/links.py`, `swim/bookmarks.py`, `swim/routes/knowledge.py`.
 
 ## History
 
@@ -166,17 +199,19 @@ Three ways something happens without you asking at that moment:
 | | Made by | Example |
 |---|---|---|
 | **Event** | you or an agent, for someone | "Remind me Thursday at 10 to call Paul" |
-| **Routine** | Swim itself | **Dream**, each night: archive what is resolved, index the day's sources, tidy the backlog |
+| **Routine** | Swim itself | **Noctambulist**, each night: archive what is resolved, index the day's sources, tidy the backlog |
 | **Habit** | you, often on an agent's proposal | "Whenever a thread is merged, run the tests" |
 
-Code: `swim/clock.py`, `swim/dream.py`, `swim/habits.py`.
+Code: `swim/clock.py`, `swim/noctambulist.py`, `swim/habits.py`.
 
 ## Access
 
 **What a workspace may reach outside, ticked per workspace.** An account (a mailbox, a calendar, a Slack) is connected
 once, through [Composio](https://composio.dev), and is off in every workspace until you tick it there. The same goes
 for MCP servers (Figma, Supabase…), command-line tools (`gh`, `railway`…) and keys. An agent never holds more than
-its workspace was given, and your own logins on the computer are never its.
+its workspace was given, and your own logins on the computer are never its. Your own browsers too: a profile of Chrome, Firefox or
+their kin, synced, lends its cookies to the browser of each workspace ticked for it, so a site you are signed in to there
+is signed in to in Swim; they are read on your computer and never go to the server.
 
 **Approvals**: every tool has a preference (allow, ask, deny), set globally, per workspace, or for one thread. A call
 that cannot be taken back is always put to you.
@@ -184,6 +219,8 @@ that cannot be taken back is always put to you.
 Code: `swim/access.py`, `swim/composio.py`, `swim/catalog.py`, `swim/clis.py`, `swim/permissions.py`, `swim/gate.py`.
 
 ## Inbox: mail, calls and messages
+
+<p align="center"><img src="images/inbox.svg" alt="Incoming items routed by filters to their workspace, the rest to Zero" width="760"></p>
 
 **Everything that comes in, sorted into the workspace it is about.** Mailboxes (Gmail, Outlook), recorded calls and
 LinkedIn messages are read once and **routed**: a project sees only the mail something lets in (a contact of the
@@ -207,5 +244,3 @@ Code: `swim/people.py`, `swim/portrait.py`, `swim/directory.py`.
 - **The quick bar**, Option+Space from any app: ask Zero anything.
 - **Voice**: talk with a thread out loud (Gemini Live as the ears and mouth, the thread's agent as the brain).
 - **The phone**, at `/m`: every workspace's threads in one list, answered with a tap.
-- **Remote mode**: Swim on an always-on machine, reached over Tailscale, so agents keep working when your laptop
-  sleeps ([HOSTING.md](HOSTING.md)).

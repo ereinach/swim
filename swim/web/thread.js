@@ -157,7 +157,8 @@ function workLine(t) {
   if (t.origin_thread) lines.push(`<span>Started from ${esc(zeroName())}'s thread: <button class="link" data-go="#/w/zero/t/${t.origin_thread.id}">${esc(t.origin_thread.title)}</button></span>`);
   if (w) {
     const n = `${w.ahead} commit${w.ahead === 1 ? '' : 's'}`;
-    const state = w.ahead ? `${n} to merge into <code>${esc(w.into)}</code>`
+    const state = w.ahead && t.merge_held ? `${n} to merge into <code>${esc(w.into)}</code>, once its thread's turn ends`
+      : w.ahead ? `${n} to merge into <code>${esc(w.into)}</code>`
       : w.merged ? `merged into <code>${esc(w.into)}</code>` : 'nothing to merge yet';
     lines.push(`<span>Branch <code>${esc(w.branch)}</code>, ${state}</span>`);
   }
@@ -306,13 +307,10 @@ async function threadList() {
   const every = await api(`/ws/${seatId()}/threads${q ? '?q=' + encodeURIComponent(q) : ''}`);   /* newest first; in Zero, with the threads it started in the projects (`across`) */
   if (seatId() === 'zero') PULSE.far = [...new Set(every.filter((t) => t.across).map((t) => t.across.workspace))];
   if (!$('#tlrows') || q !== (S.tq || '').trim()) return;   /* typed on while it loaded */
-  const all = q ? every
+  const shown = q ? every
     : S.tall ? every.slice(0, 20)
     : every.filter((t) => t.id === S.route.arg || t.running || t.approval || t.needs_you || t.unread || t.focus || Date.now() - new Date(t.updated) < RECENT);
-  const ids = new Set(all.map((t) => t.id)), kids = (id) => all.filter((t) => t.parent === id);
-  const order = [];
-  const add = (t, depth) => { order.push([t, depth]); kids(t.id).forEach((k) => add(k, Math.min(depth + 1, 3))); };
-  all.filter((t) => !t.parent || !ids.has(t.parent)).forEach((t) => add(t, 0));
+  const order = threadTree(shown, q ? shown : every);   /* inbox.js: a sub-thread under its parent, brought back unless archived */
   const html = `${order.map(([t, depth]) => {
     const on = t.id === S.route.arg && (t.across ? t.across.workspace : seatId()) === S.route.wid;
     const state = t.running && !t.approval ? Life.icon('working', { size: 9, label: 'Working' })
@@ -322,9 +320,9 @@ async function threadList() {
       : t.later ? `<span class="mu" title="Later: waits for the 5-hour window to have room">◷</span>`
       : t.unread ? `<span style="color:var(--ac)">${Life.icon('done', { size: 6 })}</span>`
       : t.archived ? `<span class="mu arch" title="Archived">${ICON.archive}</span>` : '';
-    const row = `<button class="trow ${on ? 'on' : ''} ${t.unread ? 'unread' : ''} ${t.focus ? 'focus' : ''} look-${threadLook(t)}" style="--depth:${depth}" ${on ? 'aria-current="page"' : ''} data-go="${threadAt(t)}" title="${esc((t.across ? t.across.num + ' ' + t.across.name + ' · ' : '') + t.title + (t.focus ? ' · In focus: ' + t.focus : ''))}">
+    const row = `<button class="trow ${depth ? 'sub' : ''} ${on ? 'on' : ''} ${t.unread ? 'unread' : ''} ${t.focus ? 'focus' : ''} look-${threadLook(t)}" style="--depth:${depth}" ${on ? 'aria-current="page"' : ''} data-go="${threadAt(t)}" title="${esc((t.across ? t.across.num + ' ' + t.across.name + ' · ' : '') + t.title + (t.focus ? ' · In focus: ' + t.focus : ''))}">
       <span class="mark">${state}</span><span class="nm">${t.across ? `<span class="wstag" style="--tag:${accent(t.across.colour)}">${esc(t.across.num)}</span>` : ''}${t.focus ? '<span class="fmark" aria-label="In focus"></span>' : ''}${whyIcon(t)}${esc(t.title)}${artBadge(t.artefacts)}${t.hit ? `<span class="hit">${esc(t.hit)}</span>` : ''}</span><span class="time cond">${when(t.updated)}</span></button>`;
-    /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Dream's countdown (archive.js) */
+    /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Noctambulist's countdown (archive.js) */
     return archLine(t, row);
   }).join('') || `<div class="mu label">${q ? 'No thread matches.' : 'No recent thread.'}</div>`}
   <button class="trow new" data-go="${home()}/new"><span class="mark">+</span><span class="nm">New thread</span></button>`;

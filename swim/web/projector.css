@@ -29,8 +29,9 @@ body.resizing iframe { pointer-events: none; }
 #projtabs button .x:hover { background: var(--line); color: var(--fg); }
 /* an artefact (a pinned projection): its tab keeps a pin where the others have their close */
 #projtabs button .x.pin { opacity: 1; color: var(--ac); }
-#projtabs button .x.pin svg, #projacts #projpin svg { width: 13px; height: 13px; }
-#projacts #projpin.on { color: var(--ac); }
+#projtabs button .x.pin svg, #projacts #projpin svg, #projacts #projmark svg { width: 13px; height: 13px; }
+#projacts #projpin.on, #projacts #projmark.on { color: var(--ac); }
+#projacts #projmark.on svg path { fill: currentColor; }   /* bookmarked: the ribbon filled */
 button.file.proj.art { border-color: var(--ac); }
 .artb { flex: 0 0 auto; display: inline-flex; align-items: center; margin-left: 6px; color: var(--ac); vertical-align: middle; }   /* in the lists: the thread has artefacts */
 .artb svg { width: 12px; height: 12px; }
@@ -54,7 +55,7 @@ button.file.proj:hover, button.file.proj:focus-visible { border-color: var(--ac)
 .projs .file img { width: 40px; height: 40px; }
 @media (max-width: 640px) {   /* no room beside the page: the projector goes over it */
   body.projecting { --bw: 0px; }
-  #projector { position: fixed; z-index: 30; inset: 16px; width: auto; margin: 0; }
+  #projector { position: fixed; z-index: var(--z-cover); inset: 16px; width: auto; margin: 0; }
   #projgrip { display: none; }
 }
 #browserbar { display: flex; align-items: center; gap: 2px; padding: 6px 10px 6px 8px; }

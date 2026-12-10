@@ -1,0 +1,7 @@
+/* A text to publish (post.js): plain text edited in place, with Copy and its length. */
+.block.post { gap: 0; }
+.block.post textarea { width: 100%; margin: 10px 0 12px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit;
+  font-size: 15px; line-height: 1.55; resize: vertical; outline: none; field-sizing: content; min-height: 6em; white-space: pre-wrap; }
+.block.post .inline { display: flex; flex-wrap: wrap; align-items: center; }
+.block.post .postcount { font-size: 12px; margin-left: auto; }
+.block.post .postcount .over { color: var(--adv); font-weight: 600; }

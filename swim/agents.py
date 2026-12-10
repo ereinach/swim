@@ -937,22 +937,26 @@ This is what makes you worth keeping. Do it on every piece of work.{study}
 """
 
 
-def roster(wid: str) -> str:
-    """What Main is told about the specialists and the library."""
+def roster(wid: str, specialists: bool = True) -> str:
+    """What Main is told about the specialists and the library. With the workspace's Agents switched off
+    (store.part_on), the library alone."""
     rows = "\n".join(f"- {a['name']} (`{a['id']}`{', general' if a['scope'] == 'global' else ''}): {a['description'] or '(no description)'}" for a in _all(wid))
     shelf = _shelf(wid)
     more = ", ".join(f"{c['name']} (`{c['id']}`)" for c in hireable(wid))
     hire = f"""
 - Zero's specialists not hired here yet: {more}. When the owner wants one here: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/agents/<id>/hire" -d '{{"adapt": false}}'`, or `true` to have it rewrite its brief for this project in a first thread.""" if more else ""
     scope = "" if wid == "zero" else ', "scope": "workspace" for this workspace only or "global" for every workspace'
+    library = f"""
+### Skills library
+Skills within your reach. Read one when the work calls for it.
+{shelf}
+""" if shelf else ""
+    if not specialists:
+        return library.replace("### Skills library", "## Skills library", 1)
     return f"""
 ## Agents
 Besides you, the owner hires specialists: agents with their own skills, which learn from the owner's feedback and get better at one kind of work.
 {rows or "(none yet)"}
 - To hand a specialist a piece of work, start a sub-thread for it (below) with `"agent": "<its id>"` beside `"text"`. It does not know this conversation: the text must say everything it needs.
 - When the owner asks for a new agent: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/agents" -d '{{"name": "<name>", "description": "<what it is hired for, one line>", "instructions": "<its brief, in markdown>"{scope}}}'`. Swim then opens its setup thread, where it reads its brief and sets its own events and proposes its habits: put in the brief every rhythm ("every Sunday…") and reaction ("whenever…") the owner asked for. Give it a skill with `-X POST "$SWIM_URL/api/ws/{wid}/agents/<id>/skills" -d '{{"url": "<address of a SKILL.md or a zip>"}}'`. Say in your reply what you made.{hire}
-{f'''
-### Skills library
-Skills within your reach. Read one when the work calls for it.
-{shelf}
-''' if shelf else ''}"""
+{library}"""

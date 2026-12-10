@@ -1,6 +1,6 @@
 """The dev proxy: a server a thread started on this machine, reached from the owner's screen.
 
-When Swim runs on another machine (docs/HOSTING.md), a project's dev server listens on *that* machine's
+When Swim runs on another machine (private/docs/HOSTING.md), a project's dev server listens on *that* machine's
 localhost, and the owner's browser cannot reach it. Swim already is reachable, so it carries the traffic:
 
 - `/dev/<port>/<path>` goes to `127.0.0.1:<port>/<path>`, HTTP and WebSocket (Vite's hot reload).

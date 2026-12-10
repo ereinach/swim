@@ -146,8 +146,8 @@ Inspiration: Hermes / OpenClaw.
 
 - Every agent has a clock.
 - **Heartbeat**: the agent wakes on a schedule, without being prompted, to check what needs doing.
-- **Dreams**: the agent periodically updates its knowledge and restructures it. Built as Dream
-  (`swim/dream.py`), each night: the threads resolved a week ago archived, what came in during the day
+- **Dreams**: the agent periodically updates its knowledge and restructures it. Built as Noctambulist
+  (`swim/noctambulist.py`), each night: the threads resolved a week ago archived, what came in during the day
   pointed to from the index, broken pointers fixed, the backlog brought up to date, People checked.
 - Both are routines: system automations shipped by Swim, which the owner turns on, off and adjusts.
   The thinking is in `docs/ROUTINES.md` (not built yet).

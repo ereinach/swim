@@ -15,7 +15,7 @@ function parse() {
   if (p[2] === 'admin') return { wid, page: 'wsadmin', arg: p[3] };
   if (p[2] === 'resources') return { wid, page: 'wsadmin', arg: 'general' };   /* its old address */
   if (p[2] === 'day' && !PAGES.day) return { wid, page: 'soon', arg: 'day' };   /* a window's page not built yet (windows.js) */
-  if (PAGES[p[2]] && p[2] !== 'wsadmin') return { wid, page: p[2], arg: p[3] };
+  if (PAGES[p[2]] && p[2] !== 'wsadmin' && partOn((S.workspaces || []).find((w) => w.id === wid), p[2])) return { wid, page: p[2], arg: p[3] };   /* a part switched off: Home */
   return { wid, page: 'inbox' };
 }
 async function load() {
@@ -25,7 +25,7 @@ async function load() {
   S.host = state.host || { local: true, platform: '' };   /* local: this page is on the server's own screen */
   if (state.dev && S.web && state.web !== S.web) location.reload();   /* in dev, a change to the web app shows by itself */
   S.web = state.web;
-  S.settings = { preferences: {}, connections: [], keys: [], catalog: [], accounts: { key: false, user: '', accounts: [] }, ...(state.settings || {}) }; S.models = state.models || { sources: [], other: [] }; S.access = state.access || { accounts: {}, connections: {}, keys: {} }; S.auth = state.auth || {};
+  S.settings = { preferences: {}, connections: [], keys: [], catalog: [], accounts: { key: false, user: '', accounts: [] }, ...(state.settings || {}) }; S.models = state.models || { sources: [], other: [] }; S.runners = state.runners || []; S.access = state.access || { accounts: {}, connections: {}, keys: {} }; S.auth = state.auth || {};
   S.usage = state.usage || null;
   chime();   /* an approval new since the last look rings (chime.js) */
 }

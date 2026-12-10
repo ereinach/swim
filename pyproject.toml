@@ -50,5 +50,5 @@ build-backend = "hatchling.build"
 packages = ["swim", "swarmy"]  # legacy-name: swarmy/ holds the old name's shims
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "private/tests"]  # private/ is never published (private/README.md)
 markers = ["browser: uses the server's own browser, where it is installed (skipped elsewhere)"]

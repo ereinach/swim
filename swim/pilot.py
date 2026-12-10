@@ -77,7 +77,7 @@ def ask(wid: str, command: dict, wait: float = WAIT) -> dict:
         away = time.time() - _seen > ASLEEP
     if away:
         if not headless.ready():
-            raise Away("The desktop app is not open: the browser lives there (`swim app`), and this Swim has no browser of its own (docs/HOSTING.md).")
+            raise Away("The desktop app is not open: the browser lives there (`swim app`), and this Swim has no browser of its own (private/docs/HOSTING.md).")
         try:
             return headless.ask(wid, command)
         except RuntimeError as why:

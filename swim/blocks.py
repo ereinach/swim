@@ -14,8 +14,11 @@ Each block is a fenced block in the reply, taken out of its text and kept on the
 - `habit`: a new habit, or a change to one, put to the owner with Add to habits and Dismiss (habits.py).
   Nothing is stored until they add it. Swim checks it against the other habits and the principles,
   and the card warns of what it finds. One block for each habit; does not wait for the owner.
-- `actions`: changes put to the owner one by one, each applied with a click (actions.py): a task, an event,
-  an edit to a knowledge file, a person linked to the workspace. Waits for the owner.
+- `actions`: changes put to the owner one by one, each applied with a click (actions.py): a task, a change to a
+  task already there, an event, an edit to a knowledge file, a person linked to the workspace. Each has its default
+  (`do:`, the verb of its button), Discuss and Skip. Waits for the owner.
+
+One decision, one card (`one_card`): two cards of a reply that offer the same choice are drawn once, the more specific.
 
 Standard library only.
 """
@@ -32,7 +35,7 @@ CHECKS_RE = re.compile(r"```checks[ \t]*\n(.*?)```", re.S)
 LATER_RE = re.compile(r"```later[ \t]*\n(.*?)```", re.S)
 HABIT_RE = re.compile(r"```habit[ \t]*\n(.*?)```", re.S)
 ACTIONS_RE = re.compile(r"```actions[ \t]*\n(.*?)```", re.S)
-ACTION_KINDS = ("task", "event", "knowledge", "person")
+ACTION_KINDS = ("task", "change", "event", "knowledge", "person")
 HABIT_KEYS = ("id", "when", "match", "do", "what", "everywhere", "agent", "note")
 RECOMMENDED_RE = re.compile(r"\s*\((recommended)\)\s*$", re.I)
 
@@ -183,7 +186,7 @@ def _value(lines: list[str]) -> str:
 def parse_actions(text: str) -> tuple[str, list[dict] | None]:
     """Split a reply into (text without actions blocks, the actions of the last one).
 
-    Each action starts with `- kind: title` (task, event, knowledge, person), then indented `key: value`
+    Each action starts with `- kind: title` (task, change, event, knowledge, person), then indented `key: value`
     lines. A line that is no `key:` at the keys' indent goes on with the value before, as written: blank lines
     and deeper indents are kept, so a knowledge edit can be markdown with headings and lists. Whether an action fits is said when it is
     applied (actions.py), not here."""
@@ -232,6 +235,70 @@ def why(extra: dict) -> str:
     if asking and all(k in GO_AHEAD for k in asking) and not any(s.get("asks") or s.get("error") for s in extra.get("surfaces", [])):
         return "waiting"
     return "reply"
+
+
+# One decision, one card. The cards that offer a choice, from the most basic to the most specific: when two of a
+# reply offer the same choice, the more specific one is drawn and the other is not. A new kind is one entry: its key
+# on the message, then how to read its options' labels (the more specific later in the list).
+CHOICES: tuple = (
+    ("questions", None),  # each question is a choice of its own: see `_choices`
+    ("tradeoff", lambda c: [o["name"] for o in c.get("options") or []]),
+    ("compare", lambda c: [r["cells"][0] for r in c.get("rows") or [] if r.get("cells")]),
+)
+
+
+def _norm(label: str) -> str:
+    """A label as compared: lower case, without "(recommended)", punctuation or extra spaces."""
+    return " ".join(re.sub(r"[^\w\s]", " ", RECOMMENDED_RE.sub("", label).lower()).split())
+
+
+def _same(a: list[str], b: list[str]) -> bool:
+    """Whether two lists of options offer the same choice: at least half of the smaller one's options are in the
+    other (equal once normalized, or one the other's first words: "Tide" and "Tide (short)"). Two options at least."""
+    a, b = [x for x in map(_norm, a) if x], [x for x in map(_norm, b) if x]
+    small, big = (a, b) if len(a) <= len(b) else (b, a)
+    if len(small) < 2:
+        return False
+    hit = sum(any(s == o or o.startswith(s + " ") or s.startswith(o + " ") for o in big) for s in small)
+    return hit * 2 >= len(small)
+
+
+def _choices(extra: dict) -> list[tuple[int, str, int, list[str]]]:
+    """Every choice a reply's cards offer: (level, kind, index of the question or 0, option labels)."""
+    out = []
+    for level, (kind, labels) in enumerate(CHOICES):
+        card = extra.get(kind)
+        if not card:
+            continue
+        if kind == "questions":
+            out += [(level, kind, i, [o["label"] for o in q.get("options") or []]) for i, q in enumerate(card)]
+        else:
+            out.append((level, kind, 0, labels(card)))
+    return out
+
+
+def one_card(extra: dict) -> list[dict]:
+    """Take out of a reply's blocks (`extra`, changed in place) every card that offers a choice another one already
+    offers: the more specific card stays (CHOICES), and of two at one level the first. For a questions block, only the
+    question that repeats goes. No model: labels compared. Gives what was taken out and which card absorbed it, kept
+    on the message as `merged` so a reader knows the card was there."""
+    found, gone = _choices(extra), {}  # (kind, index) of a card taken out: the kind that absorbed it
+    for x in sorted(found, key=lambda f: -f[0]):  # the most specific settled first: nothing is absorbed by a card that goes
+        for y in found:
+            if x is y or x[1:3] in gone or y[1:3] in gone or not _same(x[3], y[3]):
+                continue
+            if y[0] > x[0] or (y[0] == x[0] and (y[1], y[2]) < (x[1], x[2])):  # y more specific, or as specific and first
+                gone[x[1:3]] = y[1]
+    merged = [{"kind": kind, **({"q": extra[kind][i]["q"]} if kind == "questions" else {}), "into": gone[kind, i],
+               "options": labels[:12]} for _, kind, i, labels in found if (kind, i) in gone]
+    for kind, _ in CHOICES:
+        if kind == "questions" and extra.get(kind):
+            extra[kind] = [q for i, q in enumerate(extra[kind]) if (kind, i) not in gone]
+        elif (kind, 0) in gone:
+            extra[kind] = None
+        if kind in extra and not extra[kind]:
+            extra.pop(kind)
+    return merged
 
 
 def parse(text: str) -> tuple[str, dict]:

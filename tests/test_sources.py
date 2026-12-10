@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from swim import agent, auth, calls, dream, people, portrait, rename, sources, store
+from swim import agent, auth, calls, noctambulist, people, portrait, rename, sources, store
 
 REAL_WHICH = shutil.which
 
@@ -118,23 +118,23 @@ def test_each_night_only_what_came_in_is_sent_and_a_quiet_night_costs_nothing(ho
     started = []
     monkeypatch.setattr(agent, "start", lambda wid, tid, port: started.append((wid, tid)))
     at = lambda h, d=12: datetime(2026, 11, d, h, 0).astimezone()
-    assert dream.due("", at(10)) and not dream.due(at(5).isoformat(), at(10)) and dream.due(at(23, 11).isoformat(), at(10))
+    assert noctambulist.due("", at(10)) and not noctambulist.due(at(5).isoformat(), at(10)) and noctambulist.due(at(23, 11).isoformat(), at(10))
 
     t = store.create_thread("shop", "Pricing")
     store.add_message("shop", t["id"], "Main", "agent", "Web first.")
     store.write_knowledge("shop", "vision.md", "# Vision")
-    tid = dream.check("shop", 4747)
-    assert started == [("shop", tid)] and store.get_thread("shop", tid)["title"] == "Dream"
+    tid = noctambulist.check("shop", 4747)
+    assert started == [("shop", tid)] and store.get_thread("shop", tid)["title"] == "Noctambulist"
     first = store.get_thread("shop", tid)["messages"][-1]["text"]
     assert f"`swim:thread/shop/{t['id']}#1-2`" in first and "`swim:doc/shop/vision.md`" in first
     assert "### Once: what was written before pointers" in first
 
     store.update_thread("shop", tid, messages=[{**m, "pending": False} for m in store.get_thread("shop", tid)["messages"]])
-    assert dream.check("shop", 4747) is None and len(started) == 1  # nothing new: no turn
+    assert noctambulist.check("shop", 4747) is None and len(started) == 1  # nothing new: no turn
 
     later = (datetime.now().astimezone() + timedelta(seconds=2)).isoformat(timespec="seconds")
     monkeypatch.setattr(store, "now", lambda: later)
     store.add_message("shop", t["id"], "You", "user", "And MCP later.")
-    assert dream.check("shop", 4747) == tid and len(started) == 2  # the same thread, a new message
+    assert noctambulist.check("shop", 4747) == tid and len(started) == 2  # the same thread, a new message
     night = store.get_thread("shop", tid)["messages"][-1]["text"]
     assert f"`swim:thread/shop/{t['id']}#3-3`" in night and "## Once" not in night and "vision.md" not in night

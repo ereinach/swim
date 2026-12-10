@@ -407,7 +407,7 @@ def draft(wid: str, ck: str, text: str, by: str = "you") -> dict:
     if not ms:
         raise KeyError(ck)
     if not str(ms[0]["account"]).startswith("web:"):
-        raise Error("Drafts are kept for LinkedIn conversations only, for now.")
+        raise Error("Drafts are kept for LinkedIn and WhatsApp conversations only, for now.")
     return sessions.draft(ms[0]["account"], ms[0]["thread"], text, by)
 
 

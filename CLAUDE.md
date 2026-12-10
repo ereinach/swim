@@ -13,7 +13,15 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   put a git question a page asks at each refresh through `_asked`, when only the branches change its answer. What lists
   threads at each refresh (the rail, the thread list, the phone) reads `thread_heads`: each thread without its conversation,
   the last message cut short and `count`; `list_threads` gives them whole.
-- `swim/agent.py`: runs Claude Code headless for a thread and follows its event stream.
+- `swim/agent.py`: runs a thread's agent headless and follows its event stream.
+- `swim/runners/`: what agents run on, one module per runner, one entry of `RUNNERS` each, picked per workspace (`runner`
+  in workspace.json, else Zero's preference; Preferences → Agents). `claude.py` holds Claude Code's command line (its
+  stream is read by `agent._tail`, the shape Swim was built on); `codex.py`, Codex's (`codex exec --json`, resumed by
+  thread id, Swim's prompt as `developer_instructions`, its MCP servers as `-c` overrides, keys through the environment) and
+  its events read into a neutral shape, followed by `agent._follow`. Claude Code's own features are its `FEATURES`;
+  `agent.can` asks, and the others are refused with why (regenerate, compact) or skipped (fork, plugins, fast, approvals).
+  A step (`steps.py`) runs on Codex when Claude Code is not installed. Codex is built to its docs; tests play recorded
+  streams (`tests/fixtures/codex/`). Standard library only.
 - `swim/pulse.py`: the pulse, how a page learns that something changed without asking every second. `store.write_json`
   announces every file Swim writes (`pulse.changed`, with its workspace and thread); the page listens on `GET /api/events`
   (server-sent events, `routes/pulse.py`) and refreshes then (`web/pulse.js`, which runs `tick` of `app.js`, one at a time). It says
@@ -47,7 +55,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   first thread, writes what it learns to the knowledge base and sets the launch buttons.
 - `swim/projector.py`: the projector, the panel beside a thread. An agent's project block makes
   projections: a file it made, copied to `.swim/projections/<thread id>/<id>/`, or an address. The owner
-  may keep one in the knowledge base (`references/`), or pin it: an artefact, a central piece of its thread (`artefacts` on the
+  may bookmark one in the knowledge base (`bookmarks/`, bookmarks.py), or pin it: an artefact, a central piece of its thread (`artefacts` on the
   thread, by title; `projector.pin`), its tab first and never closed, the thread's projector held open (`projHeld`), told to the agent (`projector.prompt`). The agent pins one itself with ` | artefact` after the title in its project block (`adopt`), but never one the owner unpinned (`unpinned`). The site on screen in the browser and a file opened from a link are pinned too (`keep`: a projection that is an address, or a file's path, read where it is). A thread with artefacts has a pin in the lists (`artBadge`); on the phone, a switch above the thread shows one in the conversation's place (`artsDraw` in `web/m/mobile.js`). A projection a reply makes opens at once, but never over what the owner
   works in (a file they opened, a view that says it is `busy`): there its tab comes with a dot. A Markdown file projected again under
   the same title is one live view of its file (`projLive`): the tab on screen stays as it is, and agents are told not to project it again. `web/projector.js` draws them, one entry of `SHOWS`
@@ -74,7 +82,10 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/blocks.py`: blocks a reply holds for the owner to answer with a click: `questions` (drawn as an A2UI surface, surfaces.py),
   `tradeoff` (options with what each one marries us to), `confirm`, `approve` (the plan), `checks`, `habit` (a habit proposed or changed, with conflict warnings, Add or Dismiss) and `later`
   (what is not for now, added to the backlog with a click, the task keeping its `origin` thread; `backlog.py` sets each
-  item against the backlog, and one that repeats a task there amends it instead). Kept on the
+  item against the backlog, and one that repeats a task there amends it instead). One decision, one card: when two cards of a reply offer the same choice
+  (their options' labels, normalized, half of the smaller card's in the other), `one_card` draws only the more specific,
+  `CHOICES` from basic to specific (questions, tradeoff, compare; one entry per kind), the first of two alike; of a
+  questions block only the question that repeats goes. No model; the text stays, the trace is `merged` on the message. Kept on the
   message; `web/blocks.js` draws them, and `why` on a thread (`blocks.why`, set when a turn ends: reply, blocked, lock, waiting, error) is one icon left of its title in the lists (`whyIcon`, `web/inbox.js`), and the cards Swim makes itself: files changed (`changed` on a message, from
   `store.changes`), the session limit (`limit` on a thread) and an error (`failed`), both carried on by
   `agent.limit_routine`, and context almost full (compacted in place, `agent.compact`: Claude Code's `/compact` alone as the turn's prompt,
@@ -102,10 +113,25 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   the system. `web/reports.js` draws the card: edited in place, what was taken out said, issues alike (`similar`) to add it to
   instead, sent with the owner's click only (`routes/reports.py` refuses an agent). The token (`GITHUB_REPORTS_TOKEN`) is
   pasted once on the card, a key of Settings in `settings.PRIVATE`: never given to an agent.
+  Fix it, on the card: the owner's own contribution, on their subscription (`reports.fix`): a thread in the workspace whose
+  folder is the code Swim runs from (`source`; none, the button says why), briefed to research the report and today's best
+  practice before deciding and coding, then test, and write the pull request a maintainer can judge alone (`FIX_BRIEF`: TL;DR, background, the problem, research
+  with its links, the change file by file, tests, risks), merged as usual, and sent as a `contribute` block (contribute.py) where the workspace is a clone of `REPO`.
+  It runs on Opus 5.5 or Fable 5.2 only (`fix` on the thread, `fix_model` in agent.py, refused by the model route); the
+  report links to it (`fix` on the report).
+- `swim/contribute.py`: a change to Swim sent back as a pull request. An agent of a workspace that is a clone of the public
+  Swim (`is_clone`: a remote named `…/swim` on GitHub; only there is it told, `prompt`) ends its reply with a `contribute` block
+  (title, text), scrubbed as a report is. On the owner's click alone (`routes/contribute.py` refuses an agent), the server forks
+  `reports.REPO` to their account, pushes the thread's branch there as `swim-<tid>` (the token in that one git command only, as
+  `http.extraHeader`, and taken out of what git says) and opens the pull request; pushed again once the branch moved, it updates
+  it. The token is `reports.KEY`, a classic one with `public_repo`. The guard (`check`): every commit the push would send (on the
+  branch, not in the public main, read with `ls-remote` and fetched into `refs/swim/public` when missing) must have been made
+  on a thread's branch, on its first-parent line since its oldest reflog entry; a commit made anywhere else (a private history,
+  the owner's own) or a change under `private/` refuses it. `web/contribute.js` draws the card. Standard library only.
 - `swim/mcpcheck.py`: checks a connection: starts its MCP server as an agent would and lists its tools, or says
   why it cannot (not installed, key refused, wants a sign-in, nothing at the address). Standard library only.
 - `swim/apps.py`: "Open in": hands a folder to another app on this computer (only for the page on its own screen).
-- `swim/remote.py`: remote mode, Swim on an always-on machine (`docs/HOSTING.md`). A request is local when it comes from
+- `swim/remote.py`: remote mode, Swim on an always-on machine (`private/docs/HOSTING.md`). A request is local when it comes from
   loopback, names it and went through no proxy; one from the network (Tailscale Serve, `SWIM_BIND`) is the owner's only
   with the owner token (`swim token`, a cookie or `Authorization: Bearer`) or a `Tailscale-User-Login` in `SWIM_OWNERS`.
   `request.state.local` tells a route which; `/api/state` gives it to the page as `host`, and what needs the Mac itself
@@ -188,6 +214,15 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   kept in Zero's `runs/directory/`, never committed). Also each person's mail conversations, one line each.
 - `swim/portrait.py`: what we know about a person, a few lines a step writes from their notes, interactions
   and mail; and the line a thread leaves in the timeline of the people it was about, when History writes it.
+- Parts: Knowledge, Agents (the specialists) and Principles are on in a workspace until switched off in its Preferences →
+  General (`off` in workspace.json, `store.PARTS`, `store.part_on`; Zero keeps all three). Off, its tab is hidden (`partOn` in
+  `web/core.js`, the router sends its address Home), `agent.system_prompt` leaves its section out (Agents off: the skills
+  library alone, `agents.roster`), Noctambulist indexes nothing and the quick bar finds no knowledge file. Nothing is deleted.
+- `swim/bookmarks.py`: the owner's bookmarks, `knowledge/bookmarks/<slug>.md`, one pointer per address (title, `<address>`,
+  `Saved <day> by <who>.`, a note), the same address saved again updating its file; made with the first one. The projector's
+  Bookmark button (`projMarkBtn` in `web/projector.js`): the browser's page through `POST …/bookmarks` (`routes/bookmarks.py`,
+  the owner's only), a projection through `projector.promote` (an address as a bookmark, a file copied there as it is; the
+  older `references/` files stay where they are). A bookmark picked in Knowledge opens its address in the projector.
 - `swim/records.py`: records, a workspace's typed data in `.swim/records/<type>/<id>.json`, and the
   gate every write to it goes through: it refuses what does not fit the type. Two types: the task, of three
   kinds (goal, group, task) that nest, with a due day and the thread it came up in (`origin`); a thread's plan is task records, the rest is the backlog.
@@ -225,6 +260,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   With the desktop window closed, the pilot acts in the server's own browser instead (`swim/headless.py`: Chromium through
   Playwright, optional, `swim browser install`; one worker thread, one profile per workspace). What runs in a page, `look`
   and `touch`, is one file for both browsers, `swim/page.js`.
+- `swim/cookiesync.py`, `desktop/cookies.js`: browser profiles synced, the owner's own browsers lending their sign-ins. In Access
+  (`web/browsersync.js`), the browsers found on the computer the desktop app runs on, each with its profiles (`browsers.list({ all })`):
+  one picked and Synced is a fourth kind of thing ticked per workspace (`browsers` in workspace.json, access.py; the list in config.json).
+  The desktop app reads its cookies there (Chromium's SQLite file, decrypted with the key of the Keychain or the secret service;
+  Firefox's in clear; on a copy, with Node's SQLite or the sqlite3 command; Chromium on Windows is not read) and puts them in the
+  browser of each workspace ticked: hourly, at the start and on Sync, only what changed in the owner's browser since (`changes`);
+  unticked or removed, the ones it put and nobody changed are taken back out (`leftovers`). The server keeps the list, the ticks
+  and each sync's outcome, never a cookie; its routes (`routes/cookiesync.py`) refuse every agent.
 - `swim/signins.py`, `desktop/signins.js`: shared sign-ins, the sites whose sign-in a workspace lets the server's browser
   use. The owner shares the site on screen with the lock in the browser's bar (`web/lock.js`; LinkedIn refused, `REFUSED`).
   One file per site in the workspace's `runs/browser/` (cookies and page storage, as Playwright's storage state; readable
@@ -285,12 +328,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   Settings → Apps (`WEB_PICKS`), listed with the accounts (`sessions.accounts`), ticked under Apps in Preferences
   (`web:<service>:zero` in `accounts`); one signed in to in another workspace stays its own (`web/sessions.js`). Read once, where
   signed in, kept in that workspace's `runs/sessions/`. `desktop/sessions.js` does the reading and copies granted cookies,
-  one reader per service in `desktop/readers/`, paced. The Inbox shows them as mail (`mail.Session`). Replies are drafts (the
+  one reader per service in `desktop/readers/`, paced. WhatsApp is a local one (`local` in `SERVICES`): no sign-in nor browser, `desktop/readers/whatsapp.js`
+  reads WhatsApp Desktop's own database on the Mac (ChatStorage.sqlite, with the Mac's `sqlite3`, read-only), in Zero only and once
+  switched on; a reply opens WhatsApp at its chat with the text typed in (`whatsapp://send`), and the owner presses Enter. The Inbox shows them as mail (`mail.Session`). Replies are drafts (the
   owner's or an agent's) until the owner confirms Send; the desktop app sends the outbox at its next look.
 - `swim/health.py`: the connections a service refuses (an account expired, a key refused, a sign-in lost), kept per account
   by the routine that met it (`health.watch` around mail's and calls' fetches; the desktop app's word for a sign-in) and cleared by
   its next call that goes well. A network that is down (`composio.Offline`) is not kept. `web/health.js` draws them as one line
-  above a workspace's pages, each with its logo; a click goes to Settings → Apps, or to the workspace's Preferences for its own sign-in.
+  above a workspace's pages, each with its logo; a click goes to Settings → Apps, or to the workspace's Preferences for its own sign-in. The machine too: a process the kernel of a Swim server stopped for lack of memory (`memory`, from the server's memory watch, `$SWIM_HOME/memory.json`), said in every workspace until the owner dismisses it.
 - `swim/routing.py`: which workspaces a conversation of a shared account (a mailbox ticked in several, or Zero's session
   granted to others) goes to: their filters, then the contact rule (someone linked to one of them), then one step for what is
   ambiguous; the owner's Right or Fix wins and teaches a filter. Zero takes all the others leave, but for its OUT filters; mail.reason asks it.
@@ -306,8 +351,11 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   Right or Fix on where a call went, a step proposes a route, Python tests it on the calls sorted before, the owner
   adds it, or edits its conditions (`edit`, tested the same, kept with why when it fails), asks for another in words (`revise`),
   or talks it over with Zero's Main in a thread; one kept is edited the same in Zero's Preferences (`check` tries it on the sorted calls). Routes apply before Zero's Main reads a call; one that keeps it in Zero saves the turn. Drawn by `web/calls.js`.
-- `swim/actions.py`: the `actions` block's changes (a task, an event, a person linked), applied one click each; one
-  entry of `KINDS` per kind. A knowledge edit is still applied for older replies, but agents no longer propose one: they
+- `swim/actions.py`: the `actions` block's changes (a task, a change to a task already there: status, note, due, parent,
+  blockers, or merged `into` another; an event, a person linked), applied one click each, always as the owner's (an agent
+  cannot apply its own: the route refuses it); one entry of `KINDS` per kind. Every suggestion an agent makes for the owner
+  comes this way, never as prose: each item shows its default (`do:`, the verb of its button), Discuss (the item put in the
+  message box, `data-discuss` in `web/blocks.js`, on the phone too) and Skip. A knowledge edit is still applied for older replies, but agents no longer propose one: they
   add pointers to the index themselves (sources.py). `web/actions.js` draws the card.
 - `swim/sources.py`: sources and the pointers to them. Swim keeps no copy of what a source says, only that it says
   something about a subject, and where: a markdown link to a passage, `swim:call/<id>#12-18`, `swim:thread/<ws>/<id>#4-6`,
@@ -315,14 +363,23 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   workspace, `cite` on each interaction in People. `GET /api/ws/<id>/source?ref=` gives a passage (`routes/sources.py`), to an
   agent before it cites or decides, and to the owner from a click (`web/sources.js`). A summary (portrait.py) is a cache, written
   from the passages. A workspace reads its own sources and the calls sent to it; Zero reads all. Standard library only.
-- `swim/dream.py`: Dream, each night (5:00, or on waking after it), what a workspace knows tidied, as an agent's memory does
+- `swim/links.py`: links (`docs/LINKS.md`). Every Swim thing has an address (`swim:<record type>/<ws>/<id>`, `swim:person/<id>`,
+  beside sources.py's pointers; `parse`, `norm`, `uri`), and `GET /api/ws/<id>/links?of=` (`routes/links.py`) says what it links
+  to and what links to it, one hop, addresses with a title and a date. Links are read from the fields records already hold
+  (`FIELDS`: parent, origin, invoice…; `people`; `source`), the Swim addresses in a note or a knowledge document, interactions
+  (`with`), index pages (`about`), a thread's `origin`, and `refs`: a list on every record type (`records.Linked`) and on a person,
+  `{href, rel, title, at, by}` as RFC 8288's links, checked by `check_refs` (rels in `WRITABLE` only, none repeating a field).
+  Kept per file with its stat in `runs/links.json`, read again only when the file changed; never written twice. A workspace sees
+  its own things, the calls sent to it and people; Zero all. `broken` gives Noctambulist the refs that lead nowhere.
+  `web/links.js` draws "Linked to" and "Mentioned in" (`linksDraw`, `linksSheet`) on a task, a person, an invoice, a payment, a filing.
+- `swim/noctambulist.py`: Noctambulist (one who walks about at night; a "dream" in other agents), each night (5:00, or on waking after it), what a workspace knows tidied, as an agent's memory does
   while it sleeps. First, with no model, the threads resolved (`suggest_archive`) and untouched for 7 days are archived as the
   owner's button does (`tidy.archived`), unless something waits there, their work is not merged (told once) or the owner said Keep
   (`keep`, lifted by a new message; the lists show the days left, `archives_in`, with Keep). Then, when something came in, one
-  turn of its Main in its "Dream" thread: the new messages, documents and broken pointers, to point to from the index; the
+  turn of its Main in its "Noctambulist" thread: the new messages, documents and broken pointers, to point to from the index; the
   backlog brought up to date where the Backlog panel is on (done, merged, grouped, blockers; never deleted); People checked where
   the workspace reaches them, with the pairs that may be one person in Zero. Nothing new, no turn. A workspace's first pass
-  converts the notes written before pointers (in Zero, People's too). Was the nightly index: its state and thread carry over.
+  converts the notes written before pointers (in Zero, People's too). Was the nightly index, then Noctiluca: its state and thread carry over.
 - `swim/steps.py`: steps, where a model has to return typed data. A step is a DSPy signature, and its
   model call is one Claude Code run with every tool off. History is the first to use it. Imports DSPy only when a step runs.
 - `docs/ROUTINES.md`, `docs/CALENDAR.md`: thinking, the calendar's first steps built. Routines are Swim's system automations;
@@ -382,6 +439,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   the message (`emails`). `web/compose.js` draws it as a card edited in place (edits kept in the browser until it goes); the
   owner saves it as a draft in a mailbox or sends it (`POST …/emails`, never an agent), through mail.py's services
   (`compose`, `draft`; a `reply:` goes into its conversation).
+- `web/post.js`: a `post` block, a text an agent wrote for the owner to publish (a LinkedIn post, a tweet), its site after the
+  block's name: md() draws it as a card whose plain text is edited in place (kept in the browser by the text as written), copied, with its length against the site's limit (`POST_MAX`).
 - `web/newmail.js`: Cmd+M, a sheet for a new email the owner writes themselves, no thread (`compose.write`, `POST /api/ws/<id>/emails`, never an agent's). Also Cmd+N (new thread), Cmd+P (projector), Cmd+Shift+P (browser tab), in `web/shortcuts.js`.
 - `swim/cards.py`: more cards of a reply: `event` (put on the calendar as edited: the owner's Google Calendar when the workspace ticks one, `google`, else Swim's) and `person` (added to People or linked,
   with who People may have already, `known`), applied by the owner's click (`POST …/cards`); `compare` (a table to sort and
@@ -490,12 +549,24 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   screen, `agents.js` the specialists' pages, `tasks.js` the Backlog panel: a workspace's backlog, shown where `panels` in
   its workspace.json holds `tasks`. The styles are split the same way, `base.css` first, then one `.css` per part. A new
   part gets its own files rather than growing a shared one: threads that touch the same file conflict at merge.
+  What overlaps: an overlay (a modal, a take-over, the screensaver) is a `<dialog>` made by `overlay()` in `core.js`, opened in
+  the browser's top layer (`showModal`; a popover with `{ modal: false }` when the page must stay usable): no z-index, the last
+  one opened on top, and the projector's browser is put away while any is open (`COVERS`, by rule). The rest names one of the
+  layers in `base.css` (`--z-page`, `--z-pop`, `--z-cover`, `--z-float`), never a number of its own.
 - `swim/web/soup.js`: two easter eggs (VISION, "2% unhinged"): the screensaver, a Life soup after two idle minutes,
   and the Life board a double click on the wordmark opens.
 - `swim/web/devtools/`: tools for working on Swim, not part of the product. `palette.js`, the palette lab (Ctrl+Option+P):
   a floating panel: pick an origin colour, see its palette as a swatch and on the app, change any colour, read each
   in HSL, HSV, HWB and as the difference from the origin. Hooked
   by one `<script>` line in `index.html` and by wrapping `applyTheme`; delete both to remove it.
+- `private/`: never published (`private/README.md`): the scaffolding Swim is developed and released with, and how we
+  run it on a server (remote mode's docs and install scripts; its code stays in the product, inert until set up). The public
+  Swim is local, on one computer: its README, CONCEPTS and SECURITY never send a reader into `private/`.
+  `private/publish.py`: a release made public. This repository is private and keeps its history; the public one
+  (`~/code/swim-public`, github.com/ereinach/swim) gets each release as one commit of the files alone, `private/` left out,
+  after a check that no published Markdown links into it, a scan for the words in `~/.swim/publish-blocklist` (outside the
+  repository: the list names what is private) and for secrets, then the tests. `--push` pushes it: the owner's Push of
+  `main` from the branch menu sets off the habit that runs it (`branch.pushed`). Standard library only.
 - `tests/`: run with `uv run pytest`. The desktop app's tests are Node's (`tests/desktop/*.test.js`, `node --test`), run by
   `tests/test_desktop.py` when Node is there; their fixtures are in `tests/fixtures/`.
 
@@ -512,7 +583,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - A thread's agent works in its own worktree, `.swim/worktrees/<thread id>/`, never in the folder
   itself. The folder changes only when the thread is merged: by the owner's Merge button, or by its agent without
   asking once the work is done (gate.py lets the call through; the route lets an agent merge only its own thread or a
-  sub-thread of its own). A merge that conflicts changes nothing, and fixing it waits on the owner's confirm. An archived thread's worktree and branch may be gone:
+  sub-thread of its own). Merges into one branch take turns (`store._turn`), and one into a parent thread whose agent is
+  mid-turn is held (`merge_held`) and made when that turn ends (`agent.merge_held`). A merge that conflicts changes nothing;
+  into the folder, fixing it waits on the owner's confirm; into a parent thread, the agents resolve it themselves. An archived thread's worktree and branch may be gone:
   ask `store.thread_dir` for the place, never build the path.
 - Run the tests before saying a change works.
 

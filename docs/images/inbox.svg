@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Mail, calls and messages, sorted into the workspace they are about</title>
+  <rect width="880" height="330" rx="18" fill="#0f1115"/>
+  <text x="32" y="44" fill="#e8e8ea" font-size="20" font-weight="600">Your inbox, sorted by project</text>
+  <text x="32" y="68" fill="#8b8f98" font-size="14">Plain filters Swim tests on your mail, learned from your Right or Fix. A model only for what is ambiguous.</text>
+  <g font-size="12.5">
+    <rect x="32" y="96" width="250" height="40" rx="8" fill="#171a20" stroke="#2a2e36"/><text x="46" y="114" fill="#e8e8ea">Jane Park · Re: the Q3 contract</text><text x="46" y="129" fill="#8b8f98" font-size="11">mail</text>
+    <rect x="32" y="146" width="250" height="40" rx="8" fill="#171a20" stroke="#2a2e36"/><text x="46" y="164" fill="#e8e8ea">Strategy call, 42 min</text><text x="46" y="179" fill="#8b8f98" font-size="11">recorded call</text>
+    <rect x="32" y="196" width="250" height="40" rx="8" fill="#171a20" stroke="#2a2e36"/><text x="46" y="214" fill="#e8e8ea">Invoice #2041 from your host</text><text x="46" y="229" fill="#8b8f98" font-size="11">mail, with a PDF</text>
+    <rect x="32" y="246" width="250" height="40" rx="8" fill="#171a20" stroke="#2a2e36"/><text x="46" y="264" fill="#e8e8ea">Your aunt · Sunday lunch?</text><text x="46" y="279" fill="#8b8f98" font-size="11">mail</text>
+  </g>
+  <path d="M300 100 L 420 150 L 420 230 L 300 282 Z" fill="#171a20" stroke="#3a3f49"/>
+  <text x="360" y="186" text-anchor="middle" fill="#e8e8ea" font-size="13" font-weight="600">Routing</text>
+  <text x="360" y="204" text-anchor="middle" fill="#8b8f98" font-size="11">filters · people</text>
+  <g stroke-width="1.6" fill="none">
+    <path d="M420 165 C 470 165, 470 116, 520 116" stroke="#F72585"/>
+    <path d="M420 190 C 470 190, 470 176, 520 176" stroke="#C2F970"/>
+    <path d="M420 205 C 470 205, 470 236, 520 236" stroke="#2EC4B6"/>
+    <path d="M420 220 C 470 220, 470 290, 520 290" stroke="#b4b8c0" stroke-dasharray="5 4"/>
+  </g>
+  <g font-size="12.5">
+    <rect x="520" y="96" width="330" height="40" rx="8" fill="#171a20" stroke="#F72585"/><text x="536" y="121" fill="#e8e8ea"><tspan fill="#F72585" font-family="ui-monospace, Menlo, monospace">02</tspan>  Lambi · the contract thread</text>
+    <rect x="520" y="156" width="330" height="40" rx="8" fill="#171a20" stroke="#C2F970"/><text x="536" y="181" fill="#e8e8ea"><tspan fill="#C2F970" font-family="ui-monospace, Menlo, monospace">01</tspan>  Kestrel · a thread per decision taken</text>
+    <rect x="520" y="216" width="330" height="40" rx="8" fill="#171a20" stroke="#2EC4B6"/><text x="536" y="241" fill="#e8e8ea"><tspan fill="#2EC4B6" font-family="ui-monospace, Menlo, monospace">03</tspan>  Books · a bill to confirm</text>
+    <rect x="520" y="270" width="330" height="40" rx="8" fill="#171a20" stroke="#b4b8c0"/><text x="536" y="295" fill="#e8e8ea"><tspan fill="#b4b8c0" font-family="ui-monospace, Menlo, monospace">00</tspan>  Zero · everything else, nothing lost</text>
+  </g>
+</svg>

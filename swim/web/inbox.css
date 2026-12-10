@@ -5,7 +5,11 @@
 .row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: 10px; text-align: left; color: var(--mu); }
 .row:hover { background: var(--tint); color: var(--mu); }
 .section.hot .row { background: var(--tint); }
-.section.hot .row + .row { margin-top: 6px; }
+.section.hot .row + .row, .section.hot > :not(.label) + :not(.label) { margin-top: 6px; }
+/* A sub-thread sits under the thread it came from, indented, an elbow joining it to the row above (threadFamilies). */
+.row.sub { position: relative; margin-left: calc(var(--depth, 0) * 28px); width: calc(100% - var(--depth, 0) * 28px); }
+.row.sub::before { content: ''; position: absolute; left: -18px; top: -8px; width: 11px; height: calc(50% + 8px);
+  border-left: 1.5px solid color-mix(in srgb, var(--mu) 55%, transparent); border-bottom: 1.5px solid color-mix(in srgb, var(--mu) 55%, transparent); border-bottom-left-radius: 6px; pointer-events: none; }
 .row .from { flex: 0 0 140px; min-width: 0; display: flex; align-items: center; gap: 12px; }
 .row .mark { flex: 0 0 10px; display: flex; align-items: center; justify-content: center; }
 .row .from .nm, .row .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

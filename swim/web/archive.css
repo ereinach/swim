@@ -1,5 +1,5 @@
 /* The modal that asks before archiving a thread with work not merged (archive.js). The sheet is mail.css's. */
-#archmodal { position: fixed; z-index: 20; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+#archmodal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
   background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 #archmodal .note { margin: -8px 0 0; }
 .archopts { display: flex; flex-direction: column; gap: 10px; }

@@ -1,13 +1,14 @@
 """Access: which workspace may use what Zero connects.
 
-Three kinds of thing are connected once, in Settings, and switched on workspace by workspace:
+Four kinds of thing are connected once, in Settings, and switched on workspace by workspace:
 
     account      an account on an outside service (composio.py), or a web session (sessions.py)
     connection   an MCP server (settings.py)
     key          a shared key, handed to agents as an environment variable (settings.py)
+    browser      a profile of one of the owner's browsers, whose cookies go to the workspace's browser (cookiesync.py)
 
 A workspace holds the ids it may use, one list per kind in its workspace.json (`accounts`, `connections`,
-`keys`). This module is the one place that changes them, and the one that knows the rules:
+`keys`, `browsers`). This module is the one place that changes them, and the one that knows the rules:
 
     - An account connected from Settings is Zero's: shared, on wherever it is ticked.
     - An account connected from a workspace's Preferences is that workspace's own (its `home`): no other
@@ -24,9 +25,9 @@ from __future__ import annotations
 
 import re
 
-from . import calls, composio, sessions, settings, store
+from . import calls, composio, cookiesync, sessions, settings, store
 
-KINDS = {"account": "accounts", "connection": "connections", "key": "keys"}  # kind -> the list in workspace.json
+KINDS = {"account": "accounts", "connection": "connections", "key": "keys", "browser": "browsers"}  # kind -> the list in workspace.json
 ZERO = "zero"
 MAILERS = {"gmail", "googlemail", "outlook", "hotmail", "live", "yahoo", "icloud", "me", "proton", "protonmail", "pm"}
 
@@ -69,6 +70,8 @@ def _things(kind: str) -> list[dict]:
         return accounts()["accounts"]
     if kind == "connection":
         return settings.connections()
+    if kind == "browser":
+        return cookiesync.profiles()
     return [{"id": k["name"]} for k in settings.keys()]
 
 
@@ -82,7 +85,7 @@ def _state(kind: str, thing: dict, ws: dict) -> tuple[bool, str, bool]:
     wid, on = ws["id"], thing["id"] in held(ws, kind)
     if kind == "key":
         return (False, "Never given to an agent", True) if thing["id"] in settings.PRIVATE else (on, "", False)
-    if kind == "connection":
+    if kind in ("connection", "browser"):
         return on, "", False
     home = thing["home"]
     if thing.get("web"):
@@ -124,7 +127,7 @@ def grant(wid: str, kind: str, ids: list[str], on: bool) -> dict:
     """Tick (or untick) things of one kind in a workspace: the only write to its lists. All of them or none:
     one that may not change says why (ValueError)."""
     if kind not in KINDS:
-        raise ValueError("access is to an account, a connection or a key")
+        raise ValueError("access is to an account, a connection, a key or a browser")
     with store.lock:
         ws, known = store.workspace(wid), {t["id"]: t for t in _things(kind)}
         change = []

@@ -16,11 +16,11 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import store
+from . import bookmarks, store
 
 PROJECT_RE = re.compile(r"```project[ \t]*\n(.*?)```", re.S)
 MARKS = ("artefact", "artifact")  # the last field of a project line that pins it
-REFERENCES = "references"  # the knowledge base folder a kept projection goes to
+REFERENCES = "references"  # where a kept projection went before bookmarks: its files stay there
 
 
 def parse_project(text: str) -> tuple[str, list[dict] | None]:
@@ -215,14 +215,18 @@ def path(wid: str, tid: str, pid: str) -> Path:
 
 
 def promote(wid: str, tid: str, pid: str) -> dict:
-    """Keep a projection as a reference in the knowledge base. Returns the projection, with where it went."""
+    """Bookmark a projection in the knowledge base, `bookmarks/`: an address as a bookmark (bookmarks.py, a pointer),
+    a file kept there as it is (a document the thread made, not a copy of a source). Returns the projection, with
+    where it went (`saved`)."""
     p = get(wid, tid, pid)
     if p.get("saved") and (store.state_dir(wid) / "knowledge" / p["saved"]).is_file():
         return p
+    if not store.part_on(wid, "knowledge"):
+        raise ValueError("Knowledge is switched off in this workspace's Preferences")
     if p.get("url"):
-        saved = store.add_knowledge_file(wid, REFERENCES, f"{p['title']}.md", f"# {p['title']}\n\n<{p['url']}>\n".encode())
+        saved = bookmarks.save(wid, p["url"], p.get("title", ""))
     else:
-        saved = store.add_knowledge_file(wid, REFERENCES, p["name"], path(wid, tid, pid).read_bytes())
+        saved = store.add_knowledge_file(wid, bookmarks.FOLDER, p["name"], path(wid, tid, pid).read_bytes())
     with store.lock:
         t = store.get_thread(wid, tid)
         p = next(x for x in t["projections"] if x["id"] == pid)

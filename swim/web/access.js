@@ -2,7 +2,7 @@
 
 /* ----------------------------------------------------------------- access
    The Access tab of Preferences (access.py): which workspace may use what Zero connects, an account, a
-   connection or a key. Settings (Zero's) connects them and shows a grid, one column per workspace; another
+   browser's profile (browsersync.js), a connection or a key. Settings (Zero's) connects them and shows a grid, one column per workspace; another
    workspace's Preferences show the same lines with one column, its own, and what it connects for itself.
    The server says what is on where and why a tick cannot change (S.access); nothing here knows the rules.
    Loaded after admin.js, whose helpers (appIcon, appName, webState, connWhere, keyRow…) it uses. */
@@ -58,7 +58,7 @@ function afterSignIn(again) {
 /* The second line of an account: its state, when it was made, and, where it is managed (Settings, or the
    workspace it belongs to), what can be done with it. */
 /* A web app to sign in to again: signed out, or the service asked to check it is you (desktop/readers). */
-const resign = (x) => x.web && (x.status === 'SIGNED_OUT' || /check it is you/i.test(x.error || ''));
+const resign = (x) => x.web && x.signin && (x.status === 'SIGNED_OUT' || /check it is you/i.test(x.error || ''));
 function accountSub(x, manage, zero) {
   if (x.web) return x.home !== 'zero'
     ? `<span class="mu">in ${esc(wsName(x.home))}'s own browser · ${webState(x)}</span><a class="fix" href="#/w/${encodeURIComponent(x.home)}/admin/access">Open its Preferences</a>`
@@ -115,7 +115,7 @@ function appsSection(w, zero, spaces) {
     : 'Start with the API key of your Composio project, in its Settings, under API Keys: it begins with <code>ak_</code>. A key that begins with <code>ck_</code> is a Connect key, for a single MCP address, and does not work here.';
   return `<section class="stack" id="apps"><h2>Apps</h2>${body}
       <div class="note">Your accounts on outside services: a mailbox, a calendar, a Slack, a shop. They are connected once, here, through Composio. Each column is a workspace: an account is on where it is ticked. A new one is ticked in Zero, and in no other workspace until you tick it there. One connected from a workspace's own Preferences is that workspace's alone. Main never gets the key: in a thread it reaches the accounts ticked for its workspace, and no other. ${note}</div>
-      <div class="note">LinkedIn has no API for messages: Swim reads them with your own sign-in, in Zero's browser in the desktop app: once you are signed in there, it starts reading on its own, paced like one person, and sends only the replies you confirm. LinkedIn does not allow this officially: the account carries some risk.</div></section>
+      <div class="note">LinkedIn has no API for messages: Swim reads them with your own sign-in, in Zero's browser in the desktop app: once you are signed in there, it starts reading on its own, paced like one person, and sends only the replies you confirm. LinkedIn does not allow this officially: the account carries some risk. WhatsApp is read from WhatsApp Desktop on this Mac, read-only, from its own files: macOS asks once to let Swim read them. A reply opens WhatsApp with its text typed in, and you press Enter.</div></section>
     <section class="stack" id="wsignins" hidden></section>`;
 }
 
@@ -129,11 +129,13 @@ function accessTab(w, zero) {
     `<span class="mu">${k.hint ? 'ends in ' + esc(k.hint) : 'saved'}</span>${zero ? `<button class="fix adv hard" data-rmkey="${esc(k.name)}">Remove</button>` : ''}`)).join(''));
   const own = zero && !(w.own_keys || []).length ? '' : `<h3 class="mu">Only ${zero ? 'in Zero' : 'here'}</h3><div>${(w.own_keys || []).map((k) => keyRow(k, 'data-rmown')).join('') || none('None.')}</div>${keyForm('addown')}`;
   if (!zero) return `${appsSection(w, zero, spaces)}
+    ${browsersSection(w, zero, spaces)}
     <section class="stack"><h2>Connections</h2><div>${conns || none(`No connections yet. Add them in ${settings}.`)}</div>
       <div class="note">Agents in this workspace can use the connections that are ticked. A change applies from the agent's next turn.</div></section>
     <section class="stack"><h2>Keys</h2><div>${keys || none(`No shared keys yet. Add them in ${settings}.`)}</div>${own}
       <div class="note">Agents here get the ticked keys, and this workspace's own keys, as environment variables. A key of this workspace wins over a shared key with the same name.</div></section>`;
   return `${appsSection(w, zero, spaces)}
+    ${browsersSection(w, zero, spaces)}
     <section class="stack"><h2>Connections</h2><div>${conns || none('No connections yet.')}</div>
       <form class="inline" id="addconn"><input class="field" name="name" placeholder="Name, for example Composio" aria-label="Connection name" required><input class="field" name="url" placeholder="MCP server address, https://…, or the command that starts it" aria-label="MCP server address or command" spellcheck="false" style="flex-grow:2" required>
         <select class="field" name="key" aria-label="Key to send" style="width:auto;flex:0 1 180px"><option value="">No key</option>${g.keys.map((k) => `<option>${esc(k.name)}</option>`).join('')}</select><button class="pill">Add connection</button></form>
@@ -188,6 +190,7 @@ function bindAccess(w, zero, c) {
     await api(`/accounts/${b.dataset.rmapp}`, 'DELETE'); await again(); }); });
   clisPrefs(w.id).catch(() => {});   /* its command-line tools, each with a token of its own: connect.js */
   if (!zero && typeof buildhostPrefs === 'function') buildhostPrefs(w.id).catch(() => {});   /* its build machine: buildhost.js */
+  bindBrowsers(w, again).catch(() => {});   /* the owner's browser profiles synced: browsersync.js */
   signinsPrefs(w.id).catch(() => {});   /* the sites it shares with the server's own browser: lock.js */
   if (!zero) return sessionsPrefs(w.id).catch(() => {});   /* its own web sign-ins: sessions.js */
 
@@ -216,7 +219,7 @@ function bindAccess(w, zero, c) {
     const on = !b.dataset.off;
     if (on && !DESK) throw new Error(`${appName(b.dataset.webapp)} is read through the desktop app: open Swim with swim app, then click it again.`);
     await api(`/ws/zero/sessions/${b.dataset.webapp}/on`, 'POST', { on });
-    if (on) { if (S.route.wid !== 'zero') go('#/w/zero'); openBrowser(b.dataset.url); }
+    if (on && b.dataset.url) { if (S.route.wid !== 'zero') go('#/w/zero'); openBrowser(b.dataset.url); }
     await again();
   }); });
 }

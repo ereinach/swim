@@ -17,6 +17,7 @@ Each is announced from the one place it is made, with `habits.happened(wid, acti
 | `turn.ended` | an agent's turn ends | the reply |
 | `thread.merged` | a thread's work is merged | the title |
 | `thread.archived` | a thread is archived | the title |
+| `branch.pushed` | the owner pushes the folder's branch (Push, in the branch menu) | the branch |
 | `task.created` | a task is added to the backlog | the title |
 | `task.done`, `task.blocked` | a task of the backlog changes to that status | the title |
 | `event.due` | an event of the calendar comes due | the title |

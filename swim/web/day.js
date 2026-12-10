@@ -114,8 +114,7 @@ async function dayMorning() {
   DAY.open = 'morning';
   const d = await api('/day').catch(() => ({ carried: [] }));   /* the goals last evening carried here */
   const noweek = d.week && !d.week.goals.length;   /* the week's first box: it asks for the week's goals too */
-  const box = document.createElement('div');
-  box.id = 'dayover';
+  const box = overlay('dayover');
   box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
     <div class="mu cond">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
     ${noweek ? `<h2>What do you want out of this week?</h2><textarea class="field" id="dayweekbox" rows="3" spellcheck="true" placeholder="One goal a line. Leave empty for none.">${esc(d.week.left.join('\n'))}</textarea>
@@ -124,7 +123,6 @@ async function dayMorning() {
     ${dayWeekLine(d)}
     ${dayInput('daymorning', 5)}
     <div class="inline"><button class="pill" id="daygo">Start my day</button><button id="dayskip">Not now</button></div></div>`;
-  document.body.appendChild(box);
   const el = $('#daymorning');
   dayAttach(el, $('#daymorningmenu'));
   if (d.carried.length) {
@@ -158,8 +156,7 @@ async function dayEvening(asked, on = '') {
   const was = d.review || { text: '', carry: open.map((g) => g.id), postpone: [] };
   const fate = (g) => (was.carry.includes(g.id) ? 'carry' : (was.postpone || []).includes(g.id) ? 'postpone' : 'drop');
   const fates = (g) => [['carry', 'Next day'], ['postpone', 'Postpone'], ['drop', 'Delete']].map(([v, label]) => `<label><input type="radio" name="fate-${esc(g.id)}" data-fate="${esc(g.id)}" value="${v}" ${fate(g) === v ? 'checked' : ''}>${label}</label>`).join('');
-  const box = document.createElement('div');
-  box.id = 'dayover';
+  const box = overlay('dayover');
   box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
     <div class="mu cond">Evening review · ${done.length} of ${d.goals.length} done</div>
     <h2 id="daytitle">${open.length ? 'How did today go?' : 'Everything you set out to do is done.'}</h2>
@@ -169,7 +166,6 @@ async function dayEvening(asked, on = '') {
     ${d.checkins.length ? `<div class="stack" style="gap:4px"><div class="mu cond">Your check-ins</div>${d.checkins.map((c) => `<div class="small"><span class="mu num">${esc(c.at.slice(11, 16))}</span> ${esc(c.text || '—')}</div>`).join('')}</div>` : ''}
     <textarea class="field" id="dayreview" rows="2" placeholder="A few words on the day: what helped, what got in the way…">${esc(was.text)}</textarea>
     <div class="inline"><button class="pill" id="dayreviewgo">Close the day</button><button id="dayreviewno">${asked ? 'Later' : 'Cancel'}</button></div></div>`;
-  document.body.appendChild(box);
   const finish = () => { box.remove(); DAY.open = ''; };
   $('#dayreview').focus();
   $('#dayreviewgo').onclick = () => guard(async () => {
@@ -188,15 +184,13 @@ async function dayHour(hour, hold) {
   const d = await api('/day').catch(() => null);
   if (!d) { DAY.open = ''; return; }
   api('/day/shown', 'POST', { hour }).catch(() => {});
-  const box = document.createElement('div');
-  box.id = 'dayover';
+  const box = overlay('dayover');
   box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
     <div class="mu cond">${esc(hour)}:00 · Today's goals</div>
     <h2 id="daytitle">Where are you?</h2>
     <div class="stack">${dayGoals(d, true)}</div>
     <textarea class="field" id="dayanswer" rows="2" placeholder="A few words: done, stuck, switched to something else…"></textarea>
     <div class="inline"><button class="pill" id="daysave" disabled>Save</button><button id="dayclose" disabled>Close</button><span class="mu" id="dayhold"></span></div></div>`;
-  document.body.appendChild(box);
   const done = () => { box.remove(); DAY.open = ''; clearInterval(timer); };
   let left = hold;
   const count = () => {

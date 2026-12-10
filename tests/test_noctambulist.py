@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from swim import agent, auth, dream, people, store
+from swim import agent, auth, noctambulist, people, store
 
 REAL_WHICH = shutil.which
 
@@ -40,41 +40,41 @@ def test_resolved_threads_are_archived_after_a_week_and_the_rest_left(home, monk
     young = _resolved("Done yesterday", 1)
     waits = _resolved("Waits on the owner", 8, needs_you=True)
     kept = _resolved("Kept", 8)
-    dream.keep("shop", kept["id"])
+    noctambulist.keep("shop", kept["id"])
     held = _resolved("Not merged", 8)
     monkeypatch.setattr(store, "unmerged", lambda wid, ts: {t["id"] for t in ts if t["id"] == held["id"]})
 
-    assert dream.archives_in(store.get_thread("shop", young["id"])) == 6
-    assert dream.archives_in(store.get_thread("shop", kept["id"])) is None
-    tid = dream.check("shop", 4747)
+    assert noctambulist.archives_in(store.get_thread("shop", young["id"])) == 6
+    assert noctambulist.archives_in(store.get_thread("shop", kept["id"])) is None
+    tid = noctambulist.check("shop", 4747)
     assert store.get_thread("shop", old["id"])["archived"]
     assert not any(store.get_thread("shop", t["id"])["archived"] for t in (young, waits, kept, held))
     night = store.get_thread("shop", tid)["messages"][-1]["text"]
     assert "Archived tonight: Old and done" in night and "Left, its work is not merged: Not merged" in night
-    assert store.get_thread("shop", tid)["title"] == "Dream" and started == [tid]
+    assert store.get_thread("shop", tid)["title"] == "Noctambulist" and started == [tid]
 
     # the thread whose work is not merged is told once; a new message lifts a Keep
     store.update_thread("shop", tid, messages=[{**m, "pending": False} for m in store.get_thread("shop", tid)["messages"]])
-    assert dream.check("shop", 4747) is None
+    assert noctambulist.check("shop", 4747) is None
     store.add_message("shop", kept["id"], "Main", "agent", "One more thing done.")
-    assert dream.archives_in(store.get_thread("shop", kept["id"])) == dream.AFTER
+    assert noctambulist.archives_in(store.get_thread("shop", kept["id"])) == noctambulist.AFTER
 
 
 def test_the_backlog_and_people_sections_come_where_they_are_on(home, monkeypatch):
     monkeypatch.setattr(agent, "start", lambda wid, tid, port: None)
     new = {"threads": [], "more": 0, "docs": [], "uploads": []}
-    text = dream.brief("shop", new, [], False, "2026-12-09")
+    text = noctambulist.brief("shop", new, [], False, "2026-12-09")
     assert "## Backlog" not in text and "## People" not in text
     store.update_workspace("shop", {"panels": ["tasks"], "people": True})
-    text = dream.brief("shop", new, [], False, "2026-12-09", backlog=dream.backlog_on("shop"))
+    text = noctambulist.brief("shop", new, [], False, "2026-12-09", backlog=noctambulist.backlog_on("shop"))
     assert "## Backlog" in text and "Never delete a task" in text and "## People" in text
 
     people.create({"name": "Jane Park", "emails": ["jane@example.com"]})
     people.create({"name": "Jane Park", "emails": ["jk@example.com"]}, force=True)
-    tid = dream.check("zero", 4747)
+    tid = noctambulist.check("zero", 4747)
     assert "These may be one person" in store.get_thread("zero", tid)["messages"][-1]["text"]
     store.update_thread("zero", tid, messages=[{**m, "pending": False} for m in store.get_thread("zero", tid)["messages"]])
-    assert dream.check("zero", 4747) is None  # a pair is told once
+    assert noctambulist.check("zero", 4747) is None  # a pair is told once
 
 
 def test_the_owner_keeps_a_thread_and_an_agent_cannot(home):

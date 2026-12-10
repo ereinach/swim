@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Swim: Zero routes everything to one workspace per project</title>
+  <rect width="880" height="420" rx="18" fill="#0f1115"/>
+  <text x="32" y="44" fill="#e8e8ea" font-size="20" font-weight="600">One place for every project</text>
+  <text x="32" y="68" fill="#8b8f98" font-size="14">What comes in is routed to the project it is about. Each project has its own agents, memory and access.</text>
+  <!-- inputs -->
+  <g font-size="13" fill="#e8e8ea">
+    <rect x="32" y="110" width="150" height="40" rx="20" fill="#171a20" stroke="#2a2e36"/><text x="107" y="135" text-anchor="middle">You, by text or voice</text>
+    <rect x="32" y="166" width="150" height="40" rx="20" fill="#171a20" stroke="#2a2e36"/><text x="107" y="191" text-anchor="middle">Mail</text>
+    <rect x="32" y="222" width="150" height="40" rx="20" fill="#171a20" stroke="#2a2e36"/><text x="107" y="247" text-anchor="middle">Recorded calls</text>
+    <rect x="32" y="278" width="150" height="40" rx="20" fill="#171a20" stroke="#2a2e36"/><text x="107" y="303" text-anchor="middle">LinkedIn messages</text>
+  </g>
+  <g stroke="#3a3f49" stroke-width="1.5" fill="none">
+    <path d="M182 130 C 220 130, 220 214, 252 214"/><path d="M182 186 C 220 186, 220 214, 252 214"/>
+    <path d="M182 242 C 220 242, 220 214, 252 214"/><path d="M182 298 C 220 298, 220 214, 252 214"/>
+  </g>
+  <!-- Zero -->
+  <rect x="252" y="150" width="200" height="128" rx="16" fill="#1c2027" stroke="#e8e8ea" stroke-width="1.5"/>
+  <text x="272" y="182" fill="#8b8f98" font-size="13" font-family="ui-monospace, Menlo, monospace">00</text>
+  <text x="272" y="208" fill="#ffffff" font-size="22" font-weight="600">Zero</text>
+  <text x="272" y="232" fill="#b4b8c0" font-size="12.5">sees every workspace,</text>
+  <text x="272" y="250" fill="#b4b8c0" font-size="12.5">routes work, keeps the rest,</text>
+  <text x="272" y="268" fill="#b4b8c0" font-size="12.5">your day and your people</text>
+  <g stroke-width="1.6" fill="none">
+    <path d="M452 214 C 486 214, 486 130, 520 130" stroke="#C2F970"/>
+    <path d="M452 214 L 520 214" stroke="#F72585"/>
+    <path d="M452 214 C 486 214, 486 298, 520 298" stroke="#2EC4B6"/>
+  </g>
+  <!-- workspaces -->
+  <g font-size="12.5">
+    <rect x="520" y="96" width="330" height="70" rx="12" fill="#171a20" stroke="#2a2e36"/><rect x="520" y="96" width="6" height="70" rx="3" fill="#C2F970"/>
+    <text x="542" y="122" fill="#C2F970" font-family="ui-monospace, Menlo, monospace" font-size="13">01</text><text x="568" y="122" fill="#e8e8ea" font-size="16" font-weight="600">Kestrel</text><text x="640" y="122" fill="#8b8f98">your product</text>
+    <text x="542" y="148" fill="#b4b8c0">3 threads at work · backlog · knowledge</text>
+    <rect x="520" y="180" width="330" height="70" rx="12" fill="#171a20" stroke="#2a2e36"/><rect x="520" y="180" width="6" height="70" rx="3" fill="#F72585"/>
+    <text x="542" y="206" fill="#F72585" font-family="ui-monospace, Menlo, monospace" font-size="13">02</text><text x="568" y="206" fill="#e8e8ea" font-size="16" font-weight="600">Lambi</text><text x="628" y="206" fill="#8b8f98">a client</text>
+    <text x="542" y="232" fill="#b4b8c0">1 thread waits for you · their mail · people</text>
+    <rect x="520" y="264" width="330" height="70" rx="12" fill="#171a20" stroke="#2a2e36"/><rect x="520" y="264" width="6" height="70" rx="3" fill="#2EC4B6"/>
+    <text x="542" y="290" fill="#2EC4B6" font-family="ui-monospace, Menlo, monospace" font-size="13">03</text><text x="568" y="290" fill="#e8e8ea" font-size="16" font-weight="600">Books</text><text x="626" y="290" fill="#8b8f98">your company</text>
+    <text x="542" y="316" fill="#b4b8c0">invoices · payments · tax filings</text>
+  </g>
+  <text x="520" y="368" fill="#8b8f98" font-size="12.5">Each workspace is a folder on your disk.</text>
+  <text x="520" y="388" fill="#8b8f98" font-size="12.5">It reaches only the accounts you tick for it.</text>
+</svg>

@@ -22,7 +22,7 @@ def home(tmp_path, monkeypatch):
 def test_a_task_is_stored_as_one_file_with_who_wrote_it(home):
     t = records.create("zero", "task", {"title": "  Move the domain  "}, by="you")
     assert t["fields"] == {"title": "Move the domain", "status": "todo", "owner": "you", "blocked_by": [],
-                           "thread": None, "parent": None, "order": 0, "kind": "task", "note": "", "plan": False, "due": None, "origin": None, "people": [], "postponed": 0}
+                           "thread": None, "parent": None, "order": 0, "kind": "task", "note": "", "plan": False, "due": None, "origin": None, "people": [], "postponed": 0, "refs": []}
     assert t["type"] == "task" and t["workspace"] == "zero" and t["created"]["by"] == "you"
     path = home / "home" / "zero" / ".swim" / "records" / "task" / f"{t['id']}.json"
     assert store.read_json(path) == t == records.get("zero", "task", t["id"])

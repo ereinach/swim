@@ -196,3 +196,31 @@ def test_apply_all_of_one_kind_leaves_the_others(home):
                               "- task: Pay taxes\n```")
     a = actions.apply("zero", tid, mid, kind="task")["messages"][-1]["actions"]
     assert a[0]["done"] == "task" and a[2]["done"] == "task" and not a[1].get("done")
+
+
+def test_a_change_marks_a_task_done_and_merges_a_duplicate_as_the_owners(home):
+    keep = records.create("zero", "task", {"title": "Re-run setup", "note": "From the agent's page."}, by="you")
+    dup = records.create("zero", "task", {"title": "Re-run setup again", "note": "A button on the page."}, by="you")
+    fixed = records.create("zero", "task", {"title": "Nightly test_hire", "owner": "you"}, by="you")
+    text, extra = blocks.parse(f"```actions\n- change: Nightly test_hire\n  id: {fixed['id']}\n  status: done\n  do: Mark done\n"
+                               f"- change: Re-run setup again\n  id: {dup['id']}\n  into: {keep['id']}\n"
+                               f"- change: Ghost\n  id: t-nope\n  status: done\n```")
+    assert extra["actions"][0] == {"kind": "change", "title": "Nightly test_hire", "id": fixed["id"], "status": "done", "do": "Mark done"}
+    tid, mid = _reply("zero", f"```actions\n- change: Nightly test_hire\n  id: {fixed['id']}\n  status: done\n  do: Mark done\n"
+                              f"- change: Re-run setup again\n  id: {dup['id']}\n  into: {keep['id']}\n"
+                              f"- change: Ghost\n  id: t-nope\n  status: done\n```")
+    a = actions.apply("zero", tid, mid)["messages"][-1]["actions"]
+    got = records.get("zero", "task", fixed["id"])
+    assert a[0]["done"] == "task" and got["fields"]["status"] == "done" and got["updated"]["by"] == "you"
+    gone, kept = records.get("zero", "task", dup["id"])["fields"], records.get("zero", "task", keep["id"])["fields"]
+    assert gone["status"] == "done" and gone["note"].endswith(f"Merged into {keep['id']}")
+    assert "A button on the page." in kept["note"] and kept["status"] == "todo"
+    assert not a[2].get("done") and "no task" in a[2]["error"]
+
+
+def test_an_agent_cannot_apply_its_own_action(home):
+    from swim import permissions
+    from swim.server import app
+    tid, mid = _reply("zero", "```actions\n- task: File taxes\n```")
+    r = TestClient(app).post(f"/api/ws/zero/threads/{tid}/actions", headers={**H, "X-Swim-Agent": permissions.badge("zero", tid)}, json={"message": mid, "item": 0})
+    assert r.status_code >= 400 and not store.get_thread("zero", tid)["messages"][-1]["actions"][0].get("done")

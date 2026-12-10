@@ -1,5 +1,5 @@
 /* Soup (soup.js): the screensaver and the wordmark's Life board. */
-.soup { position: fixed; inset: 0; z-index: 9999; }
+.soup { position: fixed; inset: 0; }
 .soup canvas { position: absolute; inset: 0; display: block; }
 .soup-bg { position: absolute; inset: 0; background: var(--bg); }
 .soup.saver .soup-bg { animation: soup-in .3s ease-out; }

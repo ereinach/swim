@@ -5,8 +5,7 @@ function folderPicker(start = '') {
   return new Promise((done) => {
     const back = [], fwd = [];
     let cur = null, sel = null, hidden = false, filter = '', making = false;
-    const el = document.createElement('div');
-    el.className = 'fp-back';
+    const el = overlay('', { cls: 'fp-back' });
     el.innerHTML = `<div class="fp" role="dialog" aria-modal="true" aria-label="Choose a folder">
       <div class="fp-bar"><button class="outline" id="fpback" aria-label="Back">←</button><button class="outline" id="fpfwd" aria-label="Forward">→</button><button class="outline" id="fpup" aria-label="Parent folder">↑</button>
         <input id="fppath" aria-label="Path" spellcheck="false"><input id="fpfilter" placeholder="Filter" aria-label="Filter this folder"></div>
@@ -14,7 +13,6 @@ function folderPicker(start = '') {
         <div class="fp-list"><div class="fp-head"><span>Name</span><span>Modified</span></div><div class="fp-rows" id="fprows" tabindex="0"></div></div></div>
       <div class="fp-foot"><label class="inline" style="gap:6px"><input type="checkbox" id="fphid"> Hidden folders</label><button class="outline" id="fpnew">New folder</button><span class="fp-pick note" id="fppick"></span>
         <button class="outline" id="fpcancel">Cancel</button><button class="pill" id="fpuse">Choose</button></div></div>`;
-    document.body.appendChild(el);
     const q = (s) => el.querySelector(s), finish = (v) => { document.removeEventListener('keydown', onkey, true); el.remove(); done(v); };
     const when = (t) => (t ? new Date(t * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
     const join = (a, b) => a.replace(/\/$/, '') + '/' + b;

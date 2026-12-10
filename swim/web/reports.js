@@ -40,11 +40,14 @@ function reportCard(t, m, r, k) {
   if (!done) rptSimilar(r.title);
   const like = !done && (RPT.similar[r.title] || []);
   const kind = v('kind') || 'bug';
+  const fixed = r.fix ? `<a href="#/w/${encodeURIComponent(r.fix.wid)}/t/${encodeURIComponent(r.fix.tid)}">Being fixed</a> on your subscription.` : '';
+  const fixBtn = r.fix || RPT.status == null ? '' : `<button type="button" class="pill" data-rgo="fix" ${st.fix ? '' : 'disabled'}
+      title="${esc(st.fix ? 'A thread in Swim\'s own workspace researches this, then fixes it, on Opus 5.5 or Fable 5.2: your own subscription pays, and the fix can go back to Swim as a pull request.' : st.fix_why)}">Fix it</button>`;
   const state = r.issue ? `${r.issue.comment ? 'Added to' : 'Sent as'} <a href="${esc(r.issue.url)}" target="_blank" rel="noopener">#${esc(r.issue.number)}</a> on ${esc(when(r.at, true))}.`
     : r.dismissed ? 'Not sent.' : '';
   const token = done || st.ready || RPT.status == null ? '' : `<div class="rtoken">
-      <div class="mu">To send it, Swim needs a GitHub token that may write issues on ${esc(st.repo)}: a fine-grained token, this repository only, with Issues: Read and write. <a href="${esc(st.token_url)}" target="_blank" rel="noopener">Make one</a>. It is kept in Settings → Keys and never given to an agent.</div>
-      <div class="inline"><input type="password" data-rtoken placeholder="github_pat_…" autocomplete="off" spellcheck="false"><button type="button" class="pill" data-rgo="token">Save the token</button></div></div>`;
+      <div class="mu">To send it, Swim needs a GitHub token: a classic token with the public_repo scope, which also opens pull requests (a fine-grained one cannot write to a public repository you are not a member of). <a href="${esc(st.token_url)}" target="_blank" rel="noopener">Make one</a>. It is kept in Settings → Keys and never given to an agent.</div>
+      <div class="inline"><input type="password" data-rtoken placeholder="ghp_…" autocomplete="off" spellcheck="false"><button type="button" class="pill" data-rgo="token">Save the token</button></div></div>`;
   return `<div class="block card report ${done ? 'asked' : ''}" data-block="${esc(bkey(t, m))}" data-rp="${k}" data-rkey="${esc(key)}" role="group" aria-label="A report to Swim's makers">
     <div class="lab">${RPT_KIND[kind] || 'Bug'} report to Swim's makers${ed ? ' · edited' : ''}</div>
     <label class="emrow"><span>Kind</span><select data-rf="kind" ${off}>${Object.entries(RPT_KIND).map(([x, l]) => `<option value="${x}" ${x === kind ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -55,8 +58,8 @@ function reportCard(t, m, r, k) {
     ${done ? '' : `<div class="rtaken ${Object.keys(r.taken || {}).length ? '' : 'none'}">${esc(rptTaken(r))}</div>`}
     ${like && like.length ? `<div class="rlike"><span class="mu">Already reported?</span>${like.map((i) => `<div class="inline"><a href="${esc(i.url)}" target="_blank" rel="noopener">#${i.number} ${esc(i.title)}</a><button type="button" class="pill" data-rgo="add" data-rnum="${i.number}">Add to it</button></div>`).join('')}</div>` : ''}
     ${token}
-    <div class="inline">${done ? '' : `<button type="button" class="pill yes" data-rgo="send" ${st.ready ? '' : 'disabled'}>Send to GitHub</button><button type="button" class="pill" data-rgo="dismiss">Don't send</button>`}
-      ${ed && !done ? '<button type="button" class="pill" data-rundo>Undo my changes</button>' : ''}<span class="mu rstate">${state}</span></div></div>`;
+    <div class="inline">${done ? '' : `<button type="button" class="pill yes" data-rgo="send" ${st.ready ? '' : 'disabled'}>Send to GitHub</button><button type="button" class="pill" data-rgo="dismiss">Don't send</button>`}${fixBtn}
+      ${ed && !done ? '<button type="button" class="pill" data-rundo>Undo my changes</button>' : ''}<span class="mu rstate">${[state, fixed].filter(Boolean).join(' ')}</span></div></div>`;
 }
 const rptFields = (b) => Object.fromEntries([...b.querySelectorAll('[data-rf]')].map((x) => [x.dataset.rf, x.value]));
 

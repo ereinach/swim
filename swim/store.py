@@ -38,6 +38,10 @@ BANK = ["#C2F970", "#F72585", "#FBFF12", "#2EC4B6", "#6FFFE9",
 # In the order of the alignment chart the owner sees: lawful good to chaotic neutral.
 # "auto" (Chaotic good) is Claude Code's classifier, with Swim's risk hook under it (gate.py).
 PANELS = ["tasks", "books", "calendar"]  # the panels a workspace can switch on (`panels` in its workspace.json)
+# The parts of a workspace that are on until switched off (`off` in its workspace.json): its knowledge base, its
+# specialists (not Main) and its principles. Off, its page and tab are hidden and its agents' prompt leaves it out;
+# nothing on disk is touched. Zero keeps them all.
+PARTS = ["knowledge", "agents", "principles"]
 # "evil" (Chaotic evil) is Claude Code's bypassPermissions with no floor at all: nothing is ever asked.
 PERMISSION_MODES = ["plan", "default", "acceptEdits", "auto", "bypassPermissions", "evil"]
 ZERO_NAME = "Zero"  # workspace 00 has one name, whatever its workspace.json says
@@ -265,6 +269,11 @@ def people_on(wid: str) -> bool:
     return wid == "zero" or workspace(wid).get("people") is True
 
 
+def part_on(wid: str, part: str) -> bool:
+    """Whether a part of a workspace (PARTS) is on: on until switched off in its Preferences, always in Zero."""
+    return wid == "zero" or part not in (workspace(wid).get("off") or [])
+
+
 def state_dir(wid: str) -> Path:
     return Path(workspace(wid)["path"]) / ".swim"
 
@@ -328,8 +337,8 @@ def remove_workspace(wid: str) -> None:
 
 
 def update_workspace(wid: str, changes: dict) -> dict:
-    allowed = {"name", "permission_mode", "model", "model_source", "resources", "shortcuts", "tools", "keys", "connections",
-               "accounts", "panels", "general", "people", "mail_about", "guardian", "calendars", "accountability", "agent_name", "buildhost"}
+    allowed = {"name", "permission_mode", "runner", "model", "model_source", "resources", "shortcuts", "tools", "keys", "connections",
+               "accounts", "browsers", "panels", "off", "general", "people", "mail_about", "guardian", "calendars", "accountability", "agent_name", "buildhost"}
     if wid == "zero" and changes.get("agent_name") not in (None, "", ZERO_NAME):
         raise ValueError("Zero's agent is always Zero")
     if changes.get("agent_name") is not None:
@@ -349,8 +358,14 @@ def update_workspace(wid: str, changes: dict) -> dict:
             meta["colour"] = colour.upper() or None
         if meta["permission_mode"] not in ("", *PERMISSION_MODES):  # "" follows the global preference
             raise ValueError("unknown permission mode")
+        if meta.get("runner") not in (None, "", "claude", "codex"):  # "" follows Zero's (runners.RUNNERS)
+            raise ValueError("unknown runner")
         if set(meta.get("panels", [])) - set(PANELS):
             raise ValueError("unknown panel")
+        if set(meta.get("off", [])) - set(PARTS):
+            raise ValueError("unknown part")
+        if wid == "zero" and meta.get("off"):
+            raise ValueError("Zero keeps every part")
         if not all(x.startswith(("agent:", "skill:")) for x in meta.get("general", [])):
             raise ValueError("general holds agent:<id> or skill:<id>")
         if not isinstance(meta.get("people", False), bool):
@@ -957,24 +972,42 @@ class MergeConflict(ValueError):
         self.into = into
 
 
+_MERGING: dict[tuple[str, str], threading.Lock] = {}  # (the repo, the branch merged into) -> its turn
+
+
+def _turn(where: Path, into: str) -> threading.Lock:
+    """One merge at a time into a branch: two sub-threads that end together take turns, never git's index at once.
+    Merges into different branches still run side by side."""
+    with lock:
+        return _MERGING.setdefault((str(where), into), threading.Lock())
+
+
 def merge(wid: str, tid: str) -> dict:
-    """Merge the thread's branch into its parent's branch, or into the folder's current branch."""
+    """Merge the thread's branch into its parent's branch, or into the folder's current branch. A merge into the same
+    branch already on its way is waited for (`_turn`)."""
     t = get_thread(wid, tid)
     if not t.get("branch"):
         raise ValueError("this thread has no branch")
-    commit_work(wid, t, f"{agent_name(wid)}: {t['title']}")
     into, parent = _target(wid, t)
-    if parent:
-        where = thread_dir(wid, parent)
-        commit_work(wid, parent, f"{agent_name(wid)}: {parent['title']}")
-    else:
-        where = Path(workspace(wid)["path"])
-    r = _hgit(where, *_ident(where), "merge", "--no-ff", "--no-verify", "-m", f"Merge thread: {t['title']}", t["branch"])
-    if r.returncode != 0:
-        _hgit(where, "merge", "--abort")
-        why = " ".join((r.stderr.strip() or r.stdout.strip()).split())[:300]
-        raise MergeConflict(f"Could not merge into {into}: {why} Nothing was changed.", into)
-    return update_thread(wid, tid, merged=now())
+    where = thread_dir(wid, parent) if parent else Path(workspace(wid)["path"])
+    with _turn(where, into):
+        commit_work(wid, t, f"{agent_name(wid)}: {t['title']}")
+        if parent:
+            commit_work(wid, parent, f"{agent_name(wid)}: {parent['title']}")
+        r = _hgit(where, *_ident(where), "merge", "--no-ff", "--no-verify", "-m", f"Merge thread: {t['title']}", t["branch"])
+        if r.returncode != 0:
+            why = " ".join((r.stderr.strip() or r.stdout.strip()).split())[:300]
+            if "index.lock" in why:  # git busy there (an agent's own commit): no merge was started, so none is aborted
+                raise ValueError(f"Git is busy in {into} right now; nothing was changed. Merge again in a moment.")
+            _hgit(where, "merge", "--abort")
+            raise MergeConflict(f"Could not merge into {into}: {why} Nothing was changed.", into)
+    return update_thread(wid, tid, merged=now(), merge_held=None)
+
+
+def held_merges(wid: str, tid: str) -> list[dict]:
+    """The sub-threads whose merge into this thread waits for its turn to end (the merge route's `merge_held`)."""
+    held = [t for t in list_threads(wid) if t.get("parent") == tid and t.get("merge_held") and not t.get("archived")]
+    return sorted(held, key=lambda t: t["merge_held"])  # in the order they asked
 
 
 # --------------------------------------------------- knowledge and principles

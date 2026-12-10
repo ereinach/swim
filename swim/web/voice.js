@@ -302,7 +302,11 @@ const SwimVoice = window.SwimVoice = {
   async start(opts) {
     SwimVoice.stop();
     const s = SwimVoice.session = new VoiceSession(opts);
-    try { await s.start(); } catch (err) { s.stop(); if (SwimVoice.session === s) SwimVoice.session = null; throw err; }
+    try { await s.start(); } catch (err) {
+      const mine = SwimVoice.session === s;
+      s.stop(); if (mine) SwimVoice.session = null;
+      if (mine) throw err;   /* replaced by a newer session while opening: its error is not the owner's to read */
+    }
     return s;
   },
   stop() { SwimVoice.session?.stop(); SwimVoice.session = null; },
@@ -350,7 +354,15 @@ function voiceComposer(inThread) {
   b.title = here ? 'Hang up' : S.route.page === 'thread' ? 'Talk with this thread' : 'Start a thread by voice';
   b.setAttribute('aria-label', b.title);
 }
+/* One at a time: a second tap while a session opens (a second or two, the phone's mic prompt) would start a second
+   thread and hang up the first one mid-way, which deletes it while it opens ("not found"). */
 async function voiceToggle() {
+  if (VOICE_UI.opening) return;
+  VOICE_UI.opening = true; voiceBusy(true);
+  try { await voiceStart(); } finally { VOICE_UI.opening = false; voiceBusy(false); }
+}
+function voiceBusy(on) { for (const b of document.querySelectorAll('#saytalk, #hometalk')) b.classList.toggle('opening', on); }
+async function voiceStart() {
   const s = voiceLive();
   let wid = S.route.wid, tid = ['thread', 'zero'].includes(S.route.page) ? S.route.arg || '' : '';   /* the phone's Zero chat is 'zero' */
   if (s && tid && s.wid === wid && s.tid === tid) { SwimVoice.stop(); return voiceDraw(); }
@@ -378,7 +390,7 @@ async function voiceToggle() {
   });
   voiceDraw();
 }
-const VOICE_UI = { title: '', wid: '', tid: '', caption: '', who: '' };
+const VOICE_UI = { title: '', wid: '', tid: '', caption: '', who: '', opening: false };
 const VOICE_SAYS = { opening: 'Connecting…', listening: 'Listening', speaking: 'Speaking' };
 function voiceDraw() {
   const s = voiceLive();

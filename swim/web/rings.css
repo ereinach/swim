@@ -1,5 +1,5 @@
 /* Rings (rings.js): the owner's meetings about to start, above the message box and on the screensaver. */
-#rings { position: fixed; z-index: 12; display: flex; flex-direction: column; gap: 6px; }
+#rings { position: fixed; z-index: var(--z-pop); display: flex; flex-direction: column; gap: 6px; }
 #rings:empty { display: none; }
 .rgcard { display: flex; min-width: 0; overflow: hidden; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border: 1px solid var(--ac); border-radius: 14px;
   background: var(--bg); box-shadow: 0 10px 34px rgb(0 0 0 / .18); animation: ring-in .4s ease-out; }

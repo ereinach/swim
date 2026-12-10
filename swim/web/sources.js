@@ -15,8 +15,7 @@ async function showSkill(path) {
   sourceSheet(s.name, ['the skill', path], s.text, '');
 }
 function sourceSheet(title, sub, text, to) {
-  let box = $('#sourcemodal');
-  if (!box) { box = document.createElement('div'); box.id = 'sourcemodal'; document.body.appendChild(box); }
+  const box = overlay('sourcemodal');
   box.innerHTML = `<div class="sourcesheet" role="dialog" aria-modal="true" aria-labelledby="sourcetitle">
     <div class="sourcetop"><h2 id="sourcetitle">${esc(title)}</h2><button type="button" data-src="close" aria-label="Close">Close</button></div>
     <div class="mu cond">${sub.filter(Boolean).map(esc).join(' · ')}</div>

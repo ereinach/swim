@@ -12,8 +12,7 @@ function guardianShow(wid, g) {
   const w = S.workspaces.find((x) => x.id === wid) || {}, d = g.today;
   const agents = d.agent_minutes >= 60 ? `${Math.floor(d.agent_minutes / 60)} h ${String(d.agent_minutes % 60).padStart(2, '0')}` : `${d.agent_minutes} min`;
   const facts = [`${d.messages} message${d.messages === 1 ? '' : 's'} sent`, `${d.threads} thread${d.threads === 1 ? '' : 's'} moved`, d.agent_minutes ? `agents at work for ${agents}` : ''].filter(Boolean).join(' · ');
-  const box = document.createElement('div');
-  box.id = 'guardian';
+  const box = overlay('guardian');
   box.innerHTML = `<div class="mailsheet small gsheet" role="dialog" aria-modal="true" aria-labelledby="gtitle">
     <div class="mu cond">Guardian · ${esc(w.num || '')} ${esc(w.name || '')}</div>
     <h2 id="gtitle">${g.promise ? 'Is it done?' : 'You have done a lot today.'}</h2>
@@ -26,7 +25,6 @@ function guardianShow(wid, g) {
       <label class="mu cond" for="gleave">What has to be done before you leave? Be true to yourself: I will read it back to you.</label>
       <textarea class="field" id="gleave" rows="2" required>${esc((g.promise && g.promise.leave_when) || '')}</textarea>
       <div class="inline"><select class="field" id="gmin" aria-label="Snooze for" style="flex:0 1 220px">${g.minutes.map((m) => `<option value="${m}">${m} more minutes</option>`).join('')}</select><button class="outline">Snooze</button></div></form></div>`;
-  document.body.appendChild(box);
   const done = () => { box.remove(); GD.open = ''; };
   $('#gstop').onclick = () => guard(async () => {
     await api(`/ws/${encodeURIComponent(wid)}/guardian/stop`, 'POST');

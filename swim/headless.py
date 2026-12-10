@@ -1,7 +1,7 @@
 """The server's own browser: where the pilot acts when the desktop window is closed (pilot.py).
 
 A Chromium with no screen, driven through Playwright. It is optional: `uv sync --extra browser`, then
-`swim browser install` (docs/HOSTING.md). Without it Swim runs as before, and the pilot says the desktop app is
+`swim browser install` (private/docs/HOSTING.md). Without it Swim runs as before, and the pilot says the desktop app is
 not open.
 
 Each workspace gets its own profile, made when it is first asked for and signed in with the sites that workspace
@@ -35,7 +35,7 @@ KEYS = {"enter": "Enter", "tab": "Tab", "escape": "Escape", "esc": "Escape", "sp
         "up": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight", "pageup": "PageUp",
         "pagedown": "PageDown", "home": "Home", "end": "End"}
 SIGN_IN = "This page asks for a password, and the owner's computer is off: stop here and say so. The owner signs in again in this workspace's browser on their computer; the sign-in then comes back here."
-INSTALL = "The server's browser is not ready: run `swim browser install` on the server, and on Linux the `install-deps` command it then names (docs/HOSTING.md)."
+INSTALL = "The server's browser is not ready: run `swim browser install` on the server, and on Linux the `install-deps` command it then names (private/docs/HOSTING.md)."
 
 _jobs: queue.Queue = queue.Queue()
 _start = threading.Lock()

@@ -15,7 +15,7 @@ def main() -> None:
     serve = sub.add_parser("serve", help="start the app (default)")
     serve.add_argument("--port", type=int, default=None)
     serve.add_argument("--dev", action="store_true", help="reload the page when the web app changes")
-    serve.add_argument("--bind", default=None, help="the address to listen on (default 127.0.0.1); see docs/HOSTING.md")
+    serve.add_argument("--bind", default=None, help="the address to listen on (default 127.0.0.1); see private/docs/HOSTING.md")
     window = sub.add_parser("app", help="open Swim in a desktop window")
     window.add_argument("--port", type=int, default=None)
     window.add_argument("--dev", action="store_true", help="reload the page when the web app changes")
@@ -97,7 +97,7 @@ def main() -> None:
     from . import remote
     where = remote.bind()
     if where not in ("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"):
-        sys.exit(f"Bind 0.0.0.0, not {where}: agents reach Swim at 127.0.0.1. Better, keep 127.0.0.1 and use Tailscale Serve (docs/HOSTING.md).")
+        sys.exit(f"Bind 0.0.0.0, not {where}: agents reach Swim at 127.0.0.1. Better, keep 127.0.0.1 and use Tailscale Serve (private/docs/HOSTING.md).")
     print(f"Swim is running at http://{where}:{server.PORT}", file=sys.stderr)
     if where not in ("127.0.0.1", "localhost", "::1"):
         print("Reachable from the network: a browser there signs in once with the link `swim token` prints.", file=sys.stderr)

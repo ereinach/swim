@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 
 /* The Swim it shows: this computer's, or one on another machine (SWIM_SERVER, set by `swim app --server`,
-   docs/HOSTING.md), which lets it in by the owner token. */
+   private/docs/HOSTING.md), which lets it in by the owner token. */
 const HOME = (process.env.SWIM_SERVER || `http://127.0.0.1:${process.env.SWIM_PORT || '4747'}`).replace(/\/+$/, '');
 const TOKEN = process.env.SWIM_TOKEN || '';
 const REMOTE = !!process.env.SWIM_SERVER;
@@ -25,6 +25,7 @@ const contextmenu = require('./contextmenu');
 const pilot = require('./pilot');
 const { through } = require('./devproxy');
 const signins = require('./signins');
+const cookies = require('./cookies');
 const annotate = require('./annotate');
 const quick = require('./quick');
 const share = require('./share');
@@ -268,6 +269,11 @@ on('find', (text, o) => { if (view && typeof text === 'string' && text) view.web
 on('unfind', () => view && view.webContents.stopFindInPage('clearSelection'));
 /* The lock's Sync now (web/lock.js): the shared sign-ins are looked at now. Answers whether the server was reached. */
 ipcMain.handle('signins:sync', (e) => (holder(e) ? signins.sync() : false));
+/* A reply the owner just confirmed (web/mail.js): the outbox is looked at now, not at the next minute. */
+ipcMain.handle('sessions:look', (e) => { if (holder(e)) sessions.look(); return true; });
+/* Browser profiles synced (cookies.js): Access lists the owner's browsers and their profiles, and syncs one now. */
+ipcMain.handle('cookies:browsers', (e) => (holder(e) ? cookies.available() : []));
+ipcMain.handle('cookies:sync', (e, id) => (holder(e) ? cookies.sync(typeof id === 'string' ? id : undefined) : false));
 /* Annotate: the owner picks a part of the page on screen; answers what it is, its picture and the console, or null. */
 ipcMain.handle('browser:pick', (e) => {
   if (!holder(e)) return null;
@@ -381,6 +387,7 @@ async function start() {
   open();
   sessions.start({ home: HOME, profile, token: TOKEN });
   signins.start({ home: HOME, profile, token: TOKEN });   /* the sign-ins shared with the server's own browser, kept in step */
+  cookies.start({ home: HOME, profile, token: TOKEN });   /* the owner's browser profiles, lending their cookies to the workspaces ticked */
   /* An agent acts in a workspace's pane (pilot.js). An address it opens shows in the projector when that workspace is on screen:
      in the window whose page is in that workspace, never the one that happened to show a pane last. */
   pilot.start({ home: HOME, token: TOKEN, pane, logs: annotate.logs,

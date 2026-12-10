@@ -586,8 +586,15 @@ def test_owner_pulls_and_pushes_the_folder_branch(repo, tmp_path):
     git(root, "remote", "add", "origin", str(origin))
     (root / "app.txt").write_text("v2\n")
     git(root, "commit", "-qam", "Second")
-    r = c.post(f"/api/ws/{wid}/branch/push", headers=H)  # no upstream: pushed with -u
+    from swim import habits
+    heard = []
+    real, habits.happened = habits.happened, lambda w, action, text="", *a, **k: heard.append((w, action, text))
+    try:
+        r = c.post(f"/api/ws/{wid}/branch/push", headers=H)  # no upstream: pushed with -u
+    finally:
+        habits.happened = real
     assert r.status_code == 200 and r.json()["git"]["ahead"] == 0
+    assert heard == [(wid, "branch.pushed", git(root, "branch", "--show-current").strip())]  # a habit may publish after it
     other = tmp_path / "other"
     branch = git(root, "branch", "--show-current").strip()  # the bare repo's HEAD may name another default branch
     git(tmp_path, "clone", "-q", "-b", branch, str(origin), str(other))
@@ -826,6 +833,66 @@ def test_branch_api(repo, monkeypatch):
         merged = client.post(f"/api/ws/{wid}/threads/{c['id']}/merge", headers=H).json()
         assert merged["work"]["ahead"] == 0 and merged["work"]["merged"]
         assert client.post("/api/ws/zero/threads", json={"text": "plain"}, headers=H).json()["work"] is None
+
+
+
+def test_sub_threads_ending_together_merge_in_turn(repo):
+    import threading
+    root, wid = repo
+    p = store.create_thread(wid, "Parent")
+    store.thread_dir(wid, p)
+    kids = [store.create_thread(wid, f"Part {i}", parent=p["id"]) for i in range(4)]
+    for i, k in enumerate(kids):
+        work_in(wid, k, f"part{i}.txt", f"{i}\n")
+    errors = []
+    def go(k):
+        try:
+            store.merge(wid, k["id"])
+        except Exception as exc:
+            errors.append(exc)
+    runs = [threading.Thread(target=go, args=(k,)) for k in kids]
+    [r.start() for r in runs]
+    [r.join() for r in runs]
+    assert errors == []
+    assert all((store.thread_dir(wid, p) / f"part{i}.txt").exists() for i in range(4))
+
+
+def test_a_merge_into_a_parent_mid_turn_waits_for_its_turn_to_end(repo, monkeypatch):
+    from swim import permissions, server
+    root, wid = repo
+    started = []
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: started.append(tid))
+    p = store.create_thread(wid, "Parent")
+    a, b = (store.create_thread(wid, n, parent=p["id"]) for n in ("A", "B"))
+    work_in(wid, a, "same.txt", "from a\n")
+    work_in(wid, b, "same.txt", "from b\n")
+    with TestClient(server.app) as client:
+        store.update_thread(wid, p["id"], run={"pid": 1})  # set once the server has started: it would clear a dead run
+        for k in (a, b):
+            r = client.post(f"/api/ws/{wid}/threads/{k['id']}/merge", headers={**H, "X-Swim-Agent": permissions.badge(wid, k["id"])})
+            assert r.status_code == 200 and r.json()["held"] and r.json()["merge_held"]
+    assert not (store.thread_dir(wid, p) / "same.txt").exists()  # nothing changed under the running agent
+    store.update_thread(wid, p["id"], run=None)
+    started.clear()  # the server's start resumed the new threads; only what the held merges start counts
+    agent.merge_held(wid, p["id"])
+    first, second = sorted((store.get_thread(wid, k["id"]) for k in (a, b)), key=lambda k: not k.get("merged"))
+    assert first["merged"] and not first["merge_held"]
+    assert (store.thread_dir(wid, p) / "same.txt").read_text() == f"from {first['title'].lower()}\n"
+    # the other clashes with it: it goes back to its agent, which resolves it on its own branch
+    b = second
+    assert not b["merge_held"] and not b.get("merged") and started == [b["id"]]
+    assert "resolve it" in b["messages"][-1]["text"] and b["messages"][-1]["pending"]
+
+
+def test_a_sub_thread_is_told_to_resolve_its_conflicts_and_a_top_thread_to_ask(repo):
+    root, wid = repo
+    ws = store.workspace(wid)
+    p = store.create_thread(wid, "Parent")
+    k = store.create_thread(wid, "Part", parent=p["id"])
+    top, sub = (agent.system_prompt(ws, 4747, t, store.thread_dir(wid, t)) for t in (p, k))
+    assert "end with a confirm block" in top and "Resolve them yourself" not in top
+    assert "Resolve them yourself" in sub and "end with a confirm block" not in sub
+    assert "sub-thread of yours" in top and "sub-thread of yours" in sub
 
 
 # ---------------------------------------------------------------- terminals
@@ -1855,11 +1922,12 @@ def test_projector(home):
         assert "allow-scripts" in client.get(f"{at}/2").headers["content-security-policy"]  # a page runs, in a sandbox
         assert client.get(f"{at}/3").status_code == 404 and client.get(f"{at}/9").status_code == 404
         assert client.get("/api/ws/zero/threads").json()[0]["projections"] == 3  # the inbox shows how many
-        # kept as a reference in the knowledge base, once
-        assert client.post(f"{at}/1/promote", headers=H).json()["saved"] == "references/sales.csv"
-        assert client.post(f"{at}/1/promote", headers=H).json()["saved"] == "references/sales.csv"
-        assert client.post(f"{at}/3/promote", headers=H).json()["saved"] == "references/The site.md"
-        assert client.get(f"/api/ws/zero/threads/{t['id']}").json()["projections"][0]["saved"] == "references/sales.csv"
+        # bookmarked in the knowledge base, once: a file kept as it is, an address as a pointer (bookmarks.py)
+        assert client.post(f"{at}/1/promote", headers=H).json()["saved"] == "bookmarks/sales.csv"
+        assert client.post(f"{at}/1/promote", headers=H).json()["saved"] == "bookmarks/sales.csv"
+        assert client.post(f"{at}/3/promote", headers=H).json()["saved"] == "bookmarks/the-site.md"
+        assert "](http://localhost:5173)" in store.read_knowledge("zero", "bookmarks/the-site.md")
+        assert client.get(f"/api/ws/zero/threads/{t['id']}").json()["projections"][0]["saved"] == "bookmarks/sales.csv"
         # pinned, a projection is an artefact of its thread: kept by title, in the order pinned, and told to the agent
         assert client.post(f"{at}/2/pin", json={"on": True}, headers=H).json() == {"artefacts": ["page.html"]}
         assert client.post(f"{at}/1/pin", json={"on": True}, headers=H).json() == {"artefacts": ["page.html", "Sales by month"]}
@@ -1872,8 +1940,7 @@ def test_projector(home):
         assert "## Artefacts of this thread" in told and "- Sales by month: `" in told and "sales.csv" in told
         assert client.post(f"{at}/2/pin", json={"on": False}, headers=H).json() == {"artefacts": ["Sales by month"]}
         assert projector.prompt("zero", {"id": "x", "projections": []}) == ""
-    assert store.read_knowledge("zero", "references/sales.csv") == "month,sales\nJan,3\n"
-    assert "<http://localhost:5173>" in store.read_knowledge("zero", "references/The site.md")
+    assert store.read_knowledge("zero", "bookmarks/sales.csv") == "month,sales\nJan,3\n"
     # the next ones are numbered after them
     assert agent._finish("zero", t["id"], "```project\npage.html | Page\n```")["messages"][-1]["projections"] == ["4"]
     # the agent pins one itself, with ` | artefact` after the title; what the owner unpinned stays so
@@ -1920,7 +1987,7 @@ def test_a_figure_enlarged_is_a_projection_once(home):
         r = client.get(f"{at}/projections/1")
         assert r.text == svg and r.headers["content-security-policy"] == "sandbox"  # opened on its own, it runs nothing
         assert client.post(f"{at}/figures", json={"svg": "<p>no</p>"}, headers=H).status_code == 400
-        assert client.post(f"{at}/projections/1/promote", headers=H).json()["saved"] == "references/The architecture.svg"
+        assert client.post(f"{at}/projections/1/promote", headers=H).json()["saved"] == "bookmarks/The architecture.svg"
     assert [p["id"] for p in store.get_thread("zero", t["id"])["projections"]] == ["1"]
 
 

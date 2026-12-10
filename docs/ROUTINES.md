@@ -153,7 +153,7 @@ started when the window closes, and closing the last window quits. The clock nee
 - **History digests** (built): compacts each past day, week, month and year.
 - **Reconciliations** (nightly, no model unless the input is messy): people sources (Contacts, LinkedIn),
   outside calendars, the record index rebuilt from the files.
-- **Dream** (built, `swim/dream.py`): each night, archives resolved threads, indexes, tidies the backlog and People. Below.
+- **Dream**, built as **Noctambulist** (`swim/noctambulist.py`): each night, archives resolved threads, indexes, tidies the backlog and People. Below.
 - **Check-in**: nudges stalled threads and finished branches nobody merged, and stays silent otherwise.
 - **Mail triage** (built, `swim/mail.py`): every night at 3:00, finds mail of the last 48 hours that
   might matter and stayed out of the Inbox, proposes a tested IN filter for each, and queues them for the owner.
@@ -162,8 +162,8 @@ started when the window closes, and closing the last window quits. The clock nee
 
 ## Dream
 
-Built as `swim/dream.py`, ahead of the clock: each night it archives the threads resolved and untouched for 7 days
-(Python, no model), then one turn of Main in the workspace's Dream thread indexes what came in, brings the backlog up to
+Built as Noctambulist (`swim/noctambulist.py`), ahead of the clock: each night it archives the threads resolved and untouched for 7 days
+(Python, no model), then one turn of Main in the workspace's Noctambulist thread indexes what came in, brings the backlog up to
 date and checks People. What follows is the thinking it started from.
 
 - Reads the threads since the last dream (transcripts are the ground truth), the knowledge files,

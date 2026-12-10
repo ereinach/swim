@@ -6,6 +6,12 @@ all (this computer offline, `composio.Offline`) is not kept: it is the network, 
 
     Zero's .swim/runs/health.json     per account: its app, the error, since when
 
+The machine itself is said there too: a process its kernel stopped for lack of memory, as the memory watch of a
+Swim server (remote mode) writes them, until the owner dismisses it (`memory`, `memory_seen`).
+
+    $SWIM_HOME/memory.json           the kills, written by the watch: when, the process, its size, its command
+    Zero's .swim/runs/memory.json     up to which one the owner dismissed
+
 `problems(wid)` is what a workspace's pages show: the accounts it uses that fail, each with where it is fixed:
 Settings for what is connected once for every workspace (the apps, Zero's sign-ins), the workspace's Preferences for
 a sign-in of its own, its browser for a shared site the server's browser was asked to sign in to (signins.py). Under `runs/`, never committed.
@@ -61,6 +67,37 @@ def watch(acc: str, app: str, fn):
     return got
 
 
+def _kills() -> list[dict]:
+    return (store.read_json(store.home() / "memory.json") or {}).get("kills") or []
+
+
+def _seen_path():
+    return store.state_dir(HOME) / "runs" / "memory.json"
+
+
+def memory() -> dict | None:
+    """The kills of the server's memory watch the owner has not dismissed, said as one problem: the last one, how many."""
+    seen = (store.read_json(_seen_path()) or {}).get("seen", "")
+    new = [k for k in _kills() if k.get("key", "") > seen]
+    if not new:
+        return None
+    k = new[-1]
+    when = k.get("at", "")[:16].replace("T", " ")
+    size = f"{k.get('mb', 0) / 1024:.1f} GB" if k.get("mb", 0) >= 1024 else f"{k.get('mb', 0)} MB"
+    error = f"ran out of memory on {when}: stopped {k.get('name') or 'a process'} ({size})"
+    if len(new) > 1:
+        error += f", {len(new)} times since {new[0].get('at', '')[:16].replace('T', ' ')}"
+    return {"account": "memory", "app": "Server", "name": "", "error": error, "fix": "dismiss",
+            "detail": k.get("command") or "Its command was not seen: it was not among the largest processes."}
+
+
+def memory_seen() -> None:
+    """The owner dismissed what the memory watch found: said again only for a kill after these."""
+    kills = _kills()
+    if kills:
+        store.write_json(_seen_path(), {"seen": kills[-1].get("key", "")})
+
+
 def _session(s: dict) -> str:
     if s["on"] and not s["signed"]:
         return "signed out: sign in again"
@@ -97,4 +134,6 @@ def problems(wid: str) -> list[dict]:
         if error:
             out.append({"account": sessions.account(wid if own["on"] else HOME, service), "app": service,
                         "name": info["name"], "error": error, "fix": fix})
-    return out + signins.problems(wid)  # a shared site the server's browser could not get into: fixed in the browser
+    out += signins.problems(wid)
+    gone = memory()  # the machine Swim runs on: said in every workspace
+    return out + [gone] if gone else out  # a shared site the server's browser could not get into: fixed in the browser

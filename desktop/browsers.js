@@ -74,21 +74,24 @@ function firefox(dir) {
   const out = [];
   for (const block of text.split(/^(?=\[)/m)) {
     if (!/^\[Profile\d+\]/.test(block)) continue;
-    const name = (block.match(/^Name=(.*)$/m) || [])[1];
-    if (name) out.push({ id: name.trim(), name: name.trim(), account: '' });
+    const name = (block.match(/^Name=(.*)$/m) || [])[1], at = ((block.match(/^Path=(.*)$/m) || [])[1] || '').trim();
+    const relative = !/^IsRelative=0/m.test(block);
+    if (name) out.push({ id: name.trim(), name: name.trim(), account: '', dir: at ? (relative ? path.join(dir, at) : at) : '' });
   }
   return out;
 }
 
-/* The browsers found, each with its profiles (none when they cannot be chosen, or there is only one). */
-function list() {
+/* The browsers found, each with its profiles (none when they cannot be chosen, or there is only one; every one
+   with `all`, each with its folder, `dir`: cookies.js reads them). */
+function list(opts = {}) {
   const found = [];
   for (const b of BROWSERS) {
     const at = where(b);
     if (!at) continue;
     const dir = b.data && b.data[process.platform];
     const profiles = b.kind === 'chromium' ? chromium(dir) : b.kind === 'firefox' ? firefox(dir) : [];
-    found.push({ name: b.name, at, kind: b.kind, profiles: profiles.length > 1 ? profiles : [] });
+    for (const p of profiles) if (!p.dir) p.dir = path.join(dir, p.id);
+    found.push({ name: b.name, at, kind: b.kind, data: dir || '', profiles: profiles.length > 1 || opts.all ? profiles : [] });
   }
   return found;
 }
@@ -105,4 +108,4 @@ function open(browser, url, profile) {
   child.unref();
 }
 
-module.exports = { list, open };
+module.exports = { list, open, BROWSERS };

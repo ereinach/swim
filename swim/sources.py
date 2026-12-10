@@ -167,8 +167,9 @@ def read(wid: str, r: str) -> dict:
 
 
 def renamed(text: str, old: str, new: str) -> str:
-    """The text with its pointers into workspace `old` pointing into `new` (rename.py)."""
-    return re.sub(rf"\bswim:(thread|mail|doc)/{re.escape(old)}/", lambda m: f"swim:{m[1]}/{new}/", text)
+    """The text with its pointers into workspace `old` pointing into `new` (rename.py): a source's, or any address
+    that names a workspace (a record's, links.py)."""
+    return re.sub(rf"\bswim:(?!call/|person/|interaction/)([a-z]+)/{re.escape(old)}/", lambda m: f"swim:{m[1]}/{new}/", text)
 
 
 def cited(text: str) -> list[str]:

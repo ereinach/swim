@@ -28,6 +28,7 @@ Under `runs/`, never committed. DSPy is imported only when the step runs.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
 
@@ -66,9 +67,19 @@ def home(acc: str, readers_: list[str]) -> str:
     return "zero" if "zero" in readers_ else ""
 
 
+def _intl(v: str) -> str:
+    """A phone written with its country code (`+33 6 12…`, `0033 6 12…`) as WhatsApp's senders are (`+33612…`), or ""."""
+    v = str(v).strip()
+    digits = re.sub(r"\D", "", v)
+    if v.startswith("00"):
+        digits = digits[2:]
+    return "+" + digits if (v.startswith("+") or v.startswith("00")) and len(digits) >= 7 else ""
+
+
 def by_address() -> dict[str, dict]:
-    """Every person, by each email and profile address on their record."""
-    return {**{e.strip().lower(): p for p in people.everyone() for e in p.get("emails") or [] if "@" in e}, **people.by_link()}
+    """Every person, by each email and profile address on their record, and each phone with its country code."""
+    phones = {_intl(v): p for p in people.everyone() for v in p.get("phones") or [] if _intl(v)}
+    return {**phones, **{e.strip().lower(): p for p in people.everyone() for e in p.get("emails") or [] if "@" in e}, **people.by_link()}
 
 
 def thread(m: dict) -> str:

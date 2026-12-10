@@ -92,6 +92,7 @@ const PIC = {
   text: pic('<path d="M5 6h14M5 10h10M5 14h14M5 18h7"/>'),
   file: pic('<path d="M6 2.5h8l4.5 4.5v14.5H6z"/><path d="M14 2.5V7h4.5"/>'),
   code: pic('<path d="M6 2.5h8l4.5 4.5v14.5H6z"/><path d="M14 2.5V7h4.5M10 12l-2 2 2 2M14 12l2 2-2 2"/>'),
+  bookmark: pic('<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>'),
   refresh: pic('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"/>'),
   pin: pic('<path d="M9 3.5h6l-1 6 3.5 3.5h-11L10 9.5zM12 13v7.5"/>'),
   folder: pic('<path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
@@ -282,8 +283,9 @@ function projAside() {
 /* Each workspace has its own browser, with its own sign-ins (desktop/main.js): the one shown is the workspace's on screen. */
 const browserKey = () => 'browser:' + (S.route.wid || 'zero');
 /* The browser is a view of the desktop window, drawn above the whole page: no z-index puts a modal over it.
-   So while one is open (a mail card, the guardian, the screensaver) it is put away, and comes back after. */
-const COVERS = '#mailmodal, #sourcemodal, #lockmodal, #guardian, .soup, #projector.home';   /* .home: the browser's home shows (browserhome.js) */
+   So while anything is in the top layer (every overlay is: a modal, a take-over, the screensaver; core.js) it is put
+   away, and comes back after. By rule, not by list: a new overlay is covered with nothing to add here. */
+const COVERS = 'dialog.overlay[open], dialog.overlay:popover-open, #projector.home';   /* .home: the browser's home shows (browserhome.js) */
 const covered = () => !!document.querySelector(COVERS);
 function browserShow(url) {
   B.wid = S.route.wid || 'zero';
@@ -422,6 +424,35 @@ async function projPinShown() {
   B.cur = { wid: S.route.wid, tid: t.id, p };
   return thread(false);
 }
+/* Bookmarks (swim/bookmarks.py): the Bookmark button keeps what is on screen in the knowledge base, `bookmarks/`: the site
+   in the browser or a projected address as a pointer to it, a projected file as it is. Where Knowledge is on. Bookmarked
+   already, it opens the bookmark in Knowledge. B.marks: each workspace's bookmarks by address, asked once, then kept. */
+B.marks = {};
+const markSame = (u) => String(u || '').trim().replace(/\/+$/, '');
+function projMarked(c) {
+  if (c) return c.p.saved || '';
+  const wid = S.route.wid || 'zero', all = B.marks[wid];
+  if (all === undefined) {
+    B.marks[wid] = null;   /* asked once: drawn again when it answers */
+    api(`/ws/${wid}/bookmarks`).then((list) => { B.marks[wid] = list; projector(); }).catch(() => { B.marks[wid] = []; });
+  }
+  return ((all || []).find((b) => markSame(b.url) === markSame(browserAt())) || {}).name || '';
+}
+function projMarkBtn(c) {
+  if (!partOn(ws(), 'knowledge') || (c ? c.p.none || projLocal(c.p) || !shownThread() : !DESK || !browserAt())) return '';
+  const at = projMarked(c);
+  return at ? `<button id="projmark" class="on" aria-pressed="true" data-go="${base()}/knowledge/${encodeURIComponent(at)}" aria-label="Bookmarked" title="Bookmarked in Knowledge as ${esc(at)}. Click to open it there">${PIC.bookmark}</button>`
+    : `<button id="projmark" aria-pressed="false" aria-label="Bookmark" title="Bookmark ${c && !c.p.url ? 'this file' : 'this page'} in Knowledge, under bookmarks/, for every thread of this workspace">${PIC.bookmark}</button>`;
+}
+async function projMark() {
+  const c = B.cur, wid = S.route.wid || 'zero';
+  if (c) { await api(`/ws/${c.wid}/threads/${c.tid}/projections/${encodeURIComponent(c.p.id)}/promote`, 'POST'); delete B.marks[wid]; return thread(false); }
+  const url = browserAt();
+  if (!url) return;
+  await api(`/ws/${wid}/bookmarks`, 'POST', { url, title: B.state.title || '' });
+  delete B.marks[wid];
+  projector();
+}
 /* The dock's button: the projector opens on the thread's last projection, or on the browser. */
 function toggleProjector() {
   if (projAway()) return projSend({ focus: true });   /* it is on another screen: brought forward */
@@ -451,10 +482,8 @@ function projector() {
   const held = !!projHeld();
   const pinned = c ? isArtefact(c.p, t) : !!artWith(t, 'url', browserAt());   /* on the browser: the site on screen */
   const acts = (!t || (c ? c.p.none : !DESK || !browserAt()) ? '' : `<button id="projpin" class="${pinned ? 'on' : ''}" aria-pressed="${pinned}" aria-label="${pinned ? 'Unpin this artefact' : 'Pin as an artefact'}" title="${pinned ? 'An artefact of this thread. Click to unpin it' : `Pin ${c ? '' : 'this site '}as an artefact: a central piece of this thread, always shown beside it`}">${PIC.pin}</button>`)
-    + (!c || c.p.file || c.p.none ? '' : (c.p.saved
-    ? `<button data-go="${base()}/knowledge/${encodeURIComponent(c.p.saved)}" title="Kept in the knowledge base as ${esc(c.p.saved)}">In Knowledge</button>`
-    : '<button id="projkeep" title="Keep this as a reference in the knowledge base, for every thread of this workspace">Save to Knowledge</button>')
-    + `<a href="${esc(projSrc(c))}" target="_blank" rel="noopener" title="Open it on its own">Open</a>`)
+    + projMarkBtn(c)
+    + (!c || c.p.file || c.p.none ? '' : `<a href="${esc(projSrc(c))}" target="_blank" rel="noopener" title="Open it on its own">Open</a>`)
     + (typeof annotateActs === 'function' ? annotateActs() : '')   /* Annotate, on the browser (with its Console) or an HTML page (annotate.js) */
     + (PROJ_ROLE === 'projector' ? '<button id="projback" title="Show this projector in the main window again">Bring back</button>'
       : (screenCount > 1 && DESK && DESK.windows ? `<button id="projexpose" ${DESK.windows.expose ? 'title="Show this projector on another screen"' : `class="old" aria-disabled="true" title="${esc(EXPOSE_OLD)}"`}>${pic('<rect x="2.5" y="4" width="12" height="9" rx="1.5"/><rect x="9.5" y="9" width="12" height="9" rx="1.5"/>')}</button>` : '')
@@ -527,12 +556,7 @@ function initProjector() {
     if (b.id === 'projpin') return projPinShown();
     if (b.id === 'projexpose') return projExpose();
     if (b.id === 'projback') return projBack(projPlace());
-    if (b.id === 'projkeep') {
-      b.disabled = true;
-      const c = B.cur;
-      await api(`/ws/${c.wid}/threads/${c.tid}/projections/${encodeURIComponent(c.p.id)}/promote`, 'POST');
-      return thread(false);
-    }
+    if (b.id === 'projmark' && !b.dataset.go) { b.disabled = true; return projMark(); }
     if (b.dataset.proj === '') return openBrowser();
     if (b.dataset.proj) return openProjection(projFind(shownThread(), b.dataset.proj));
   });
@@ -574,7 +598,7 @@ function initProjector() {
     was = now;
     if (now) DESK.browser.hide();
     else if (B.open && !B.cur) browserShow('');
-  }).observe(document.body, { childList: true });
+  }).observe(document.body, { childList: true });   /* an overlay is a child of the body, opened as it comes, gone with it */
   $('#browserbar').onsubmit = (e) => { e.preventDefault(); browserGo($('#browserurl').value); };
   $('#browserbar').onclick = (e) => { const b = e.target.closest('button[data-b]'); if (b) DESK.browser[b.dataset.b](); };
   if (typeof lockBind === 'function') lockBind();

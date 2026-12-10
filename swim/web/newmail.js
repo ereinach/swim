@@ -6,9 +6,7 @@ async function newMail() {
   const wid = S.route.wid || 'zero';
   let boxes = [];
   try { boxes = await api(`/ws/${wid}/mailboxes`); } catch { /* the sheet says so below */ }
-  const box = document.createElement('div');
-  box.id = 'mailmodal';
-  document.body.appendChild(box);
+  const box = overlay('mailmodal');
   const row = (f, label) => `<label class="emrow"><span>${label}</span><input data-nf="${f}" spellcheck="false" autocomplete="off"></label>`;
   box.innerHTML = `<form class="mailsheet mailform" role="dialog" aria-modal="true" aria-labelledby="nmtitle">
     <h2 id="nmtitle">New email</h2>

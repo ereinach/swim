@@ -343,6 +343,7 @@ function taskForm(r) {
     ${r && f.kind !== 'goal' && f.status !== 'done' ? `<section class="stack" id="f_cal"><span class="mu">On the calendar</span>
       ${TK.events.filter((e) => e.fields.task === r.id).sort((a, b) => (a.fields.start < b.fields.start ? -1 : 1)).map((e) => `<div class="cond${e.fields.done ? ' mu' : ''}">${esc(alertWhen(e.fields.start))}${e.fields.done ? ', done' : ''}</div>`).join('')}
       <div class="inline"><input class="field" type="datetime-local" id="f_when" aria-label="When to do it" style="max-width:240px"><button class="outline" id="f_sched">Put it on the calendar</button></div></section>` : ''}
+    ${r ? '<div id="f_links"></div>' : ''}
     ${r && unlocks(r.id).length ? `<section class="stack"><span class="mu">Unlocks</span>${unlocks(r.id).map((x) => `<button class="cond tklink" data-go="${base()}/tasks/${x.id}">${esc(x.fields.title)}${x.fields.status === 'done' ? ' (done)' : ''}</button>`).join('')}</section>` : ''}
     ${!r ? '' : `<div class="inline" style="justify-content:space-between">
       <span class="inline">${t ? `<button class="outline" data-go="${base()}/t/${t.id}">Open its thread</button>` : f.kind === 'goal' || f.thread ? '' : '<button class="outline" id="start">Start a thread on it</button>'}
@@ -350,6 +351,7 @@ function taskForm(r) {
       <button class="adv" id="remove">Remove</button></div>
       <div class="note">Added by ${esc(r.created.by === 'you' ? 'you' : r.created.by)}${r.updated.at !== r.created.at ? `, last changed by ${esc(r.updated.by === 'you' ? 'you' : r.updated.by)}` : ''}.</div>`}</div>`;
   $('#f_note').value = f.note;
+  if (r) linksDraw($('#f_links'), lkRecord('task', r.id));
   if ($('#f_edit')) $('#f_edit').onclick = () => { $('#f_shown').style.display = 'none'; $('#f_edit').style.display = 'none'; $('#f_note').style.display = ''; $('#f_note').focus(); };
   if ($('#f_when') && TK.when) $('#f_when').focus();
   TK.when = false;

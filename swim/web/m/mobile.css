@@ -79,7 +79,7 @@ body[data-page="thread"] #mtabs { display: none; }
 .mswipe .mrow-t { position: relative; background: var(--bg); transition: transform .2s ease; touch-action: pan-y; }
 .mswipe.dragging .mrow-t { transition: none; }
 .mswipe.gone { max-height: 0; transition: max-height .25s ease .15s; }
-#mtoast { position: fixed; z-index: 30; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 84px); display: flex;
+#mtoast { position: fixed; z-index: var(--z-float); left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 84px); display: flex;
   align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); font-size: 14px; }
 #mtoast span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mtoast button { background: none; border: 0; color: inherit; font: inherit; font-weight: 600; padding: 4px; }
@@ -243,3 +243,7 @@ body[data-page="browser"] #main { display: flex; flex-direction: column; overflo
   .mbr.busy [data-do="refresh"] svg, .mbr .shot.loading, .mbr.busy .mbprog, .mbwork i { animation: none; }
   .mbr.busy .mbprog { width: 100%; }
 }
+/* A sub-thread sits under the thread it came from, indented, an elbow joining it to the row above (threadTree, inbox.js). */
+.mswipe.sub { padding-left: calc(var(--depth, 0) * 22px); }
+.mswipe.sub::before { content: ''; position: absolute; z-index: 1; left: calc(var(--depth, 0) * 22px - 15px); top: 0; width: 9px; height: 34px;
+  border-left: 1.5px solid color-mix(in srgb, var(--mu) 55%, transparent); border-bottom: 1.5px solid color-mix(in srgb, var(--mu) 55%, transparent); border-bottom-left-radius: 6px; pointer-events: none; }

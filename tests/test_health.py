@@ -60,3 +60,24 @@ def test_a_sign_in_lost_is_fixed_where_it_was_made(home):
     assert health.problems(acme) == []  # a push back slows reading down: nothing to fix
     from swim.server import app
     assert TestClient(app).get(f"/api/ws/{lambi}/health").json()["problems"][0]["error"] == "signed out: sign in again"
+
+
+def test_the_server_running_out_of_memory_is_said_until_dismissed(home):
+    """The server's memory watch writes what the kernel stopped to $SWIM_HOME/memory.json: said in every workspace,
+    the last one and how many, until the owner dismisses them; a later one is said again. Never dismissed by an agent."""
+    from swim import permissions
+    from swim.server import app
+    assert health.memory() is None  # no watch here: nothing said
+    kill = lambda at, pid, mb: {"key": f"{at}.000000:{pid}", "at": "2026-12-10T09:16:24-05:00", "pid": pid,
+                                "name": "python", "mb": mb, "swim": True, "command": "python -m pytest"}
+    store.write_json(store.home() / "memory.json", {"kills": [kill(1796912700, 1, 300), kill(1796912784, 720610, 4874)]})
+    said = [p for p in health.problems("zero") if p["account"] == "memory"]
+    assert len(said) == 1 and said[0]["fix"] == "dismiss" and said[0]["detail"] == "python -m pytest"
+    assert "4.8 GB" in said[0]["error"] and "2 times" in said[0]["error"]
+    client = TestClient(app)
+    badge = permissions.badge("zero", "t1")
+    assert client.post("/api/ws/zero/health/memory/seen", headers={"X-Swim": "1", "X-Swim-Agent": badge}).status_code == 403
+    assert client.post("/api/ws/zero/health/memory/seen", headers={"X-Swim": "1"}).json()["problems"] == []
+    assert health.memory() is None
+    store.write_json(store.home() / "memory.json", {"kills": [kill(1796912784, 720610, 4874), kill(1796999999, 9, 900)]})
+    assert "900 MB" in health.memory()["error"] and "times" not in health.memory()["error"]

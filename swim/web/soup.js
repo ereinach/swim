@@ -93,11 +93,9 @@ const Soup = (() => {
 
   function open(mode) {
     if (B) return;
-    const el = document.createElement('div');
-    el.className = 'soup ' + mode;
+    const el = overlay('', { cls: 'soup ' + mode, modal: false })   /* a popover: it takes no focus, so the owner's cursor is where they left it */;
     for (const [k, v] of Object.entries(themeOf(null))) el.style.setProperty(k, v);
     el.innerHTML = `<div class="soup-bg"></div><canvas></canvas><div class="soup-foot">${mode === 'saver' ? '<div class="soup-ticker" hidden></div>' : ''}<div class="soup-count" hidden></div></div>${mode === 'edit' ? '<div class="soup-hud"></div>' : ''}`;
-    document.body.append(el);
     B = { mode, el, cv: el.querySelector('canvas'), hud: el.querySelector('.soup-hud'), w: 0, h: 0, g: new Uint8Array(0),
       hist: [], gen: 0, speed: mode === 'edit' ? 4 : SAVER, running: mode === 'saver', acc: 0, t: performance.now(), paint: -1, counted: 0,
       cell: CELLS[mode], total: {}, seen: [] };

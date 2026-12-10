@@ -7,7 +7,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import access, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, mail, mcpcheck, people, permissions, settings, setup, store, terminal, usage
+from .. import runners
+from .. import access, cookiesync, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, mail, mcpcheck, people, permissions, settings, setup, store, terminal, usage
 from .common import PORT, DEV, fast, web_version, Text
 
 router = APIRouter()
@@ -24,10 +25,12 @@ class WorkspacePatch(BaseModel):
     agent_name: str | None = None  # "" goes back to the default
     colour: str | None = None
     permission_mode: str | None = None
+    runner: str | None = None  # what its agents run on: "claude", "codex", or "" for Zero's (runners.py)
     model: str | None = None
     model_source: str | None = None
     resources: list[dict] | None = None
     panels: list[str] | None = None  # the panels switched on in it (store.PANELS)
+    off: list[str] | None = None  # the parts switched off in it (store.PARTS)
     general: list[str] | None = None  # the general specialists and skills ticked here (store.general)
     people: bool | None = None  # whether its agents reach the address book (store.people_on)
     mail_about: str | None = None  # what mail belongs in it: the triage sorts by it (mail.about)
@@ -45,6 +48,7 @@ class Preferences(BaseModel):
     permission_mode: str | None = None
     model: str | None = None
     model_source: str | None = None
+    runner: str | None = None
     quick_keys: str | None = None  # the quick bar's keys (quick.py)
 
 
@@ -89,9 +93,9 @@ def state(request: Request):
                     "git": store.git_info(ws["path"])})
     return fast({"workspaces": out, "permission_modes": store.PERMISSION_MODES, "colours": store.BANK, "auth": auth.state(),
             "tools": {"known": permissions.known(), "global": permissions.global_prefs()},
-            "settings": {**settings.public(), "accounts": access.accounts(), "catalog": catalog.public()},
+            "settings": {**settings.public(), "accounts": access.accounts(), "catalog": catalog.public(), "browsers": cookiesync.profiles()},
             "access": access.table(),
-            "models": settings.model_sources(), "usage": usage.usage(),
+            "models": settings.model_sources(), "usage": usage.usage(), "runners": runners.listing(),
             "general": {"agents": agents.listing("zero"), "skills": agents.library("zero")},
             "apps": apps.installed() if local else [],  # "Open in" opens on the server: only for the page on it
             "host": {"local": local, "platform": sys.platform}, "dev": DEV, "web": web_version() if DEV else 0})
@@ -101,7 +105,7 @@ def state(request: Request):
 
 @router.put("/api/preferences")
 def save_preferences(body: Preferences):
-    return settings.set_preferences(body.permission_mode, body.model, body.model_source, body.quick_keys)
+    return settings.set_preferences(body.permission_mode, body.model, body.model_source, body.quick_keys, body.runner)
 
 
 @router.post("/api/connections")

@@ -379,3 +379,39 @@ def test_a_shared_mailbox_is_sorted_once_for_all_its_readers(home, monkeypatch):
         assert got == want, w
     assert [r["subject"] for r in mail.inbox("zero")] == ["S rin"]  # what no one else takes
     assert mail.inbox(acme) and mail.inbox(lambi)
+
+
+# ------------------------------------------------------------------ WhatsApp, read from the Mac's own app
+
+def test_whatsapp_is_read_in_zero_only_once_switched_on(home):
+    acme = store.add_workspace(home / "acme", "Acme")["id"]
+    sessions.report("zero", "whatsapp", True)  # the desktop app found WhatsApp Desktop: no go by itself
+    assert not sessions.head("zero", "whatsapp")["on"]
+    assert "whatsapp" not in sessions.plan()["profiles"]["zero"]["read"]
+    sessions.switch("zero", "whatsapp", True)
+    plan = sessions.plan()
+    assert "whatsapp" in plan["profiles"]["zero"]["read"] and plan["services"]["whatsapp"]["local"]
+    assert "whatsapp" not in plan["profiles"][acme]["read"] + plan["profiles"][acme]["copy"]
+    assert all(r["own"]["service"] != "whatsapp" for r in sessions.public(acme)["services"])
+    with pytest.raises(sessions.Error):
+        sessions.switch(acme, "whatsapp", True)
+
+
+def test_whatsapp_messages_show_in_the_inbox_and_find_people_by_phone(home):
+    acme = store.add_workspace(home / "acme", "Acme")["id"]
+    sessions.switch("zero", "whatsapp", True)
+    sessions.report("zero", "whatsapp", True)
+    jid = "33612345678@s.whatsapp.net"
+    sessions.push("zero", "whatsapp", {"name": "Me"},
+                  [{"id": jid, "title": "Jean", "last": NOW.isoformat(), "unread": 1, "url": "whatsapp://send?phone=33612345678",
+                    "people": [{"urn": "+33612345678", "name": "Jean"}]}],
+                  [{"id": jid + "/A1", "conversation": jid, "date": NOW.isoformat(), "text": "On se voit jeudi ?",
+                    "from": {"urn": "+33612345678", "name": "Jean"}, "me": False}])
+    jean = people.create({"name": "Jean", "phones": ["+33 6 12 34 56 78"]})
+    people.update(jean["id"], {"workspaces": [acme]})
+    assert routing.by_address()["+33612345678"]["id"] == jean["id"]
+    assert routing._intl("06 12 34 56 78") == "" and routing._intl("0033 6 12 34 56 78") == "+33612345678"
+    m = mail.Session.every(sessions.account("zero", "whatsapp"))[0]
+    assert m["app"] == "whatsapp" and m["from"]["address"] == "+33612345678" and m["labels"] == ["WHATSAPP"]
+    sessions.send(sessions.account("zero", "whatsapp"), jid, "Oui, 10h")
+    assert sessions.plan()["profiles"]["zero"]["send"]["whatsapp"][0]["conversation"] == jid

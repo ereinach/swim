@@ -68,7 +68,7 @@ function place() {
     r = { left, width, right: left + width };
   }
   d.style.setProperty('--cl', (r ? r.left : $('#main').getBoundingClientRect().left + 40) + 'px');
-  d.style.setProperty('--cw', (r ? r.width : 320) + 'px');
+  d.style.setProperty('--cw', (r ? r.width : Math.max(320, innerWidth / 3)) + 'px');   /* small: never under a third of the width Swim has */
   d.classList.add('fit');
   d.classList.toggle('stack', !!r && innerWidth - 16 - r.right - 8 < 260);
 }
@@ -93,8 +93,12 @@ function sendLabel() {
   if (!m) return;
   const busy = S.route.page === 'thread' && S.thread && S.thread.id === S.route.arg && S.thread.running;
   const inThread = S.route.page === 'thread';
-  $('#saysend').textContent = inThread && NOW.branch ? 'Start in a new thread'
+  const label = inThread && NOW.branch ? 'Start in a new thread'
     : inThread && NOW.held ? 'Send immediately' : busy ? 'Add to queue' : m.label;
+  /* Starting a thread has a small form too, the rocket alone, for when the chat is narrow (dock.css) */
+  const b = $('#saysend'), html = label === 'Start thread' ? `${ICON.rocket}<span class="lb">${label}</span>` : esc(label);
+  if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; }
+  b.setAttribute('aria-label', label); b.title = label;
   drawQueue();
 }
 /* The queue, as in Claude Code: the replies waiting for the turn to end, one numbered line each, in a card above the box.
@@ -312,9 +316,11 @@ function picker() {
   const ctx = k ? k.text : '';
   const effort = t ? t.effort || '' : F.effort;
   const name = (pick ? modelName(pick) : base ? modelName(base) : 'Auto') + (effort ? ` · ${EFFORT[effort]}` : '');
+  /* the tiny form, for a narrow chat (dock.css): "Opus 5.5" is "O5.5" */
+  const full = pick || base, short = full ? modelName(full).replace(/^(\S)\S*\s*/, '$1') : 'Auto';
   const opt = (id, title, note) => `<button type="button" role="menuitemradio" aria-checked="${pick === id}" data-model="${esc(id)}"><span class="on">${esc(title)}</span>${note ? `<small>${esc(note)}</small>` : ''}</button>`;
   const html = `<button type="button" id="pick" class="${warn ? 'warn' : ''}" aria-haspopup="menu" aria-expanded="${F.menu}" aria-label="${esc(`Model: ${name}${ctx ? '. ' + ctx : ''}${warn ? '. Context is filling up' : ''}`)}" title="${esc(ctx || 'Model')}">
-      ${c ? (warn ? ICON.warn : ring(frac, 16)) : ''}<span>${esc(name)}</span>${ICON.chev}</button>
+      ${c ? (warn ? ICON.warn : ring(frac, 16)) : ''}<span class="full">${esc(name)}</span><span class="short">${esc(short)}</span>${ICON.chev}</button>
     ${F.menu ? `<div class="menu" role="menu" aria-label="Model">
       ${opt('', base ? 'Default' : 'Auto', base ? `${modelName(base)}, set for this workspace` : 'Claude Code picks the model')}
       ${list.map((x) => opt(x.id, x.name)).join('')}
@@ -362,6 +368,24 @@ function here() {
   return t && t.id === S.route.arg && t.branch ? t : null;
 }
 const termState = (x) => x.running ? 'running' : x.stopped ? 'stopped' : x.code === 0 ? 'done' : x.code == null ? 'ended' : `exit ${x.code}`;
+/* Holding Ctrl shows what each button of the bar can do besides opening: stop a terminal that runs, run again or
+   remove one that ended (each start stays in the bar until removed), remove a shortcut. */
+const CTL = { stop: '&times;', remove: '&times;', uncut: '&times;', again: PLAY };
+const ctl = (acts, arg) => `<span class="ctl">${acts.map(([a, title]) => `<span class="c-${a}" data-ctl="${a}" data-arg="${esc(arg)}" title="${esc(title)}" aria-label="${esc(title)}" role="button">${CTL[a]}</span>`).join('')}</span>`;
+async function ctlDo(b, c) {
+  const wid = b.dataset.wid || S.route.wid, id = c.dataset.arg;
+  if (c.dataset.ctl === 'stop') await api(`/ws/${wid}/terminals/${id}/stop`, 'POST');
+  if (c.dataset.ctl === 'remove') await api(`/ws/${wid}/terminals/${id}`, 'DELETE');
+  if (c.dataset.ctl === 'uncut') await api(`/ws/${wid}/shortcuts/remove`, 'POST', { command: id });
+  if (c.dataset.ctl === 'again') {   /* the same command in the same place; the ended one leaves the bar */
+    const x = S.workspaces.flatMap((w) => w.terminals || []).find((y) => y.id === id && y.workspace === wid);
+    const y = await api(`/ws/${wid}/terminals`, 'POST', x.shell ? { shell: true, thread: x.thread } : { command: x.command, name: x.name, folder: !x.thread, thread: x.thread });
+    await api(`/ws/${wid}/terminals/${id}`, 'DELETE');
+    await load(); return openTerm(wid, y.id);
+  }
+  if (D.open && D.open.id === id) D.open = null;
+  await load(); D.bar = ''; dock(); return dockView();
+}
 /* A shortcut with several steps is a launch: one button that starts them in order, each in its own terminal. */
 const stepsOf = (s) => s.steps || [{ command: s.command, folder: s.folder }];
 function dock() {
@@ -384,14 +408,20 @@ function dock() {
   $('#dock').hidden = !w && !terms.length;
   /* A running terminal shows a blinker; holding Option turns it into an X that stops its processes. */
   const html = `${terms.map((x) => `<button class="term ${x.running ? 'run' : ''} ${D.open && D.open.id === x.id ? 'on' : ''}" data-open="${x.id}" data-wid="${x.workspace}" aria-pressed="${!!(D.open && D.open.id === x.id)}" title="${esc(x.command)}">
-      ${x.running ? `<span class="act">${Life.icon('working', { size: 9 })}<span class="kill" data-kill="${x.id}" title="Stop ${esc(x.name)} and every process it started">&times;</span></span>` : ''}${x.num ? `<span class="num">${esc(x.num)}</span>` : ''}<span class="nm">${esc(x.name)}</span>${x.thread ? `<span class="where">${esc(x.thread_title)}</span>` : ''}${x.running ? '' : `<span class="where">${termState(x)}</span>`}</button>`).join('')}
+      ${x.running ? `<span class="act">${Life.icon('working', { size: 9 })}<span class="kill" data-kill="${x.id}" title="Stop ${esc(x.name)} and every process it started">&times;</span></span>` : ''}${x.num ? `<span class="num">${esc(x.num)}</span>` : ''}<span class="nm">${esc(x.name)}</span>${x.thread ? `<span class="where">${esc(x.thread_title)}</span>` : ''}${x.running ? '' : `<span class="where">${termState(x)}</span>`}${ctl(x.running ? [['stop', `Stop ${x.name}`]] : [['again', `Run ${x.name} again`], ['remove', `Remove ${x.name} from this bar`]], x.id)}</button>`).join('')}
     ${!w ? '' : `<button class="cut" data-shell="1" title="Open a shell in ${t ? 'this thread\'s copy of the folder' : 'the workspace folder'}">${PROMPT}<span class="nm">Shell</span></button>`}
-    ${cuts.map((s) => `<button class="cut" data-cut="${esc(s.command)}" title="${s.steps ? `Start, in order:\n${esc(s.steps.map((p) => p.command).join('\n'))}` : `Run ${esc(s.command)} in ${s.folder || !t ? 'the workspace folder' : 'this thread\'s copy of the folder'}`}">${PLAY}<span class="nm">${esc(s.name)}</span></button>`).join('')}
+    ${cuts.map((s) => `<button class="cut" data-cut="${esc(s.command)}" title="${s.steps ? `Start, in order:\n${esc(s.steps.map((p) => p.command).join('\n'))}` : `Run ${esc(s.command)} in ${s.folder || !t ? 'the workspace folder' : 'this thread\'s copy of the folder'}`}">${PLAY}<span class="nm">${esc(s.name)}</span>${ctl([['uncut', `Remove the ${s.name} shortcut`]], s.command)}</button>`).join('')}
     ${!w || !(S.apps || []).length ? '' : `<button class="${D.apps ? 'on' : ''}" id="dockapps" aria-expanded="${D.apps}" title="Open ${t ? 'this thread\'s copy of the folder' : 'the workspace folder'} in another app"><span class="nm">Open in</span></button>`}
     ${!w || !canProject() ? '' : `<button class="${B.open ? 'on' : ''}" id="dockprojector" aria-pressed="${B.open}" title="${DESK ? 'What this thread shows, and a browser with its own logins, beside Swim' : 'What this thread shows, beside Swim'}"><span class="nm">Projector</span></button>`}
     ${!w ? '' : `<button class="plus ${D.add ? 'on' : ''}" id="dockplus" aria-label="Add a shortcut" aria-expanded="${D.add}" title="Add a shortcut">+</button>`}`;
   if (html !== D.bar) { $('#dockbar').innerHTML = html; D.bar = html; }
 }
+/* On a Mac, Ctrl+click is a right click: no click event comes, so the menu's event does it. */
+$('#dockbar').addEventListener('contextmenu', (e) => {
+  const c = e.target.closest('[data-ctl]');
+  if (!c || !e.ctrlKey || !document.body.classList.contains('hold-ctrl')) return;
+  e.preventDefault(); D.follow = null; guard(() => ctlDo(c.closest('button'), c));
+});
 /* The terminal on screen: xterm.js shows the raw output, asked for in a loop, and sends back what is typed. */
 const X = { key: '', term: null, theme: '', watch: null };
 function termTheme() {
@@ -520,6 +550,8 @@ $('#dock').addEventListener('click', (e) => guard(async () => {
   if (!b) return;
   const wid = S.route.wid, t = here(), kill = e.target.closest('[data-kill]');
   D.follow = null;   /* the owner chose what to look at */
+  const c = e.target.closest('[data-ctl]');
+  if (c && document.body.classList.contains('hold-ctrl')) return ctlDo(b, c);
   if (kill && document.body.classList.contains('hold-opt')) {   /* only there, and only seen, while Option is held */
     await api(`/ws/${b.dataset.wid}/terminals/${kill.dataset.kill}/stop`, 'POST');
     await load(); D.bar = ''; dock();

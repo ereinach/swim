@@ -1,0 +1,26 @@
+'use strict';
+/* Sub-threads under the thread they came from, in every list of threads (swim/web/inbox.js: threadFamilies). */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const src = fs.readFileSync(path.join(__dirname, '../../swim/web/inbox.js'), 'utf8');
+const pick = (name) => { const a = src.indexOf(`function ${name}`); let i = src.indexOf('{', a), n = 0; do { if (src[i] === '{') n++; else if (src[i] === '}') n--; i++; } while (n); return src.slice(a, i); };
+const T = new Function(`${pick('threadFamilies')}; ${pick('familySections')}; return { threadFamilies, familySections };`)();
+const t = (id, updated, parent, more = {}) => ({ id, updated: `2026-12-${String(updated).padStart(2, "0")}`, parent, ...more });
+const ids = (fams) => fams.map((f) => f.rows.map(([x, d]) => `${x.id}${d ? ':' + d : ''}`).join(' '));
+
+test('a sub-thread sits under its parent, the family where its newest member is', () => {
+  const every = [t('c', 10, 'p'), t('x', 9), t('g', 8, 'c'), t('p', 1)];
+  assert.deepStrictEqual(ids(T.threadFamilies(every)), ['p c:1 g:2', 'x']);
+});
+test('a parent the list left out comes back; an archived one (not in every) leaves the sub-thread alone', () => {
+  const every = [t('c', 10, 'p'), t('x', 9), t('p', 1)], orphan = t('o', 5, 'gone');
+  assert.deepStrictEqual(ids(T.threadFamilies([every[0], every[1], orphan], [...every, orphan])), ['p c:1', 'x', 'o']);
+});
+test('sections: a family goes whole to the most pressing section of its members', () => {
+  const every = [t('c', 10, 'p', { run: true }), t('x', 9), t('p', 1)];
+  const [work, rest] = T.familySections(every, [(x) => x.run, () => true]);
+  assert.deepStrictEqual([ids(work), ids(rest)], [['p c:1'], ['x']]);
+});

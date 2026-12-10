@@ -1,4 +1,4 @@
-"""Remote mode: Swim on an always-on machine, reached from the owner's other devices (docs/HOSTING.md).
+"""Remote mode: Swim on an always-on machine, reached from the owner's other devices (private/docs/HOSTING.md).
 
 By default the server binds 127.0.0.1, and what reaches it is this computer's. A request is **local** when it
 comes from this computer (loopback), names it (Host 127.0.0.1 or localhost) and went through no proxy. Every

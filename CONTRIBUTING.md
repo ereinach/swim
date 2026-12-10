@@ -8,6 +8,21 @@ Swim is built from inside itself. On the first run it makes a workspace for its 
 thread there, describe the change, and its agent works on a branch of its own, runs the tests and shows you the result.
 That agent reads [CLAUDE.md](CLAUDE.md), the map of the code, and follows its rules. You can read it too.
 
+### Send a change from inside Swim
+
+Once the change works, the agent ends its reply with a **pull request card**: a title and a text saying what the
+change does, why, and how it was tested, the files it changes, and **Open pull request**. Read and edit it, then click.
+Swim forks the repository to your GitHub account if you have no fork yet, pushes the thread's branch there
+(`swim-<thread id>`) and opens the pull request here. Changed more after a review? The card offers **Update pull
+request**, which pushes again to the same one.
+
+- **One token, pasted once on the card**: a classic GitHub token with the `public_repo` scope (a fine-grained token
+  cannot write to a public repository you are not a member of). It is the one issue reports use, kept in
+  Settings → Keys and never given to an agent.
+- **Only what a thread made goes**: Swim refuses when the branch holds a commit the public repository does not have
+  that was made outside a thread (your own local changes, a private history), or touches `private/`.
+- The card's text is scrubbed of what looks private, as a report is. The code is not: read the diff on GitHub.
+
 ## Setting up by hand
 
 ```bash

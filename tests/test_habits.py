@@ -33,6 +33,12 @@ def test_only_the_owner_turns_a_habit_on(home):
     assert records.update("zero", "habit", made["id"], {"on": True}, by="you")["fields"]["on"]
 
 
+def test_every_action_announced_can_be_a_habit(home):
+    # an action habits announce but the record refuses is a habit the owner can never add (branch.pushed was)
+    for when in habits.ACTIONS:
+        assert habit(when=when)["fields"]["when"] == when
+
+
 def test_a_habit_must_make_sense(home):
     for fields, why in [({"when": "lunch"}, "when"), ({"match": "("}, "not a pattern"), ({"do": "dance"}, "do")]:
         with pytest.raises(records.Refused, match=why):

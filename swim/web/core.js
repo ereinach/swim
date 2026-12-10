@@ -22,6 +22,27 @@ const chooseBrowser = () => window.swimDesktop.browser.choose().catch(() => {
   throw new Error('The desktop app is older than this menu: quit it (Cmd+Q, or Quit Swim in the menu bar icon) and open it again.');
 });
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/* An overlay: a modal, a take-over, the screensaver. It is a <dialog> opened with showModal(), so the browser puts it in
+   its top layer: above the whole page with no z-index, the last one opened on top, the page behind unreachable. Every
+   overlay comes from here (`overlay('mailmodal')`); a plain fixed div is not one, and the projector's browser, a view
+   the desktop window draws above the page, is put away only for what is in the top layer (COVERS, projector.js).
+   `{ modal: false }` makes a popover instead: in the top layer too, but the page stays usable (the attachments above the
+   message box). An overlay already on screen is handed back as it is. It goes with .remove(); Escape is each one's own. */
+function overlay(id, { cls = '', modal = true } = {}) {
+  let el = id && document.getElementById(id);
+  if (el) return el;
+  el = document.createElement('dialog');
+  if (id) el.id = id;
+  el.className = ('overlay ' + cls).trim();
+  if (!modal) el.popover = 'manual';
+  /* Escape is not the browser's: each overlay says what it does (most close, the guardian does not). */
+  el.addEventListener('cancel', (e) => e.preventDefault());
+  /* the browser may still close it (Escape pressed twice): an overlay leaves only by .remove(), so it opens again */
+  el.addEventListener('close', () => { if (el.isConnected) el.showModal(); });
+  document.body.appendChild(el);
+  if (modal) el.showModal(); else el.showPopover();
+  return el;
+}
 const S = { workspaces: [], modes: [], auth: {}, dark: localStorage.getItem('mode') !== 'light', tlist: localStorage.getItem('tlist') === '1',
   tall: localStorage.getItem('tlistall') === '1', route: {}, last: '' };   /* tall: the thread list shows the 20 most recent, not only the active ones */
 
@@ -156,8 +177,10 @@ function md(src) {
       const code = [];
       const [lang, ...title] = line.trim().slice(3).trim().split(/\s+/);
       while (++i < lines.length && !lines[i].trim().startsWith('```')) code.push(lines[i]);
-      const fig = typeof figure === 'function' && i < lines.length ? figure(lang, code.join('\n'), title.join(' ')) : null;   /* a drawing (figures.js), once its block is whole */
-      out.push(fig || (typeof codeBlock === 'function' ? codeBlock(lang, code.join('\n')) : '<pre><code>' + esc(code.join('\n')) + '</code></pre>'));   /* with Copy and Play (codeblock.js) */
+      const whole = i < lines.length;
+      const fig = typeof figure === 'function' && whole ? figure(lang, code.join('\n'), title.join(' ')) : null;   /* a drawing (figures.js), once its block is whole */
+      const post = !fig && lang === 'post' && typeof postCard === 'function' && whole ? postCard(code.join('\n'), title.join(' ')) : null;   /* a text to publish, edited in place (post.js) */
+      out.push(fig || post || (typeof codeBlock === 'function' ? codeBlock(lang, code.join('\n')) : '<pre><code>' + esc(code.join('\n')) + '</code></pre>'));   /* with Copy and Play (codeblock.js) */
       continue;
     }
     /* A table: a row of cells, then a row of dashes. It runs until a line with no pipe. */
@@ -168,6 +191,15 @@ function md(src) {
       const head = row(line, 'th'), body = [];
       for (i++; i + 1 < lines.length && lines[i + 1].trim() && lines[i + 1].includes('|'); i++) body.push(row(lines[i + 1], 'td'));
       out.push(`<div class="table"><table><thead>${head}</thead><tbody>${body.join('')}</tbody></table></div>`);
+      continue;
+    }
+    /* A quote: the lines that start with ">", drawn as Markdown of their own. */
+    if (/^\s*>/.test(line)) {
+      flush();
+      const quoted = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quoted.push(lines[i].replace(/^\s*>\s?/, ''));
+      i--;
+      out.push('<blockquote>' + md(quoted.join('\n')) + '</blockquote>');
       continue;
     }
     const h = line.match(/^#{1,6}\s+(.*)$/), li = line.match(/^\s*([-*]|\d+\.)\s+(.*)$/);
@@ -252,6 +284,8 @@ const ICON = {
   why_lock: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   why_waiting: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 5-8 8.5s8 3.5 8 8.5"/></svg>',
   why_error: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17.2v.1"/></svg>',
+  /* launch: what starts a thread, in the small form of its button */
+  rocket: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4.5c2.5-1.3 4.6-1.5 5-1 .5.4.3 2.5-1 5L13 14l-3-3z"/><path d="M10 11 6.5 10.5 4 13l4 .5M13 14l.5 3.5L11 20l-.5-4"/><circle cx="15.8" cy="8.2" r="1.2"/><path d="M6.5 15.5c-1.3.4-2 1.8-2 4 2.2 0 3.6-.7 4-2"/></svg>',
   chev: '<svg aria-hidden="true" width="9" height="9" viewBox="0 0 10 10"><path d="M2 6.5 5 3.5l3 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
 };
 /* A small ring chart: how much of something is used. */
@@ -363,7 +397,9 @@ document.addEventListener('keydown', (e) => { if (BR.menu && e.key === 'Escape')
 const TABS = [['', 'Inbox', 'x'], ['people', 'People', 'p'], ['knowledge', 'Knowledge', 'k'], ['principles', 'Principles', 'r'], ['agents', 'Agents', 'g']];
 /* A panel a workspace switched on in its Preferences gets a tab after Inbox. */
 const PANELS = { tasks: ['tasks', 'Backlog', 'b'], books: ['books', 'Administration', 'd'], calendar: ['calendar', 'Calendar', 'l'] };
-const tabs = () => { const on = ((seated() || {}).panels || []).map((p) => PANELS[p]).filter(Boolean); return [TABS[0], ...on, ...TABS.slice(1)]; };
+/* A part a workspace switched off in its Preferences (`off`, store.PARTS: knowledge, agents, principles) loses its tab. Zero keeps them all. */
+const partOn = (w, part) => !w || w.id === 'zero' || !(w.off || []).includes(part);
+const tabs = () => { const w = seated(), on = ((w || {}).panels || []).map((p) => PANELS[p]).filter(Boolean); return [TABS[0], ...on, ...TABS.slice(1).filter(([id]) => partOn(w, id))]; };
 
 function chrome() {
   const admin = S.route.page === 'admin', w = seated();

@@ -9,7 +9,7 @@ The server stays a separate process, so "Restart Swim" and agents behave exactly
 
 On a Mac, closing the window leaves Swim in the menu bar and the Dock; it ends when the owner quits it.
 
-Or it shows a Swim on another machine (docs/HOSTING.md): `swim app --server https://box.tailnet.ts.net --token <it>`
+Or it shows a Swim on another machine (private/docs/HOSTING.md): `swim app --server https://box.tailnet.ts.net --token <it>`
 remembers both in `$SWIM_HOME/desktop.json` (`--server local` forgets them), and then starts no server here.
 
 Needs Node, and Electron installed once: `npm install --prefix desktop`. A thread's worktree

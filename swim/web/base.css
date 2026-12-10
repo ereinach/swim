@@ -21,6 +21,21 @@ a { color: var(--ac); }
 /* The window is the frame: the bar on top, the rail down the left side, and only the page scrolls. */
 /* The projector, when open, is a third column under the bar, beside the page. --bw is the room it takes, which the
    owner sets by dragging its edge (--pw); --vw is the width left for the page and the bottom panel. */
+/* What overlaps, in layers. A file names its layer, never a number; within a layer the page's order decides. A z-index
+   under 10 inside a part (a card over its neighbour) is that part's own business and stays a number.
+   Overlays (modals, take-overs, the screensaver) have no layer: they are <dialog>s in the browser's top layer, above
+   all of these (`overlay()` in core.js). The projector's browser is no part of the page: it is put away under them. */
+:root {
+  --z-page: 5;     /* furniture floating on the page: the dock, the alerts */
+  --z-pop: 10;     /* what pops out of it: menus, tooltips, hover cards, the meetings ringing, the window's drag strip */
+  --z-cover: 20;   /* the projector when it covers the page (narrow screens) */
+  --z-float: 30;   /* above everything but overlays: the find bar, the voice pill, the day's spoken note */
+}
+/* An overlay fills the window; its own rules give its backdrop, padding and layout (:where weighs nothing, so they win). */
+:where(dialog.overlay) { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
+  border: 0; background: none; color: inherit; overflow: visible; }
+:where(dialog.overlay)::backdrop { background: none; }
+dialog.overlay:not([open]):not(:popover-open) { display: none !important; }   /* an id's display: flex must not show it closed */
 :root { --vw: 100vw; --bw: 0px; }
 body.projecting { --bw: clamp(336px, var(--pw, 46vw), 100vw - 470px); --vw: calc(100vw - var(--bw)); }
 #app { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
@@ -130,7 +145,7 @@ select.field { appearance: none; padding-right: 32px; }
 .hold-opt #rail::before { content: '[↑↓]'; position: absolute; top: 0; left: 0; width: 74px; text-align: center; font-size: 11px; line-height: 16px; color: var(--fg); }
 .hold-opt #bar .tabs::after { content: '[←→]'; color: var(--mu); }
 #tip {
-  position: fixed; z-index: 10; pointer-events: none; opacity: 0; transition: opacity .12s;
+  position: fixed; z-index: var(--z-pop); pointer-events: none; opacity: 0; transition: opacity .12s;
   padding: 4px 8px; border-radius: 6px; background: var(--fg); color: var(--bg);
   font: 12px/1.4 'IBM Plex Mono', monospace; white-space: nowrap;
 }
@@ -193,7 +208,7 @@ button.adv.hard:hover { color: var(--bg); opacity: .88; }
 #git .branchwrap { position: relative; display: flex; min-width: 0; }
 #bar .branch { display: flex; align-items: center; gap: 5px; max-width: 220px; min-height: 30px; padding: 0 8px; border-radius: 8px; font-size: 12px; color: var(--mu); }
 #bar .branch:hover, #bar .branch[aria-expanded="true"] { background: var(--tint); color: var(--fg); }
-#git .menu { position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; width: 260px; max-height: 60vh; overflow-y: auto; padding: 6px;
+#git .menu { position: absolute; z-index: var(--z-pop); top: calc(100% + 8px); right: 0; width: 260px; max-height: 60vh; overflow-y: auto; padding: 6px;
   display: flex; flex-direction: column; border: .5px solid var(--frame); border-radius: 12px;
   background: color-mix(in srgb, var(--bg) 96%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 10px 34px rgb(0 0 0 / .18); }
@@ -221,7 +236,7 @@ button.adv.hard:hover { color: var(--bg); opacity: .88; }
 /* The card under the usage ring: what it is, each window and when it resets. */
 #usage { position: relative; display: flex; }
 #bar .usage:focus-visible { outline-offset: 2px; border-radius: 999px; }
-.usagecard { position: absolute; z-index: 10; top: calc(100% + 10px); right: -8px; width: 290px; padding: 14px 16px 12px;
+.usagecard { position: absolute; z-index: var(--z-pop); top: calc(100% + 10px); right: -8px; width: 290px; padding: 14px 16px 12px;
   display: flex; flex-direction: column; gap: 10px; border: .5px solid var(--frame); border-radius: 12px;
   background: color-mix(in srgb, var(--bg) 96%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 10px 34px rgb(0 0 0 / .18); font-size: 12.5px; line-height: 1.5; color: var(--soft);
@@ -242,10 +257,10 @@ button.adv.hard:hover { color: var(--bg); opacity: .88; }
    A strip along the top holds the three window buttons and is where the window is dragged from. */
 html.desk #app { padding-top: 22px; }
 html.desk #bar { margin-top: 10px; }
-html.desk body::before { content: ''; position: fixed; z-index: 20; top: 0; left: 0; right: 0; height: 30px; -webkit-app-region: drag; }
+html.desk body::before { content: ''; position: fixed; z-index: var(--z-pop); top: 0; left: 0; right: 0; height: 30px; -webkit-app-region: drag; }
 
 /* alerts: the owner's events that came due, top right over every page, until answered */
-#alerts { position: fixed; z-index: 9; top: 84px; right: 16px; width: min(340px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; }
+#alerts { position: fixed; z-index: var(--z-page); top: 84px; right: 16px; width: min(340px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; }
 #alerts:empty { display: none; }
 #alerts .alert { padding: 12px 14px 8px; border: 1px solid var(--ac); border-radius: 12px; background: var(--bg); box-shadow: 0 10px 34px rgb(0 0 0 / .16); }
 #alerts .alert b { display: block; font-weight: 500; color: var(--fg); }

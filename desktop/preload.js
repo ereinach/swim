@@ -48,6 +48,10 @@ contextBridge.exposeInMainWorld('swimDesktop', {
   },
   /* The sign-ins shared with the server's own browser (signins.js): look at them now; true when the server was reached. */
   signins: { sync: () => ipcRenderer.invoke('signins:sync') },
+  /* The web sessions (sessions.js): look at the plan now, so a reply confirmed goes out at once. */
+  sessions: { look: () => ipcRenderer.invoke('sessions:look') },
+  /* The owner's browsers whose cookies Swim can read here, each with its profiles; sync one now (or all), true when done (cookies.js). */
+  cookies: { browsers: () => ipcRenderer.invoke('cookies:browsers'), sync: (id) => ipcRenderer.invoke('cookies:sync', id) },
   browser: {
     show: send('show'),        /* (rect, url, wid): put the workspace's pane on that rectangle of the page, and go to url if given */
     bounds: send('bounds'),    /* (rect): the rectangle moved or changed size */

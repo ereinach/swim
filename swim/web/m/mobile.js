@@ -183,18 +183,20 @@ const wsChip = (w) => `<span class="wchip" style="--wc:${accent(w.colour)}"><spa
 const plain = (s) => String(s || '').replace(/\*\*|__|`+/g, '').replace(/\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?/g, ' ').replace(/\s*\|\s*/g, ' · ')
   .replace(/(^|\s)[-*] /g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').replace(/( ?· ?)+/g, ' · ').replace(/^ · | · $/g, '').trim();
 /* One thread in a list: its workspace, its title, the last words, and its state. */
-function row(t) {
+function row(t, depth = 0) {
   const w = wsOf(t.workspace);
   const state = t.approval ? Life.icon('asking', { size: 10, label: 'Waiting for permission' })
     : t.needs_you ? Life.icon('waiting', { size: 10, label: 'Needs you' })
     : t.running ? Life.icon('working', { size: 10, label: 'Working' })
     : t.unread ? `<span class="dot" aria-label="Unread"></span>` : '';
   const why = t.approval ? `Asks to use ${t.approval}` : t.running ? (t.activity || 'Working') : '';
-  return `<div class="mswipe" data-wid="${esc(t.workspace)}" data-tid="${esc(t.id)}"><span class="march" aria-hidden="true">Archive</span><a class="mrow-t ${t.unread ? 'unread' : ''}" href="#/w/${esc(t.workspace)}/t/${esc(t.id)}">
+  return `<div class="mswipe${depth ? ' sub' : ''}" style="--depth:${depth}" data-wid="${esc(t.workspace)}" data-tid="${esc(t.id)}"><span class="march" aria-hidden="true">Archive</span><a class="mrow-t ${t.unread ? 'unread' : ''}"${depth ? ' aria-label="Sub-thread: ' + esc(t.title) + '"' : ''} href="#/w/${esc(t.workspace)}/t/${esc(t.id)}">
     <div class="l1">${wsChip(w)}<span class="time cond">${when(t.updated)}</span></div>
     <div class="l2"><span class="st">${state}</span><span class="nm">${esc(t.title)}</span>${artBadge(t.artefacts)}${t.tasks_total ? `<small class="mu">${t.tasks_done}/${t.tasks_total}</small>` : ''}</div>
     <div class="l3">${why ? `<b>${esc(why)}</b> · ` : ''}${t.from ? `${esc(t.from)}: ` : ''}${esc(plain(t.preview))}</div></a></div>`;
 }
+/* Rows with each sub-thread under the thread it came from, indented (inbox.js): a parent left out comes back, unless archived. */
+const tree = (rows, every = M.data?.threads || []) => threadTree(rows, every).map(([t, d]) => row(t, d)).join('');
 
 /* Swipe a row left to archive its thread, as a phone's mail app does. Past a third of the row it goes; short of it, it
    comes back. Archived, the row leaves every list at once and a toast offers Undo for a few seconds. Work not merged
@@ -288,11 +290,11 @@ function threadsDraw() {
   if (!box || !M.data) return;
   const r = S.route, every = M.data.threads.filter((t) => !r.only || t.workspace === r.only);
   let html;
-  if (M.filter === 'all') html = every.filter((t) => found(t, r.only)).map(row).join('');
-  else if (M.filter === 'you') html = every.filter(needsYou).map(row).join('');
-  else {
-    const you = every.filter(needsYou), work = every.filter((t) => t.running && !needsYou(t)), rest = every.filter((t) => !needsYou(t) && !t.running && isActive(t));
-    const part = (title, xs) => xs.length ? `<h2 class="msec">${title}<small>${xs.length}</small></h2>${xs.map(row).join('')}` : '';
+  if (M.filter === 'all') { const hits = every.filter((t) => found(t, r.only)); html = tree(hits, M.find.q.trim() ? hits : every); }   /* a search shows only what matches */
+  else if (M.filter === 'you') html = tree(every.filter(needsYou), every);
+  else {   /* a family goes whole to the first section one of its members belongs to */
+    const [you, work, rest] = familySections(every, [needsYou, (t) => t.running && !needsYou(t), (t) => !needsYou(t) && !t.running && isActive(t)]);
+    const part = (title, fams) => { const rs = fams.flatMap((f) => f.rows); return rs.length ? `<h2 class="msec">${title}<small>${rs.length}</small></h2>${rs.map(([t, d]) => row(t, d)).join('')}` : ''; };
     html = part('Needs you', you) + part('Working', work) + part('Recent', rest);
   }
   const narrowed = M.filter === 'all' && (M.find.q.trim() || M.find.since || (M.find.ws && !r.only));
@@ -327,7 +329,7 @@ function chats() {
   theme(null);
   head(`<a class="icon" href="#/chat" aria-label="Back to the chat">${ICON.back}</a>`, 'Chats with Zero', `<button class="icon" data-newchat aria-label="New chat">${M_ICON.pen}</button>`);
   const list = (M.data?.threads || []).filter((t) => t.workspace === 'zero');
-  $('#main').innerHTML = `<div class="mlist">${list.map(row).join('') || '<div class="mempty">No chat yet.</div>'}</div>`;
+  $('#main').innerHTML = `<div class="mlist">${list.map((t) => row(t)).join('') || '<div class="mempty">No chat yet.</div>'}</div>`;
   $('#main').onclick = (e) => {   /* a chat opened from here becomes the one the Zero tab shows */
     const a = e.target.closest('a.mrow-t');
     if (!a) return;
@@ -380,7 +382,7 @@ function zeroEmpty() {
 function homeDraw() {
   const box = $('#homelist');
   if (!box || S.route.page !== 'zero' || S.route.arg) return;
-  const html = homeThreads().map(row).join('');
+  const html = tree(homeThreads());
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
 document.addEventListener('keydown', (e) => {

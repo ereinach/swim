@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, dream, focus, guardian, habits, history, mail, permissions, projector, records, replan, store, terminal, tidy
+from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, guardian, habits, history, mail, noctambulist, permissions, projector, records, replan, reports, store, terminal, tidy
 from .common import PORT, Text, fast
 
 router = APIRouter()
@@ -89,7 +89,7 @@ def summary(t: dict, plans: dict | None = None, unmerged: set | None = None, foc
         "artefacts": len(projector.artefacts(t)),  # what the owner or the agent pinned: the thread's central pieces
         "projections": len({p["title"] for p in t.get("projections") or []}),  # as the projector counts them: the last under each title
         "unmerged": t["id"] in (unmerged or ()),  # its branch holds work waiting to be merged
-        "archives_in": dream.archives_in(t, unmerged),  # resolved: the days before Dream archives it, or None
+        "archives_in": noctambulist.archives_in(t, unmerged),  # resolved: the days before Noctambulist archives it, or None
         "focus": (focused or {}).get(t["id"], ""),  # why it is in focus (focus.py), or ""
     }
 
@@ -152,9 +152,9 @@ def full(t: dict) -> dict:
         except Exception:  # the mailbox's copy cannot be read: the thread shows all the same
             about = {}
     work = store.work(wid, t)
-    held = {t["id"]} if work and work.get("ahead") else set()  # its work not merged: Dream leaves it
+    held = {t["id"]} if work and work.get("ahead") else set()  # its work not merged: Noctambulist leaves it
     return {**t, **about, "tasks": _plan(t), "running": agent.running(t), "who": agent.who(t), "work": work, **_across(t),
-            "archives_in": dream.archives_in(t, held),
+            "archives_in": noctambulist.archives_in(t, held),
             "parent_thread": next((link(x) for x in others if x["id"] == t.get("parent")), None),
             "children": [link(x) for x in reversed(others) if x.get("parent") == t["id"]]}
 
@@ -500,8 +500,11 @@ class ActionAnswer(BaseModel):
 
 
 @router.post("/api/ws/{wid}/threads/{tid}/actions")
-def apply_actions(wid: str, tid: str, body: ActionAnswer):
-    """Apply what a reply put to the owner in its actions block, or leave one undone."""
+def apply_actions(wid: str, tid: str, body: ActionAnswer, request: Request):
+    """Apply what a reply put to the owner in its actions block, or leave one undone. The owner's click only: an
+    action is applied as theirs, so an agent cannot apply the change it proposed."""
+    if getattr(request.state, "agent", None):
+        raise ValueError("only the owner applies an action")
     if body.skip and body.item is not None:
         return full(actions.skip(wid, tid, body.message, body.item))
     return full(actions.apply(wid, tid, body.message, body.item, body.kind))
@@ -571,14 +574,18 @@ def sync_branch(wid: str, op: str, request: Request):
     """The owner pulls or pushes the workspace folder's branch, from the bar. Agents may not."""
     if request.headers.get("x-swim-agent"):
         raise HTTPException(403, "only the owner pulls or pushes the folder's branch")
-    return {"git": store.sync_branch(wid, op)}
+    info = store.sync_branch(wid, op)
+    if op == "push":  # its text is the branch pushed: a habit may match `^main$`
+        habits.happened(wid, "branch.pushed", (info or {}).get("branch") or "")
+    return {"git": info}
 
 
 @router.post("/api/ws/{wid}/threads/{tid}/merge")
 def merge(wid: str, tid: str, request: Request):
     """Merge the thread's branch into its parent thread's branch, or into the workspace folder.
     An agent merges without asking (gate.py): its own thread while it works, or a sub-thread of its own into it. A merge
-    that conflicts changes nothing (store.merge); fixing the conflicts is the owner's to approve."""
+    that conflicts changes nothing (store.merge). A merge into a parent thread whose agent is mid-turn is held
+    (`merge_held`) and made when that turn ends (agent.merge_held), never under a running agent."""
     t = store.get_thread(wid, tid)
     parent = store.get_thread(wid, t["parent"]) if t.get("parent") else None
     shown = request.headers.get("x-swim-agent")
@@ -586,8 +593,11 @@ def merge(wid: str, tid: str, request: Request):
     own, into_own = held == (wid, tid), bool(parent) and held == (wid, parent["id"])
     if shown and not (own or into_own):
         raise HTTPException(403, "an agent merges its own thread, or a sub-thread of its own")
-    if (agent.running(t) and not own) or (parent and parent.get("branch") and agent.running(parent) and not into_own):
+    if agent.running(t) and not own:
         raise ValueError("Main is still working here. Merge when it has finished.")
+    if parent and parent.get("branch") and agent.running(parent) and not into_own:
+        store.update_thread(wid, tid, merge_held=store.now())
+        return {**full(store.get_thread(wid, tid)), "held": True}
     merged = store.merge(wid, tid)
     habits.happened(wid, "thread.merged", merged["title"], tid)
     return full(store.get_thread(wid, tid))
@@ -600,6 +610,8 @@ def patch_thread(wid: str, tid: str, body: ThreadPatch, request: Request):
         raise ValueError("empty title")
     if "model" in changes:
         changes["model"] = changes["model"].strip()
+        if store.get_thread(wid, tid).get("fix") and reports.fix_model(changes["model"]) != changes["model"]:
+            raise ValueError("A fix of Swim runs on Opus 5.5 or Fable 5.2 only.")
     if changes.get("effort") and changes["effort"] not in agent.EFFORTS:
         raise ValueError("unknown effort")
     t = store.update_thread(wid, tid, **changes)
@@ -620,10 +632,10 @@ def patch_thread(wid: str, tid: str, body: ThreadPatch, request: Request):
 
 @router.post("/api/ws/{wid}/threads/{tid}/keep")
 def keep_thread(wid: str, tid: str, request: Request):
-    """The owner's Keep: Dream does not archive the thread by itself until something is said in it again."""
+    """The owner's Keep: Noctambulist does not archive the thread by itself until something is said in it again."""
     if getattr(request.state, "agent", None):
         raise HTTPException(403, "Only the owner keeps a thread.")
-    t = dream.keep(wid, tid)
+    t = noctambulist.keep(wid, tid)
     store.commit(wid, f"Keep thread: {t['title']}")
     return full(t)
 
@@ -712,8 +724,10 @@ def enlarge_figure(wid: str, tid: str, body: Figure):
 
 
 @router.post("/api/ws/{wid}/threads/{tid}/projections/{pid}/promote")
-def promote_projection(wid: str, tid: str, pid: str):
-    """The owner keeps a projection as a reference in the knowledge base."""
+def promote_projection(wid: str, tid: str, pid: str, request: Request):
+    """The owner bookmarks a projection in the knowledge base (`bookmarks/`). An agent writes its own files there."""
+    if getattr(request.state, "agent", None):
+        raise HTTPException(403, "only the owner bookmarks from the projector")
     return projector.promote(wid, tid, pid)
 
 

@@ -21,7 +21,7 @@ function signin(where) {
     : 'Not checked yet.';
   return `<div class="signin">
       <div class="on">${a.status === 'unknown' || !a.status ? 'Claude Code sign-in' : 'Claude Code is not signed in on this computer.'}</div>
-      <div class="note">${why} ${away ? 'Signing in gives a link to the Claude sign-in page, and a code to paste back (or run <code>claude setup-token</code> on the server, see docs/HOSTING.md).' : "Signing in opens the Claude sign-in page in this computer's browser."}${inThread ? ' When it works, your message is sent again.' : ''}</div>
+      <div class="note">${why} ${away ? 'Signing in gives a link to the Claude sign-in page, and a code to paste back (or run <code>claude setup-token</code> on the server, see private/docs/HOSTING.md).' : "Signing in opens the Claude sign-in page in this computer's browser."}${inThread ? ' When it works, your message is sent again.' : ''}</div>
       <div class="inline"><button class="pill" data-auth="login">Sign in to Claude</button>
         <button data-auth="check">${inThread ? 'I signed in from a terminal, check again' : 'Check the login'}</button>
         <button data-auth="console">Use an Anthropic Console account instead</button></div></div>`;

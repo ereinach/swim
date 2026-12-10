@@ -73,3 +73,45 @@ def test_only_the_owner_sends_and_the_token_is_never_an_agents(home, monkeypatch
     assert "Jane Park" in body["body"]  # not in People here: Swim cannot know her, only the agent filters her out
     assert "Swim " in body["body"] and "read and sent by its owner" in body["body"]
     assert reports.KEY not in settings.effective({**store.workspace("zero"), "keys": [reports.KEY]})["env"]
+
+
+def test_fix_it_opens_a_thread_where_swims_code_is_on_opus_or_fable_only(home, monkeypatch):  # noqa: F811
+    t = agent._finish("zero", store.create_thread("zero", "Bug")["id"], REPLY)
+    m = next(x for x in t["messages"] if x.get("reports"))
+    monkeypatch.setattr(reports, "source", lambda: ("", "Swim's own code is in no workspace yet."))
+    assert not reports.status()["fix"] and reports.status()["fix_why"]
+    try:
+        reports.fix("zero", t["id"], m["id"], 0, {})
+        raise AssertionError("a fix needs Swim's code in a workspace")
+    except ValueError as exc:
+        assert "no workspace" in str(exc)
+    folder = home / "swimcode"
+    folder.mkdir()
+    wid = store.add_workspace(str(folder), name="Swim code")["id"]
+    store.update_workspace(wid, {"model": "claude-sonnet-5-5"})  # a lighter model for the workspace: a fix still runs on Opus
+    monkeypatch.setattr(reports, "source", lambda: (wid, ""))
+    new = reports.fix("zero", t["id"], m["id"], 0, {"title": "Projector crashes"})
+    assert new["workspace"] == wid and new["model"] == "claude-opus-5-5" and new["fix"]["tid"] == t["id"]
+    assert new["title"] == "Fix: Projector crashes" and "Research first" in new["messages"][0]["text"]
+    assert all(w in new["messages"][0]["text"] for w in ("TL;DR", "Background", "Research", "Risks"))
+    got = next(x for x in store.get_thread("zero", t["id"])["messages"] if x["id"] == m["id"])["reports"][0]
+    assert got["fix"] == {"wid": wid, "tid": new["id"]}
+    try:
+        reports.fix("zero", t["id"], m["id"], 0, {})
+        raise AssertionError("one fix per report")
+    except ValueError:
+        pass
+    assert reports.fix_model("claude-fable-5-2") == "claude-fable-5-2" and reports.fix_model("opus") == "opus"
+    for light in ("claude-sonnet-5-5", "claude-haiku-5-5", "sonnet", ""):
+        assert reports.fix_model(light) == "claude-opus-5-5"
+    assert "sonnet" not in reports.fix_fallback("claude-opus-5-5") and "haiku" not in reports.fix_fallback("claude-fable-5-2")
+
+
+def test_a_fix_runs_on_claude_code_with_a_strong_fallback():
+    from swim.runners import claude
+    cmd = claude.command({"program": "claude", "mode": "default", "cwd": ".", "system": "", "add_dirs": [], "plugin": "",
+                          "gate": ["python3", "gate.py"], "hook": "", "mcp_file": "", "servers": {}, "never": [], "model": "claude-opus-5-5",
+                          "fallback": reports.fix_fallback("claude-opus-5-5"), "effort": "", "title": "t", "risky": "",
+                          "did": False, "fast": False, "session": "", "at": "", "fork": False})[0]
+    at = cmd.index("--fallback-model")
+    assert cmd[at + 1] == "claude-fable-5-2"

@@ -13,8 +13,7 @@ async function archiveThread(wid, t) {
 
 function archiveAsk(wid, t, done) {
   const path = `/ws/${wid}/threads/${t.id}`, w = t.work, n = `${w.ahead} commit${w.ahead === 1 ? '' : 's'}`;
-  const box = document.createElement('div');
-  box.id = 'archmodal';
+  const box = overlay('archmodal');
   box.innerHTML = `<div class="mailsheet small" role="dialog" aria-modal="true" aria-labelledby="archtitle">
     <h2 id="archtitle">Work waiting to be merged</h2>
     <p class="note">“${esc(t.title)}” has ${n} on <code>${esc(w.branch)}</code> not merged into <code>${esc(w.into)}</code>.</p>
@@ -24,7 +23,6 @@ function archiveAsk(wid, t, done) {
       <button class="archdel" data-arch="delete">Delete<span>The thread, its branch and the work not merged, its plan, terminals and projections. Cannot be undone.</span></button>
     </div>
     <div class="inline"><button data-arch="cancel">Cancel</button></div></div>`;
-  document.body.appendChild(box);
   const close = (ok) => { box.remove(); document.removeEventListener('keydown', key); done(ok); };
   const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(false); } };
   document.addEventListener('keydown', key);
@@ -57,12 +55,12 @@ function archiveAsk(wid, t, done) {
   box.querySelector('[data-arch=merge]').focus();
 }
 
-/* Dream (dream.py) archives a resolved thread by itself after a week of rest: `archives_in` on it is the days left.
+/* Noctambulist (noctambulist.py) archives a resolved thread by itself after a week of rest: `archives_in` on it is the days left.
    The last ones show on the line, with Keep, which leaves it until something is said there again. */
 const ARCH_SOON = 3;
 function archLeft(n) { return n === 0 ? 'tonight' : n === 1 ? 'in 1 day' : `in ${n} days`; }
 
-/* A thread's line in a list, with its Archive button when it looks finished, and Dream's countdown when it is near. */
+/* A thread's line in a list, with its Archive button when it looks finished, and Noctambulist's countdown when it is near. */
 function archLine(t, row) {
   if (!t.suggest_archive || t.running || t.archived) return row;
   const n = t.archives_in, soon = n != null && n <= ARCH_SOON;

@@ -34,6 +34,7 @@ ACTIONS = {
     "turn.ended": "an agent's turn ends",
     "thread.merged": "a thread's work is merged",
     "thread.archived": "a thread is archived",
+    "branch.pushed": "the owner pushes the folder's branch to its remote",
     "task.created": "a task is added to the backlog",
     "task.done": "a task is done",
     "task.blocked": "a task is blocked",

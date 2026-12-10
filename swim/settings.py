@@ -43,7 +43,8 @@ from . import auth, store
 
 KEY_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 RESERVED = {"PATH", "HOME", "SHELL", "USER", "PWD", "MCP_TOOL_TIMEOUT"}
-DEFAULTS = {"permission_mode": "acceptEdits", "model": "", "model_source": "", "quick_keys": "Alt+Space"}
+DEFAULTS = {"permission_mode": "acceptEdits", "model": "", "model_source": "", "quick_keys": "Alt+Space",
+            "runner": "claude"}  # what agents run on: an entry of runners.RUNNERS
 # The quick bar's keys, as Electron names them (desktop/quick.js): modifiers, then one key. At least one modifier,
 # but for a function key alone.
 KEYS_RE = re.compile(r"((Command|Control|Alt|Shift|Super)\+){1,4}([A-Z0-9]|F\d{1,2}|Space|Up|Down|Left|Right|Enter|Tab|"
@@ -71,7 +72,7 @@ def preferences() -> dict:
 
 
 def set_preferences(permission_mode: str | None = None, model: str | None = None,
-                    model_source: str | None = None, quick_keys: str | None = None) -> dict:
+                    model_source: str | None = None, quick_keys: str | None = None, runner: str | None = None) -> dict:
     with store.lock:
         cfg = store._load_config()
         prefs = {**DEFAULTS, **cfg.get("preferences", {})}
@@ -85,6 +86,11 @@ def set_preferences(permission_mode: str | None = None, model: str | None = None
             if model_source not in ("", LOGIN, API_KEY):
                 raise ValueError("unknown model source")
             prefs["model_source"] = model_source
+        if runner is not None:
+            from .runners import RUNNERS
+            if runner not in RUNNERS:
+                raise ValueError("unknown runner")
+            prefs["runner"] = runner
         if quick_keys is not None:
             if not KEYS_RE.fullmatch(quick_keys):
                 raise ValueError("those keys cannot open the quick bar: hold a modifier (⌘, ⌃, ⌥ or ⇧) and press one key")
@@ -282,6 +288,12 @@ def public() -> dict:
     """What both admin pages show. No key value leaves the server."""
     conns = [{**c, "missing": missing(c)} if c.get("command") else c for c in connections()]
     return {"preferences": preferences(), "connections": conns, "keys": keys()}
+
+
+def runner(ws: dict) -> str:
+    """What this workspace's agents run on (runners.RUNNERS): its own pick, else Zero's; Zero's is the global one."""
+    own = "" if ws["id"] == "zero" else ws.get("runner") or ""
+    return own or preferences().get("runner") or "claude"
 
 
 def effective(ws: dict) -> dict:

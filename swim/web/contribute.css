@@ -1,0 +1,5 @@
+/* A pull request to Swim (contribute.js). The rest is the report card's (reports.css). */
+.block.contrib .cfiles { font-size: 12px; padding: 4px 0 8px; color: var(--mu); }
+.block.contrib .cfiles summary { cursor: pointer; }
+.block.contrib .cfiles code { font-size: 12px; }
+.block.contrib .cwhy { font-size: 13px; padding: 4px 0 8px; color: var(--ac); }

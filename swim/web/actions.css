@@ -13,3 +13,8 @@
 .block.actions .group { display: flex; flex-direction: column; gap: 8px; }
 .block.actions .group + .group { border-top: 1px solid var(--line); padding-top: 10px; }
 .block.actions .group .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+/* Three buttons a row (the default, Discuss, Skip): on a narrow screen (the phone) they go under the item. */
+@media (max-width: 640px) {
+  .block.actions li { flex-direction: column; gap: 6px; }
+  .block.actions .do { flex-wrap: wrap; }
+}

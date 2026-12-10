@@ -4,6 +4,10 @@ A thread that comes from something the owner lived (a call, later a message) is 
 the owner reads them and clicks. Each kind is one entry of `KINDS`; adding a kind is adding an entry.
 
     task        a task in the backlog            title; due, note, owner, parent
+    change      a change to a task already there title is the task's, as the owner knows it; id; status,
+                                                 note (a line added to its note), due, owner, parent,
+                                                 blocked_by, or into (a duplicate merged into that task:
+                                                 its note brought there, itself done, "Merged into <id>")
     event       an event on the calendar         title; start, end, alert, owner, note
     knowledge   an edit to a knowledge file      title is the file; add (markdown added at the end, or at
                                                  the end of the section `under` names), or replace and
@@ -14,11 +18,16 @@ the owner reads them and clicks. Each kind is one entry of `KINDS`; adding a kin
 Agents no longer propose `knowledge`: what a call or a message brings is pointed to from the index, by the agent
 itself, with no click (sources.py). The kind stays so that replies written before still apply.
 
+Every action may say `do:`, the verb of its button ("Mark done", "Close duplicate"): the default the owner
+can just click. Beside it the card has Discuss (the action put in the message box) and Skip. Whatever the
+task's owner, a change is made by the owner's click (`by="you"`), never by the agent that proposed it.
+
 Tasks and events go through the records gate (records.py), which refuses what does not fit; the reason is
 shown on the action, which can be tried again. What was made is kept on the action (`done`).
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from . import people, records, store
@@ -38,6 +47,48 @@ def _task(wid: str, tid: str, a: dict) -> dict:
     except records.Refused as exc:
         raise Refused(str(exc)) from None
     return {"done": "task", "id": r["id"]}
+
+
+CHANGES = ("status", "due", "owner", "parent", "blocked_by")  # set as written; `note` and `into` add to what is there
+
+
+def _change(wid: str, tid: str, a: dict) -> dict:
+    rid = a.get("id", "").strip().strip("`")
+    if not rid:
+        raise Refused("a change says which task, with its id")
+    try:
+        was = records.get(wid, "task", rid)["fields"]
+    except KeyError:
+        raise Refused(f"there is no task {rid!r} in the backlog") from None
+    f = {k: a[k].strip() for k in CHANGES if a.get(k, "").strip()}
+    if "blocked_by" in f:
+        f["blocked_by"] = [x.strip().strip("`") for x in re.split(r"[,\s]+", f["blocked_by"]) if x.strip().strip("`")]
+    notes = [a["note"].strip()] if a.get("note", "").strip() else []
+    into = a.get("into", "").strip().strip("`")
+    if into:
+        if into == rid:
+            raise Refused("a task cannot be merged into itself")
+        try:
+            keep = records.get(wid, "task", into)["fields"]
+        except KeyError:
+            raise Refused(f"there is no task {into!r} to merge it into") from None
+        if was["note"].strip() and was["note"].strip() not in keep["note"]:
+            brought = (keep["note"].rstrip() + "\n\n" if keep["note"].strip() else "") + f"From {rid} ({was['title']}):\n\n" + was["note"].strip()
+            try:
+                records.update(wid, "task", into, {"note": brought}, by="you", commit=False)
+            except records.Refused as exc:
+                raise Refused(str(exc)) from None
+        f["status"] = "done"
+        notes.append(f"Merged into {into}")
+    if notes:
+        f["note"] = (was["note"].rstrip() + "\n\n" if was["note"].strip() else "") + "\n\n".join(notes)
+    if not f:
+        raise Refused("a change says what changes: status, note, due, owner, parent, blocked_by or into")
+    try:
+        records.update(wid, "task", rid, f, by="you")
+    except records.Refused as exc:
+        raise Refused(str(exc)) from None
+    return {"done": "task", "id": rid}
 
 
 def _event(wid: str, tid: str, a: dict) -> dict:
@@ -106,7 +157,7 @@ def _person(wid: str, tid: str, a: dict) -> dict:
     return {"done": "person", "id": pid}
 
 
-KINDS = {"task": _task, "event": _event, "knowledge": _knowledge, "person": _person}
+KINDS = {"task": _task, "change": _change, "event": _event, "knowledge": _knowledge, "person": _person}
 
 
 def apply(wid: str, tid: str, message: int, item: int | None = None, kind: str | None = None) -> dict:

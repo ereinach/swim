@@ -123,8 +123,10 @@ function bkForm(r, side) {
     ${taxes.length ? '<div class="inline"><button class="outline" id="b_work">Work out the tax from the rates</button><span class="note">Leave a tax empty when there is none on it.</span></div>' : ''}
     <div class="tkrow" style="grid-template-columns:1fr 2fr">${inp('b_cat', 'Category', f.category)}${inp('b_source', 'Source (a pointer to the mail or the document)', f.source)}</div>
     <label class="pf"><span class="mu">Note</span><textarea class="field" id="b_note" style="min-height:90px"></textarea></label>
+    ${r ? '<div id="b_links"></div>' : ''}
     ${r ? `<div class="inline" style="justify-content:space-between"><span class="note">${r.got ? `${bkMoney(r.got)} received of ${bkMoney(r.total)}. ` : ''}Added by ${esc(r.created.by)}.</span><button class="adv" id="remove">Remove</button></div>` : ''}</div>`;
   $('#b_note').value = f.note;
+  if (r) linksDraw($('#b_links'), lkRecord('invoice', r.id));
   const read = () => {
     const tx = {};
     document.querySelectorAll('[data-tax]').forEach((el) => { if (el.value.trim()) tx[el.dataset.tax] = bkCents(el.value); });
@@ -164,6 +166,7 @@ function bkPayments() {
         : ret ? `<button class="cond" data-go="${base()}/books/filings" title="The return it remits">${f.confirmed ? (f.amount < 0 ? 'Remitted' : 'Refund of') : 'Would remit'} ${esc(bkDay(ret.fields.start))} to ${esc(bkDay(ret.fields.end))}</button>`
         : fits.length ? `<select class="cond" data-tie="${p.id}" aria-label="What it settles"><option value="">Settles nothing here</option>${fits.map((r) => `<option value="${r.id}">${esc(r.fields.party || r.fields.title)} · ${bkMoney(r.total - r.got)}</option>`).join('')}</select>` : '<span class="cond mu">Settles nothing here</span>'}
       ${f.confirmed ? '' : `${bkWho(p) ? `<span class="cond why">Read by ${esc(bkWho(p))}</span>` : ''}<button class="cond why" data-right="${p.id}">Right</button>${to || ret ? `<button class="cond" data-fix="${p.id}" title="It does not settle that">Fix</button>` : ''}`}
+      <button class="cond" data-lksheet="payment/${p.id}" data-lktitle="${esc(f.label || 'Payment')}" title="What it links to, and what links to it">Links</button>
       <button class="cond adv out" data-del="${p.id}">Delete</button>
       <span class="amt">${bkMoney(f.amount)}</span></div>`; };
   const when = (at) => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -221,7 +224,7 @@ function bkFilings() {
     const lines = filed ? Object.entries(fl.fields.figures).map(([k, v]) => ({ box: '', label: k, amount: v })) : p.figures.lines;
     const byBox = Object.fromEntries((d.regime ? d.regime.lines : []).map((x) => [x.box || x.label, x]));
     return `<section class="bkperiod stack${filed ? ' done' : ''}">
-      <div class="inline" style="justify-content:space-between"><h2>${esc(bkDay(p.start))} to ${esc(bkDay(p.end))}</h2>
+      <div class="inline" style="justify-content:space-between"><h2>${esc(bkDay(p.start))} to ${esc(bkDay(p.end))}${fl ? ` <button class="cond" data-lksheet="filing/${fl.id}" data-lktitle="Return, ${esc(bkDay(p.start))} to ${esc(bkDay(p.end))}" title="What it links to, and what links to it">Links</button>` : ''}</h2>
         <span class="cond ${!filed && p.over && p.due < bkToday() ? 'late' : 'mu'}">${filed ? `Filed ${esc(bkDay(fl.fields.filed))}${fl.fields.confirmation ? `, ${esc(fl.fields.confirmation)}` : ''}` : p.over ? `Due ${esc(bkDay(p.due))}` : `Under way, due ${esc(bkDay(p.due))}`}</span></div>
       <div>${lines.map((x) => { const known = byBox[x.label] || x; return `<div class="bkline"><span class="cond mu">${esc(known.box || '')}</span><span>${esc(known.label)}</span><span class="amt">${bkMoney(x.amount)}</span></div>`; }).join('')}</div>
       ${p.missing.length ? `<div class="bkmiss"><span class="mu">To look at first</span>${p.missing.map((m) => `<div>${esc(m)}</div>`).join('')}</div>` : ''}

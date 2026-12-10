@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Every thread is an agent on its own git branch</title>
+  <rect width="880" height="330" rx="18" fill="#0f1115"/>
+  <text x="32" y="44" fill="#e8e8ea" font-size="20" font-weight="600">Ten agents at once, none in each other's way</text>
+  <text x="32" y="68" fill="#8b8f98" font-size="14">Every thread works in its own copy of the folder, on its own branch. Your folder changes only at the merge.</text>
+  <!-- main line -->
+  <line x1="40" y1="270" x2="840" y2="270" stroke="#e8e8ea" stroke-width="3"/>
+  <text x="40" y="300" fill="#8b8f98" font-size="13" font-family="ui-monospace, Menlo, monospace">main: your folder</text>
+  <!-- branch 1: merged -->
+  <path d="M90 270 C 130 270, 130 120, 170 120 L 420 120 C 460 120, 460 270, 500 270" fill="none" stroke="#C2F970" stroke-width="2.5"/>
+  <g fill="#C2F970"><circle cx="230" cy="120" r="5"/><circle cx="300" cy="120" r="5"/><circle cx="370" cy="120" r="5"/></g>
+  <rect x="180" y="86" width="230" height="22" rx="11" fill="#171a20"/><text x="192" y="101" fill="#e8e8ea" font-size="12.5">"Add Google sign-in" · plan, build, test</text>
+  <circle cx="500" cy="270" r="9" fill="#C2F970"/><path d="M495 270 l4 4 l7 -8" stroke="#0f1115" stroke-width="2.2" fill="none"/>
+  <text x="440" y="300" fill="#C2F970" font-size="12.5">tests pass: merged by its agent</text>
+  <!-- branch 2: waiting -->
+  <path d="M160 270 C 200 270, 200 180, 240 180 L 560 180" fill="none" stroke="#F6AE2D" stroke-width="2.5"/>
+  <g fill="#F6AE2D"><circle cx="320" cy="180" r="5"/><circle cx="420" cy="180" r="5"/></g>
+  <circle cx="575" cy="180" r="13" fill="#F6AE2D"/><text x="575" y="185" text-anchor="middle" fill="#0f1115" font-size="15" font-weight="700">?</text>
+  <text x="596" y="176" fill="#F6AE2D" font-size="12.5">"Which pricing model?"</text><text x="596" y="194" fill="#8b8f98" font-size="12.5">waits for your click</text>
+  <!-- branch 3: running -->
+  <path d="M640 270 C 680 270, 680 230, 720 230 L 830 230" fill="none" stroke="#2EC4B6" stroke-width="2.5" stroke-dasharray="7 5"/>
+  <circle cx="760" cy="230" r="5" fill="#2EC4B6"/>
+  <text x="720" y="252" fill="#2EC4B6" font-size="12.5">writing…</text>
+  <text x="690" y="216" fill="#8b8f98" font-size="12.5">"Rewrite the onboarding"</text>
+</svg>

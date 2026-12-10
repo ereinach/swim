@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
-from . import agent, agents, auth, books, calendars, calls, clock, commands, devproxy, directory, dream, focus, history, legacy, mail, mailsort, permissions, quick, remote, rename, skillsync, store, tidy, weekly
+from . import agent, agents, auth, books, calendars, calls, clock, commands, devproxy, directory, focus, history, legacy, mail, mailsort, noctambulist, permissions, quick, remote, rename, skillsync, store, tidy, weekly
 from .routes import ROUTERS
 from .routes.common import PORT, REPO, WEB
 
@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     tidying = tidy.routine()  # each night, the threads that look finished are offered to be archived
     summing = weekly.routine()  # each person's week of exchanges, in a line or two in People
     focusing = focus.routine()  # every hour, what deserves the owner's attention in each workspace
-    dreaming = dream.routine(PORT)  # each night, resolved threads archived, new sources indexed, backlog and People tidied
+    night = noctambulist.routine(PORT)  # each night, resolved threads archived, new sources indexed, backlog and People tidied
     sweeping = quick.routine()  # the quick bar's conversations, archived five minutes after it closes
     calendaring = calendars.routine()  # the Calendar panel's outside calendars fetched, and its rules suggested once a day
     booking = books.routine()  # each morning, late invoices get their task and the period just ended its filing
@@ -71,8 +71,8 @@ async def lifespan(app: FastAPI):
         summing.set()
     if focusing:
         focusing.set()
-    if dreaming:
-        dreaming.set()
+    if night:
+        night.set()
     if calendaring:
         calendaring.set()
     if booking:

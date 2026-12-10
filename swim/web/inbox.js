@@ -25,38 +25,78 @@ function whyIcon(t) {
   return `<span class="why why-${k}" title="${esc(label)}" aria-label="${esc(label)}" role="img">${ICON['why_' + k]}</span>`;
 }
 
+/* Sub-threads stay under the thread they came from (`parent`), in every list of threads. `rows` are the threads a list
+   shows, `every` those a missing parent is looked for in: a parent left out (older, past a cut) comes back with its
+   sub-thread; an archived one is not in `every`, and its sub-thread stands alone. Gives the families, the freshest
+   first, each placed where its newest member would be: `{ at, rows: [[thread, depth], …] }`, the parent first. */
+function threadFamilies(rows, every = rows) {
+  const by = new Map(every.map((t) => [t.id, t])), keep = new Set(rows);
+  for (const t of rows) for (let p = by.get(t.parent), n = 0; p && n < 10; p = by.get(p.parent), n++) keep.add(p);
+  const all = [...keep].sort((a, b) => (b.updated > a.updated ? 1 : b.updated < a.updated ? -1 : 0));
+  const ids = new Set(all.map((t) => t.id)), mine = new Map(all.map((t) => [t.id, t]));
+  const kids = (id) => all.filter((t) => t.parent === id && t.id !== id);
+  const top = (t) => { for (let n = 0; t.parent && ids.has(t.parent) && n < 10; n++) t = mine.get(t.parent); return t; };
+  const seen = new Set(), out = [];
+  for (const t of all) {
+    const r = top(t);
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    const fam = { at: t.updated, rows: [] }, add = (x, d) => { if (fam.rows.some(([y]) => y === x)) return; fam.rows.push([x, d]); kids(x.id).forEach((k) => add(k, Math.min(d + 1, 3))); };
+    add(r, 0); out.push(fam);
+  }
+  return out;
+}
+const threadTree = (rows, every) => threadFamilies(rows, every).flatMap((f) => f.rows);
+/* Lists cut into sections (Needs you, Working…): a family goes whole to the first section one of its members belongs to. */
+function familySections(threads, tests, every = threads) {
+  const fams = threadFamilies(threads.filter((t) => tests.some((f) => f(t))), every), out = tests.map(() => []);
+  for (const f of fams) {
+    const i = Math.min(...f.rows.map(([t]) => { const k = tests.findIndex((g) => g(t)); return k < 0 ? tests.length : k; }));
+    out[Math.min(i, tests.length - 1)].push(f);
+  }
+  return out;
+}
+
 /* ----------------------------------------------------------------- inbox */
 function inboxRows(threads, convs = []) {
-  const at = (x) => x.key ? x.date : x.updated;   /* a mail conversation has a key; a thread does not */
+  const at = (x) => x.key ? x.date : x.at;   /* a mail conversation has a key; a family of threads its newest member's date */
   const calm = (t) => !t.running && !t.needs_you && !t.later && !t.approval;
-  const dated = (old) => [...threads.filter((t) => calm(t) && !t.focus && isToday(t.updated) !== old), ...convs.filter((c) => !c.focus && isToday(c.date) !== old)]
-    .sort((a, b) => (at(b) > at(a) ? 1 : -1));
+  const tests = [
+    (t) => (t.needs_you && !t.running) || t.approval,
+    (t) => calm(t) && t.focus,   /* picked every hour (focus.py) */
+    (t) => t.running && !t.approval,
+    (t) => t.later && !t.running && !t.needs_you,   /* sent with !!later: they wait for the 5-hour window to have room */
+    (t) => calm(t) && !t.focus && !isToday(t.updated),
+    (t) => calm(t) && !t.focus && isToday(t.updated),
+  ];
+  const [you, focus, work, later, today, earlier] = familySections(threads, tests);   /* a sub-thread stays under its parent, the family in its most pressing section */
+  const mails = (test) => convs.filter(test).map((c) => ({ ...c }));
+  const by = (xs) => xs.sort((a, b) => (at(b) > at(a) ? 1 : -1));
   const groups = [
-    ['Needs you', threads.filter((t) => (t.needs_you && !t.running) || t.approval), true],
-    ['Focus', [...threads.filter((t) => calm(t) && t.focus), ...convs.filter((c) => c.focus)].sort((a, b) => (at(b) > at(a) ? 1 : -1)), true],   /* picked every hour (focus.py) */
-    ['Working', threads.filter((t) => t.running && !t.approval)],
-    ['Later', threads.filter((t) => t.later && !t.running && !t.needs_you)],   /* sent with !!later: they wait for the 5-hour window to have room */
-    ['Today', dated(false)],
-    ['Earlier', dated(true)],
+    ['Needs you', you, true],
+    ['Focus', by([...focus, ...mails((c) => c.focus)]), true],
+    ['Working', work],
+    ['Later', later],
+    ['Today', by([...today, ...mails((c) => !c.focus && isToday(c.date))])],
+    ['Earlier', by([...earlier, ...mails((c) => !c.focus && !isToday(c.date))])],
   ].filter((g) => g[1].length);
   if (!groups.length) return `<div class="empty">${Life.icon('sending', { size: 36, board: true })}<span>Nothing here yet. Start a thread to talk to ${esc(agentName())}.</span></div>`;
-  return groups.map(([label, rows, hot]) => `
+  return groups.map(([label, items, hot]) => `
     <div class="section ${hot ? 'hot' : ''}"><div class="label">${label}</div>
-    ${rows.map((t) => {
-      if (t.key) return mailRow(t);   /* mail.js */
+    ${items.map((x) => x.key ? mailRow(x) : `<div class="family">${x.rows.map(([t, depth]) => {   /* mail.js draws a conversation */
       const meta = t.focus && calm(t) ? esc(t.focus) : t.approval ? `Wants to use ${esc(t.approval)}` : t.running ? esc(t.activity || 'Working') : t.later ? 'Waits for room' : t.tasks_total ? (t.tasks_done === t.tasks_total ? 'Done' : `${t.tasks_done} of ${t.tasks_total}`) : '';
       const state = t.running && !t.approval ? Life.icon('working', { size: 10, label: 'Working' })
         : t.approval ? Life.icon('asking', { size: 10, label: 'Waiting for permission' })
         : t.needs_you ? Life.icon('waiting', { size: 10, label: 'Needs you' })
         : t.unmerged ? `<span style="color:${t.unread ? 'var(--ac)' : 'var(--mu)'}">${Life.icon('idle', { size: 8, label: 'Work waiting to be merged' })}</span>`
         : t.agent ? `<span style="color:${t.unread ? 'var(--ac)' : 'var(--faint)'}">${Life.icon('done', { size: 6 })}</span>` : '';
-      const row = `<button class="row ${t.unread ? 'unread' : ''} look-${threadLook(t)}" data-go="${threadAt(t)}">
+      const row = `<button class="row ${depth ? 'sub' : ''} ${t.unread ? 'unread' : ''} look-${threadLook(t)}" style="--depth:${depth}" data-go="${threadAt(t)}"${depth ? ' title="A sub-thread of the one above"' : ''}>
         <span class="from"><span class="mark">${state}</span>${t.across ? `<span class="wstag" style="--tag:${accent(t.across.colour)}" title="${esc('Kept in ' + t.across.num + ' ' + t.across.name)}">${esc(t.across.num)}</span>` : ''}<span class="nm">${esc(t.from)}</span>${ctxBadge(t.context)}${countBadge(t.messages)}${projBadge(t.projections)}${artBadge(t.artefacts)}</span>
         <span class="text">${whyIcon(t)}<span class="title">${esc(t.title)}</span><span class="preview">${esc(t.preview.replace(/[`*#]/g, ''))}</span></span>
         <span class="cond">${meta}</span><span class="time cond">${when(t.updated)}</span></button>`;
-      /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Dream's countdown (archive.js) */
+      /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Noctambulist's countdown (archive.js) */
       return archLine(t, row);
-    }).join('')}</div>`).join('');
+    }).join('')}</div>`).join('')}</div>`).join('');
 }
 /* Mail's panels, Gmail's tabs, Outlook's Other and the owner's own Gmail labels (mail.panel): Primary shows the threads and the Primary mail, with the focus picked
    from every panel; each other panel shows only its mail. The tabs show once mail falls in a panel other than

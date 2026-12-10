@@ -27,6 +27,8 @@ function wsAdmin() {
   const c = {
     path, again, has,
     save: (body) => guard(async () => { await api(path, 'PATCH', body); CMD.lists = {}; await again(); }),
+    /* a part (store.PARTS) is on until switched off: ticked unless in `off` */
+    part: (v, a, b) => `<label class="line check"><input class="fix" type="checkbox" data-part value="${esc(v)}" ${has('off', v) ? '' : 'checked'}><span class="on">${a}</span><span class="mu" style="flex-grow:3">${b}</span></label>`,
     toggle: (list, v, a, b, off) => `<label class="line check"><input class="fix" type="checkbox" data-toggle="${list}" value="${esc(v)}" ${has(list, v) ? 'checked' : ''} ${off ? 'disabled' : ''}><span class="on">${a}</span><span class="mu" style="flex-grow:3">${b}</span></label>`,
   };
   $('#main').innerHTML = `<div class="page gap${zero && tab === 'access' ? ' wide' : ''}">
@@ -37,6 +39,9 @@ function wsAdmin() {
   $('#main').querySelectorAll('[data-toggle]').forEach((box) => { box.onchange = () => {
     const list = box.dataset.toggle;
     c.save({ [list]: [...$('#main').querySelectorAll(`[data-toggle="${list}"]:checked`)].map((x) => x.value) });
+  }; });
+  $('#main').querySelectorAll('[data-part]').forEach((box) => { box.onchange = () => {
+    c.save({ off: [...$('#main').querySelectorAll('[data-part]')].filter((x) => !x.checked).map((x) => x.value) });
   }; });
   bind(w, zero, c);
 }
@@ -99,6 +104,11 @@ function generalTab(w, zero, c) {
       ${c.toggle('panels', 'books', 'Administration', 'The books of a business: invoices and who paid, bills, payments, the tax returns and when each is due')}
       ${c.toggle('panels', 'calendar', 'Calendar', zero ? 'Every calendar of every account, with each workspace\'s events and due tasks in its colour' : 'The week: the Google calendars this workspace takes, whole or by rule, Swim\'s events and the tasks due')}</div>
       <div class="note">A panel is a screen for one kind of job. One that is ticked gets a tab next to Inbox.</div></section>
+    ${zero ? '' : `<section class="stack"><h2>Parts</h2><div>
+      ${c.part('knowledge', 'Knowledge', 'The knowledge base: what is known about this project, the index of its sources and your bookmarks. Off, its agents are not told of it and the nightly pass indexes nothing')}
+      ${c.part('agents', 'Agents', 'The specialists hired here beside the main agent, and the skills library. Off, the main agent is not told of the specialists')}
+      ${c.part('principles', 'Principles', 'The rules every agent follows in this workspace, given at the start of every turn')}</div>
+      <div class="note">Each is on until you switch it off. Off, its tab is hidden and its agents leave it out; nothing is deleted, and switching it on again brings it all back.</div></section>`}
     <section class="stack"><h2>Resources</h2>
       <div>${list.map((r, i) => `<div class="line"><span class="on">${esc(r.name)}</span><span style="flex-grow:2">${esc(r.location)}</span><button class="fix adv" data-rmres="${i}">Remove</button></div>`).join('') || none('None.')}</div>
       <form class="inline" id="addres"><input class="field" id="rname" placeholder="Name" aria-label="Name" required><input class="field" id="rloc" placeholder="Folder path or URL" aria-label="Location" style="flex-grow:2" required><button class="pill">Add</button></form>
@@ -224,11 +234,14 @@ function generalPrefs(w) {
 function agentsTab(w, zero) {
   const p = S.settings.preferences;
   const models = zero ? S.models : w.models || S.models;
-  return `<section class="stack"><h2>Permissions and model</h2><div>
+  return `<section class="stack"><h2>Runner, permissions and model</h2><div>
 ${zero ? `      <div class="line"><span class="on">Permissions</span><span style="overflow:visible;flex-grow:2"><select class="field" id="gperm" aria-label="Default permissions">${S.modes.map((m) => `<option value="${m}" ${m === p.permission_mode ? 'selected' : ''}>${esc(modeText(m))}</option>`).join('')}</select></span></div>
+      <div class="line"><span class="on">Runs on</span><span style="overflow:visible;flex-grow:2">${runnerSelect('grunner', p.runner || 'claude')}</span></div>
       <div class="line"><span class="on">Model</span><span style="overflow:visible;flex-grow:2">${modelSelect('gmodel', p.model, p.model_source, S.models, DEFAULT_MODEL + ', on what Claude Code finds')}</span>` : `      <div class="line"><span class="on">Permissions</span><span style="overflow:visible;flex-grow:2"><select class="field" id="wperm" aria-label="Permissions"><option value="">From Zero: ${esc(modeText(p.permission_mode))}</option>${S.modes.map((m) => `<option value="${m}" ${m === w.permission_mode ? 'selected' : ''}>${esc(modeText(m))}</option>`).join('')}</select></span></div>
+      <div class="line"><span class="on">Runs on</span><span style="overflow:visible;flex-grow:2">${runnerSelect('wrunner', w.runner || '', p.runner || 'claude')}</span></div>
       <div class="line"><span class="on">Model</span><span style="overflow:visible;flex-grow:2">${modelSelect('wmodel', w.model, w.model_source, w.models || S.models, 'From Zero: ' + modelLabel(p.model, p.model_source, w.models || S.models))}</span>`}</div></div>
       ${MODE_NOTE}
+      ${RUNNER_NOTE}
       <div class="note">${zero ? 'Zero\'s, and the default of every workspace, which can choose its own.' : 'This workspace\'s own choice, or Zero\'s.'} The models listed are the ones within reach: the Claude sign-in, and <code>ANTHROPIC_API_KEY</code> once it is saved under Access${zero ? '' : ' and ticked here, or saved as a key of this workspace'}. On the sign-in, the API key is kept from Main, so it is never billed by mistake.</div>
       ${modelNote(models)}</section>
     <section class="stack"><h2>Tools</h2>${toolPrefs(zero ? null : w)}
@@ -240,10 +253,12 @@ function bindAgents(w, zero, c) {
     const prefs = () => guard(async () => { await api('/preferences', 'PUT', { permission_mode: $('#gperm').value, ...modelValue($('#gmodel')) }); await c.again(); });
     $('#gperm').onchange = prefs;
     $('#gmodel').onchange = prefs;
+    $('#grunner').onchange = () => guard(async () => { await api('/preferences', 'PUT', { runner: $('#grunner').value }); await c.again(); });
     return;
   }
   $('#wperm').onchange = () => c.save({ permission_mode: $('#wperm').value });
   $('#wmodel').onchange = () => c.save(modelValue($('#wmodel')));
+  $('#wrunner').onchange = () => c.save({ runner: $('#wrunner').value });
   $('#main').querySelectorAll('[data-general]').forEach((box) => { box.onchange = () => {
     c.save({ general: [...$('#main').querySelectorAll('[data-general]:checked')].map((x) => x.value) });
   }; });

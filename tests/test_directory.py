@@ -48,9 +48,9 @@ def box(home, monkeypatch):
 
 
 def test_the_directory_holds_who_the_owner_wrote_to(box):
-    assert directory.sync("ca_work", "gmail") == 4
+    assert directory.sync("ca_work", "gmail", NOW) == 4  # NOW, not the clock: the module is loaded minutes before the test runs
     since = int(box[0]["query"].split("after:")[1])
-    assert abs(since - (NOW - timedelta(days=730)).timestamp()) < 120  # two years back, the first time
+    assert abs(since - (NOW - timedelta(days=730)).timestamp()) < 2  # two years back, the first time
     got = directory.suggest("paloma")
     assert [(m["name"], m["address"], m["conversations"]) for m in got["mail"]] == [
         ("Ada Lovelace", "ada@client.com", 1), ("Jean Dupont", "jean.dupont@acme.fr", 1), ("Bob", "bob@x.org", 1)]

@@ -61,9 +61,21 @@ def _move(old: str, new: str) -> None:
             for k in ("source", "receipt"):  # the pointers the books keep on an invoice, a payment, a filing
                 if isinstance((d.get("fields") or {}).get(k), str):
                     d["fields"][k] = sources.renamed(d["fields"][k], old, new)
+            refs(d.get("fields") or {})
+            return True
+
+    def refs(d):  # the links a record or a person holds (links.py)
+        was = d.get("refs") or []
+        now = [{**x, "href": sources.renamed(x.get("href", ""), old, new)} for x in was]
+        if now != was:
+            d["refs"] = now
             return True
 
     _rewrite(sd / "workspace.json", lambda d: d.update(id=new) or True)
+    for w in store.workspaces():  # the links each one keeps name things by their workspace: made again (links.py)
+        (store.state_dir(w["id"]) / "runs" / "links.json").unlink(missing_ok=True)
+    from . import links
+    links._CACHE.clear()
     for pattern in ("threads/*.json", "records/*/*.json", "runs/terminals/*.json"):
         for p in sd.glob(pattern):
             _rewrite(p, field)
@@ -77,9 +89,11 @@ def _move(old: str, new: str) -> None:
         return bool(links)
 
     def linked(p):
+        moved = bool(refs(p))
         if old in p.get("workspaces", []):
             p["workspaces"] = [new if w == old else w for w in p["workspaces"]]
             return True
+        return moved
 
     def by_day(d):
         if old in d:
@@ -90,6 +104,9 @@ def _move(old: str, new: str) -> None:
         _rewrite(p, started)
     for p in (zero / "people").glob("p-*.json"):
         _rewrite(p, linked)
+    if sd != zero:
+        for p in (zero / "records").glob("*/*.json"):  # Zero's records may link into any workspace
+            _rewrite(p, lambda d: refs(d.get("fields") or {}))
     for p in (zero / "people" / "interactions").glob("*.jsonl"):
         rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
         cites = lambda r: [sources.renamed(c, old, new) for c in r.get("cite") or []]

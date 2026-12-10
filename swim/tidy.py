@@ -97,7 +97,7 @@ def check(wid: str, now: datetime | None = None) -> int:
 
 
 def archived(wid: str, tid: str) -> None:
-    """What follows a thread's archiving, whoever archived it (the owner, or Dream after a week, dream.py): its entry in the
+    """What follows a thread's archiving, whoever archived it (the owner, or Noctambulist after a week, noctambulist.py): its entry in the
     workspace's history, the habits that listen, and its worktree and branch given back once its work is merged (in the
     background: removing a copy of the folder takes a while)."""
     from . import habits  # habits reads records, which agents and the routes import

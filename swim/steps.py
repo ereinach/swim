@@ -14,6 +14,9 @@ It is paid the way the workspace's agents are (its sign-in, or its key) and need
 DSPy ships a Claude Code model of its own. Swim does not use it: it takes the login Claude Code
 saved and calls the API directly in Claude Code's name, which is not Claude Code running.
 
+On a computer with Codex and no Claude Code, a step runs on Codex instead (`Codex`): one `codex exec`
+in a read-only sandbox, no connection, its last message the answer.
+
 DSPy takes seconds to import, so it is imported when a step runs, never when Swim starts.
 """
 from __future__ import annotations
@@ -82,6 +85,73 @@ class ClaudeCode:
                                     cache_read_tokens=read, cache_write_tokens=write))
 
 
+class Codex:
+    """A DSPy engine on Codex: one `codex exec`, read-only, in an empty folder, its last message the answer.
+    Built to Codex's documentation; Swim's tests run it against a stand-in."""
+
+    def __init__(self, ws: dict, model: str = "", timeout: int = 300, files: list | None = None):
+        self.ws, self.model, self.timeout, self.files = ws, model, timeout, [Path(f) for f in files or []]
+
+    def complete(self, request):
+        from dspy.lm15 import Message, Response, Usage
+        from .runners import codex
+        program = shutil.which(codex.PROGRAM)
+        if not program:
+            raise RuntimeError("Neither Claude Code nor Codex is installed or on the PATH.")
+        eff = settings.effective(self.ws)
+        model = codex.model_of(self.model or eff["model"])
+        turns = request.messages
+        prompt = _text(turns[0].parts) if len(turns) == 1 else \
+            "\n\n".join(f"[{m.role}]\n{_text(m.parts)}" for m in turns)
+        with tempfile.TemporaryDirectory(prefix="swim-step-") as cwd:
+            cmd = [program, "exec", "--json", "--skip-git-repo-check", "--ephemeral", "-C", cwd,
+                   "--sandbox", "read-only", "-c", 'approval_policy="never"',
+                   "-c", f"developer_instructions={codex.toml(_text(request.system) or 'Answer exactly as asked.')}"]
+            if model:
+                cmd += ["-m", model]
+            if self.files:  # copies, alone in the folder: read with its shell (read-only), a picture attached
+                names = [f"file{i + 1}{f.suffix.lower()}" for i, f in enumerate(self.files)]
+                for f, n in zip(self.files, names):
+                    shutil.copyfile(f, Path(cwd) / n)
+                    if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
+                        cmd += ["-i", str(Path(cwd) / n)]
+                prompt = "Before you answer, read: " + ", ".join(f"./{n}" for n in names) + \
+                    ". Then answer exactly in the format asked, and nothing else.\n\n" + prompt
+            cmd += ["-"]
+            try:
+                done = subprocess.run(cmd, input=prompt, text=True, capture_output=True, cwd=cwd,
+                                      env=_env(eff), timeout=self.timeout)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(f"Codex did not answer within {self.timeout} seconds.") from None
+        said, tokens, failed, seen = "", {}, "", set()
+        for raw in done.stdout.splitlines():
+            try:
+                ev = json.loads(raw)
+            except ValueError:
+                continue
+            for e in codex.read(ev, seen) if isinstance(ev, dict) else []:
+                if e["kind"] == "text":
+                    said = e["text"]
+                elif e["kind"] == "tokens":
+                    tokens = e
+                elif e["kind"] == "done" and e.get("error"):
+                    failed = e["error"]
+                elif e["kind"] == "error" and not said:
+                    failed = failed or e["text"]
+        if not said:
+            raise RuntimeError(f"Codex failed: {(failed or done.stderr or done.stdout).strip()[:500]}")
+        return Response(id=None, model=model or request.model, message=Message.assistant(said), finish_reason="stop",
+                        usage=Usage(input_tokens=tokens.get("input") or 0, output_tokens=tokens.get("output") or 0,
+                                    cache_read_tokens=tokens.get("cached") or 0, cache_write_tokens=0))
+
+
+def engine(ws: dict, model: str = "", files: list | None = None):
+    """Claude Code when it is installed; else Codex when it is; else Claude Code, which says it is missing."""
+    if not shutil.which("claude") and shutil.which("codex"):
+        return Codex(ws, model, files=files)
+    return ClaudeCode(ws, model, files=files)
+
+
 def _text(parts) -> str:
     if not parts or isinstance(parts, str):
         return parts or ""
@@ -102,7 +172,7 @@ def lm(ws: dict, model: str = "", files: list | None = None):
     """The model a step of this workspace runs on. `model` overrides the workspace's own."""
     import dspy
     # No cache: DSPy would keep answers in the owner's home folder, outside Swim.
-    return dspy.BaseLM(model=model or "claude-code", engine=ClaudeCode(ws, model, files=files), cache=False)
+    return dspy.BaseLM(model=model or "claude-code", engine=engine(ws, model, files), cache=False)
 
 
 def run(signature, ws: dict, model: str = "", files: list | None = None, **inputs):

@@ -1,4 +1,4 @@
-/* Which Swim the window shows, picked from the tray: this computer's, or one on another machine (docs/HOSTING.md).
+/* Which Swim the window shows, picked from the tray: this computer's, or one on another machine (private/docs/HOSTING.md).
    The choice is kept in $SWIM_HOME/desktop.json, as `swim app --server` keeps it; the window then quits with
    SWITCH, which `swim app` takes as "start me again" and reads the file. */
 const fs = require('fs');

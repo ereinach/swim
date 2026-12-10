@@ -1,0 +1,11 @@
+/* Links (links.js): "Linked to" and "Mentioned in", one line each, as a person's timeline draws them. */
+.lk { gap: 6px; }
+.lk .lkhead { padding-top: 8px; }
+.lklist { display: flex; flex-direction: column; }
+.lkrow { width: 100%; text-align: left; background: none; border: 0; border-radius: 0; cursor: pointer; color: inherit; font: inherit; }
+.lkrow:hover .what { text-decoration: underline; }
+.lkrow .lkkind { flex: 0 0 72px; }
+.lkrow .when { margin-left: auto; }
+#linksmodal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.lk h2.lkhead { padding-top: 20px; }

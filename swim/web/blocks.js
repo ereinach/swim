@@ -35,6 +35,7 @@ function blockCard(t, m, i) {
     + (m.events ? m.events.map((e, k) => eventCard(t, m, e, k)).join('') : '') + (m.contacts ? m.contacts.map((c, k) => contactCard(t, m, c, k)).join('') : '')
     + (m.compare ? compareCard(t, m, i) : '') + (m.revise ? reviseCard(t, m, i) : '')
     + (m.connect ? connectCard(t, m, i) : '') + (m.reports ? m.reports.map((r, k) => reportCard(t, m, r, k)).join('') : '')
+    + (m.contribute ? contributeCard(t, m, m.contribute[0]) : '')
     + (m.surfaces ? m.surfaces.map((s, k) => surfaceCard(t, m, s, k, i)).join('') : '')
     + (m.habits ? m.habits.map((h, k) => habitCard(t, m, h, k)).join('') : '');
 }

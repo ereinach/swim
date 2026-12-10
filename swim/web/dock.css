@@ -1,7 +1,7 @@
 /* dock: the chat and the process panel float together at the bottom of every page.
    Opened things (a terminal's output, the shortcut form) sit above them. */
 #dock {
-  position: fixed; z-index: 5; left: calc(var(--vw) / 2); bottom: 16px; transform: translateX(-50%);
+  position: fixed; z-index: var(--z-page); left: calc(var(--vw) / 2); bottom: 16px; transform: translateX(-50%);
   width: max-content; max-width: min(1060px, calc(var(--vw) - 32px));
   display: flex; flex-direction: column; gap: 8px;
 }
@@ -12,7 +12,7 @@
   background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 10px 34px rgb(0 0 0 / .16);
 }
-#chatcol { flex: 0 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }   /* the queue, then the chat */
+#chatcol { container-type: inline-size; flex: 0 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }   /* the queue, then the chat */
 #chatcol:has(> #chat[hidden]) { display: none; }
 #chat { flex: 1 1 auto; min-width: 0; gap: 8px; padding: 4px 5px 4px 16px; }
 #dock.wide #chatcol { flex: 1 1 58%; }
@@ -47,6 +47,13 @@
 #dockbar .kill:hover { background: color-mix(in srgb, var(--adv) 18%, transparent); }
 .hold-opt #dockbar .act .life { visibility: hidden; }
 .hold-opt #dockbar .act .kill { display: flex; }
+/* Holding Ctrl: each button's own actions at its end (dock.js ctl) */
+#dockbar .ctl { display: none; align-items: center; gap: 2px; margin-right: -4px; }
+.hold-ctrl #dockbar .ctl { display: flex; }
+#dockbar .ctl > span { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; font-size: 18px; line-height: 1; color: var(--mu); }
+#dockbar .ctl > span:hover { background: var(--tint); color: var(--fg); }
+#dockbar .ctl .c-stop, #dockbar .ctl .c-remove, #dockbar .ctl .c-uncut { color: var(--adv); }
+#dockbar .ctl .c-stop:hover, #dockbar .ctl .c-remove:hover, #dockbar .ctl .c-uncut:hover { background: color-mix(in srgb, var(--adv) 18%, transparent); color: var(--adv); }
 #dockbar button { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 32px; max-width: 280px; padding: 0 10px; border-radius: 8px; white-space: nowrap; }
 #dockbar button:hover, #dockbar button.on { background: var(--tint); }
 #dockbar .term.run .nm, #dockbar button.on .nm { color: var(--fg); }
@@ -128,6 +135,17 @@ a.file:hover { border-color: var(--ac); }
 #pick { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
 #pick:hover, #pick[aria-expanded="true"] { background: var(--tint); color: var(--fg); }
 #pick.warn { color: var(--adv); }
+/* Tiny forms, when the chat is narrow: the model as "O5.5", Start thread as its rocket. */
+#pick .short, #saysend svg { display: none; }
+#saysend { display: inline-flex; align-items: center; gap: 6px; }
+@container (max-width: 460px) {
+  #pick .full { display: none; }
+  #pick .short { display: inline; }
+  #pick { gap: 4px; padding: 0 8px; }
+  #saysend:has(svg) { padding: 0; width: 36px; justify-content: center; }
+  #saysend svg { display: block; }
+  #saysend:has(svg) .lb { display: none; }
+}
 .pickwrap .menu { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 10px); width: 270px; padding: 6px;
   display: flex; flex-direction: column; border: .5px solid var(--frame); border-radius: 12px;
   background: color-mix(in srgb, var(--bg) 96%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
@@ -169,7 +187,7 @@ a.file:hover { border-color: var(--ac); }
 .msg .cmd { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--frame); color: var(--mu); }
 
 /* the folder browser (folderpicker.js) */
-.fp-back { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
+.fp-back { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
 .fp { width: min(860px, 94vw); height: min(560px, 88vh); display: flex; flex-direction: column; gap: 10px; background: var(--bg); border: .5px solid var(--frame); border-radius: 14px; padding: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
 .fp-bar, .fp-foot { display: flex; align-items: center; gap: 8px; }
 .fp-bar #fppath { flex: 3; } .fp-bar #fpfilter { flex: 1; min-width: 80px; }

@@ -5,7 +5,7 @@
 #saytalk.on { background: var(--ac); color: var(--bg); }
 #saytalk[hidden] { display: none; }
 
-.voicepill { position: fixed; z-index: 40; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+.voicepill { position: fixed; z-index: var(--z-float); left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
   max-width: min(520px, calc(100vw - 24px)); padding: 6px 6px 6px 14px; border: .5px solid var(--line); border-radius: 999px;
   background: var(--bg); color: var(--fg); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); cursor: pointer; }
 .voicepill .dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--mu); }
@@ -22,3 +22,6 @@
 .voicepill .end { font-size: 18px; line-height: 1; }
 @keyframes voicebeat { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.5); opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .voicepill .dot { animation: none !important; } }
+/* the Talk button while its session opens: a tap is taken, a second one is ignored (voiceToggle) */
+#saytalk.opening, #hometalk.opening { animation: talkopening 0.9s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes talkopening { from { opacity: 1; } to { opacity: 0.45; } }

@@ -7,7 +7,7 @@ in the browser of this computer. When it finishes, Swim sends one tiny prompt to
 check that the login really works (`claude auth status` can say "logged in" while
 the saved token is refused), then sends again the messages that failed.
 
-On a server (docs/HOSTING.md) no browser opens: the page shows the link `claude auth login`
+On a server (private/docs/HOSTING.md) no browser opens: the page shows the link `claude auth login`
 prints, and the code is pasted back. `claude setup-token` there is simpler.
 """
 from __future__ import annotations

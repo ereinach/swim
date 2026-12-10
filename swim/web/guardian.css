@@ -1,5 +1,5 @@
 /* The guardian (guardian.js): the sheet that steps in, and its days in Preferences. */
-#guardian { position: fixed; z-index: 21; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+#guardian { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
   background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .gsheet { gap: 18px; }
 .gsheet blockquote { margin: 6px 0 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--fill); white-space: pre-wrap; }

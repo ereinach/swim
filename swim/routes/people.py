@@ -28,6 +28,7 @@ class Person(BaseModel):
     workspaces: list[str] | None = None
     link: str | None = None  # one more workspace they are linked to
     relations: list[dict] | None = None  # [{"to": person id, "kind": "introduced by"}]
+    refs: list[dict] | None = None  # links no field holds (links.py): [{"href", "rel", "title"}], the whole list
     by: str = "you"
     force: bool = False  # add them even if they may already be there
 

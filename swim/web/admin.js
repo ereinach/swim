@@ -10,12 +10,13 @@ function agents() {
   const p = S.settings.preferences, mine = w.id !== 'zero' && (w.model || w.model_source);
   const perm = (w.id !== 'zero' && w.permission_mode) || p.permission_mode;
   const [model, source] = mine ? [w.model, w.model_source] : [p.model, p.model_source];
+  const runner = runnerName((w.id !== 'zero' && w.runner) || p.runner);
   $('#main').innerHTML = `<div class="page stack"><div class="head" style="padding-bottom:8px"><h1>Agents</h1>
       <div class="inline"><button data-go="${base()}/agents/import">Import</button><button class="pill" data-go="${base()}/agents/new" data-layer="ctrl" data-key="n">New agent</button></div></div>
     <div><div class="line mu" style="border:0;font-size:13px"><span>Agent</span><span>Runs on</span><span>Permissions</span><span>Model</span></div>
-    <div class="line"><span class="on agent">${Life.face(agentName(w), { size: 32, live: !!w.working })}${esc(agentName(w))}</span><span>Claude Code</span>
+    <div class="line"><span class="on agent">${Life.face(agentName(w), { size: 32, live: !!w.working })}${esc(agentName(w))}</span><span>${esc(runner)}</span>
       <span>${esc(modeText(perm))}</span><span>${esc(modelLabel(model, source, w.models || S.models))}</span></div></div>
-    <div class="note">${esc(agentName(w))} runs as Claude Code on this computer, in the workspace folder, on your Claude subscription. Its permissions, model and tool preferences are set in <a href="${base()}/admin/agents">${w.id === 'zero' ? 'Settings' : 'Preferences'}, Agents</a>.</div>
+    <div class="note">${esc(agentName(w))} runs as ${esc(runner)} on this computer, in the workspace folder, on your own subscription. What it runs on, its permissions, model and tool preferences are set in <a href="${base()}/admin/agents">${w.id === 'zero' ? 'Settings' : 'Preferences'}, Agents</a>.</div>
     <h2 style="padding-top:24px">Specialists</h2><div id="specialists"></div>
     <h2 style="padding-top:24px">Skills catalogue</h2><div id="library"></div></div>`;
   return agentsPart();
@@ -25,6 +26,11 @@ function agents() {
    Helpers of Preferences (prefs.js). Two levels: Settings, which is Zero's Preferences, sets preferences,
    connections and keys once. Another workspace's Preferences fine-tune them: its own preferences, and which
    connections and keys its agents get. Nothing is on in a workspace until switched on there. */
+/* What agents run on (runners/ on the server): Claude Code or Codex, each said installed or not. */
+const runnerName = (id) => (S.runners.find((r) => r.id === (id || 'claude')) || { name: id || 'Claude Code' }).name;
+const runnerOption = (r, value) => `<option value="${esc(r.id)}" ${r.id === value ? 'selected' : ''}>${esc(r.name)}${r.installed ? '' : ' (not installed)'}</option>`;
+const runnerSelect = (id, value, inherit) => `<select class="field" id="${id}" aria-label="Runs on">${inherit ? `<option value="">From Zero: ${esc(runnerName(inherit))}</option>` : ''}${S.runners.map((r) => runnerOption(r, value)).join('')}</select>`;
+const RUNNER_NOTE = '<div class="note">What the agents run on, with your own subscription: Claude Code (<code>claude</code>) or Codex (<code>codex</code>), installed and signed in on this computer. On Codex, a thread runs in Codex\'s own sandbox: Swim\'s tool preferences and approvals do not apply there, and writing a reply again, compacting in place, copying a conversation into a sub-thread and fast mode are Claude Code\'s only. Claude\'s models are for Claude Code; Codex runs on the model it is set to.</div>';
 /* Permission modes, named after the alignment chart: lawful asks more, chaotic less; good stays careful. */
 const MODE = {
   plan: ['Lawful good', 'plan only, change nothing'],
@@ -92,11 +98,12 @@ const PICKS = [['gmail', 'Gmail'], ['googlecalendar', 'Google Calendar'], ['goog
   ['metaads', 'Meta Ads'], ['slack', 'Slack'], ['notion', 'Notion'], ['github', 'GitHub'], ['linear', 'Linear'], ['hubspot', 'HubSpot']];
 /* Composio's own logo for an app; offline, its first letter. */
 const appIcon = (slug, name) => `<span class="appicon" data-letter="${esc(name[0])}"><img src="https://logos.composio.dev/api/${encodeURIComponent(slug)}" alt="" loading="lazy" onerror="this.remove()"></span>`;
-/* Apps reached through a sign-in in the desktop app's browser rather than Composio (sessions.py): [slug, name, sign-in page]. */
-const WEB_PICKS = [['linkedin', 'LinkedIn', 'https://www.linkedin.com/login']];
+/* Apps reached through the desktop app rather than Composio (sessions.py): [slug, name, sign-in page]. One with no
+   sign-in page is read from the Mac's own app (WhatsApp). */
+const WEB_PICKS = [['linkedin', 'LinkedIn', 'https://www.linkedin.com/login'], ['whatsapp', 'WhatsApp', '']];
 const appName = (slug) => ([...PICKS, ...WEB_PICKS].find(([s]) => s === slug) || [, slug])[1];
 /* What a web app's row says: who is signed in, when it was last read, or why it stopped. */
-const webState = (x) => x.status === 'OFF' ? 'off' : x.status === 'SIGNED_OUT' ? 'signed out: sign in again'
+const webState = (x) => x.status === 'OFF' ? 'off' : x.status === 'SIGNED_OUT' ? (x.app === 'whatsapp' ? 'WhatsApp Desktop not found: open it on the Mac' : 'signed out: sign in again')
   : x.error ? `<span style="color:var(--adv)">${esc(x.error)}</span>` : x.seen ? `read ${when(x.seen, true)}` : 'not read yet';
 /* The app's name completes from every service Composio supports, with its logo: the slug is what the field holds. */
 let APPS = null;

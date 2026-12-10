@@ -10,7 +10,7 @@ router = APIRouter()
 
 
 class Grant(BaseModel):
-    kind: str  # account, connection or key
+    kind: str  # account, connection, key or browser
     ids: list[str]  # one thing, or the accounts of one identity ticked together
     on: bool
 

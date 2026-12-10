@@ -7,7 +7,7 @@
      closed, accent       shared, and in step; a click says since when, with Sync now and Stop sharing
      closed, with a dot   the server's browser was asked to sign in: sign in here again
      crossed out          a site that is never shared (LinkedIn), a click says why
-     hidden               this Swim has no browser of its own (docs/HOSTING.md), or no site is on screen
+     hidden               this Swim has no browser of its own (private/docs/HOSTING.md), or no site is on screen
 
    Sharing is the owner's click. Once shared, the desktop app keeps the sign-in in step by itself
    (desktop/signins.js). Preferences → Access lists a workspace's shared sites (`signinsPrefs`), to stop one. */
@@ -77,8 +77,7 @@ function lockSheet() {
         <p class="mu">Shared ${when(s.since, true)} · ${s.synced ? `last in step ${when(s.synced, true)}, from ${s.by === 'server' ? 'the server' : 'this computer'}` : 'not sent yet: sign in on this page, it goes by itself'}</p>`;
   const acts = g.refused ? '' : !s ? '<button type="button" class="pill" data-lock="share">Share with the server</button>'
     : '<button type="button" class="pill" data-lock="sync">Sync now</button><button type="button" class="fix adv" data-lock="stop">Stop sharing</button>';
-  let box = $('#lockmodal');
-  if (!box) { box = document.createElement('div'); box.id = 'lockmodal'; document.body.appendChild(box); }
+  const box = overlay('lockmodal');
   box.innerHTML = `<div class="locksheet" role="dialog" aria-modal="true" aria-labelledby="locktitle">
     <div class="locktop"><h2 id="locktitle">${g.refused ? `${esc(g.site)} stays on this computer` : s ? `${esc(g.site)} is shared with the server` : `Let the server use your ${esc(g.site)} sign-in?`}</h2><button type="button" data-lock="close" aria-label="Close">Close</button></div>
     ${body}<div class="lockacts">${acts}</div></div>`;
@@ -117,7 +116,7 @@ async function signinsPrefs(wid) {
     : s.synced ? `in step ${when(s.synced, true)}, from ${s.by === 'server' ? 'the server' : 'your computer'}` : 'not sent yet: open the site in the desktop app\'s browser'}</span>
     ${DESK ? `<button class="fix" data-siteopen="${esc(s.site)}">Open</button>` : ''}<button class="fix adv" data-sitestop="${esc(s.site)}">Stop sharing</button></div>`;
   box.innerHTML = `<h2>Sign-ins the server may use</h2><div>${got.sites.map(row).join('') || none('None yet.')}</div>
-    <div class="note">Sites you signed in to in this workspace's browser and shared with the lock in its bar. When your computer is off, an agent here acts on them in a browser the server runs, signed in as you were. Each sign-in is kept on the server in a file only Swim's user can read, never in git. A click that sends, pays or deletes still waits for you. To share another site, open it in the browser and click the lock.${got.can ? '' : ' <b>This Swim has no browser of its own yet</b>: see docs/HOSTING.md.'}</div>`;
+    <div class="note">Sites you signed in to in this workspace's browser and shared with the lock in its bar. When your computer is off, an agent here acts on them in a browser the server runs, signed in as you were. Each sign-in is kept on the server in a file only Swim's user can read, never in git. A click that sends, pays or deletes still waits for you. To share another site, open it in the browser and click the lock.${got.can ? '' : ' <b>This Swim has no browser of its own yet</b>: see private/docs/HOSTING.md.'}</div>`;
   healthFocus();
   box.querySelectorAll('[data-siteopen]').forEach((b) => { b.onclick = () => openBrowser('https://' + b.dataset.siteopen); });
   box.querySelectorAll('[data-sitestop]').forEach((b) => { b.onclick = () => guard(async () => {

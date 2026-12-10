@@ -224,7 +224,7 @@ def find(q: str, most: int = FIND_MOST) -> list[dict]:
             s = _score(words, f["title"], where) * (0.6 if f.get("status") == "done" else 1)
             add("task", s, {"label": f["title"], "sub": where + (" · done" if f.get("status") == "done" else ""),
                             "go": f"#/w/{wid}/tasks/{r['id']}"})
-        for k in store.list_knowledge(wid):
+        for k in store.list_knowledge(wid) if store.part_on(wid, "knowledge") else []:
             add("file", _score(words, k["name"], where), {"label": k["name"], "sub": where,
                                                           "go": f"#/w/{wid}/knowledge/{_enc(k['name'])}"})
     for p in people.everyone():
