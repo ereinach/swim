@@ -79,7 +79,10 @@ skills, a cheatsheet it writes for itself, notes on your feedback), so it gets b
 freelancer does. A specialist can be general (hired in any workspace, keeping what it learns about a project in that
 project) or belong to one workspace.
 
-Agents keep working when you close the window or restart Swim. A **skills library** is in every agent's reach.
+Agents keep working when you close the window or restart Swim. A **skills library** is in every agent's reach. Swim also comes with skills of its own that every agent
+has in every workspace, ticked nowhere: how to draw a surface, and Avalanche, the open-source runtime an agent builds a
+**workflow** with when you want one (a process that runs the same way each time: fixed steps, checks, approvals).
+A project's own skills, kept where every coding agent looks (`.agents/skills/`), reach its agents too, whatever they run on.
 
 Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`.
 

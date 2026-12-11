@@ -209,7 +209,7 @@ def find(q: str, most: int = FIND_MOST) -> list[dict]:
     for ws in store.workspaces():
         wid, where = ws["id"], f"{ws['num']} {ws['name']}"
         add("workspace", _score(words, ws["name"], ws["num"]) * 1.5, {"label": ws["name"], "sub": ws["num"], "go": f"#/w/{wid}"})
-        for t in store.list_threads(wid):
+        for t in store.thread_heads(wid):  # their heads, kept between calls: a whole conversation is never needed here
             if t.get("quick"):
                 continue
             s = _score(words, t["title"], where) * (0.6 if t["archived"] else 1)
@@ -224,15 +224,26 @@ def find(q: str, most: int = FIND_MOST) -> list[dict]:
             s = _score(words, f["title"], where) * (0.6 if f.get("status") == "done" else 1)
             add("task", s, {"label": f["title"], "sub": where + (" · done" if f.get("status") == "done" else ""),
                             "go": f"#/w/{wid}/tasks/{r['id']}"})
-        for k in store.list_knowledge(wid) if store.part_on(wid, "knowledge") else []:
-            add("file", _score(words, k["name"], where), {"label": k["name"], "sub": where,
-                                                          "go": f"#/w/{wid}/knowledge/{_enc(k['name'])}"})
+        for name in _knowledge(wid) if store.part_on(wid, "knowledge") else []:
+            add("file", _score(words, name, where), {"label": name, "sub": where,
+                                                     "go": f"#/w/{wid}/knowledge/{_enc(name)}"})
     for p in people.everyone():
         sub = " · ".join(x for x in (p.get("role"), p.get("company")) if x)
         add("person", _score(words, p.get("name") or "", f"{sub} {' '.join(p.get('emails') or [])}"),
             {"label": p.get("name") or "", "sub": sub, "go": f"#/w/zero/people/{p['id']}"})
     found.sort(key=lambda f: (-f[0], f[1], _neg(f[2])))
     return [f[3] for f in found[:most]]
+
+
+def _knowledge(wid: str) -> list[str]:
+    """The knowledge files' names, as store.list_knowledge names them, without opening each one for its summary."""
+    kb = store.state_dir(wid) / "knowledge"
+    out = []
+    for p in sorted(kb.rglob("*")):
+        rel = p.relative_to(kb)
+        if not any(part.startswith(".") for part in rel.parts) and p.is_file():
+            out.append(rel.as_posix())
+    return out
 
 
 def _enc(name: str) -> str:

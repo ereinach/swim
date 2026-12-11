@@ -86,6 +86,11 @@ def head(home: str, service: str) -> dict:
     """A session's small fields (signed, on, me, the outbox…) and how many conversations and messages it holds, without
     copying the rest: what Settings, the rail and the desktop app ask at every refresh, dozens of times, while the
     whole file is hundreds of kilobytes. Kept while the file's stat is the same. A copy: the caller may change it."""
+    return copy.deepcopy(_head(home, service))
+
+
+def _head(home: str, service: str) -> dict:
+    """head() as kept, shared: read it, never change it."""
     try:
         p = str(_path(home, service))
     except KeyError:  # a workspace removed meanwhile
@@ -99,7 +104,7 @@ def head(home: str, service: str) -> dict:
     if not hit or hit[0] != stamp or stamp is None or time.time_ns() - stamp[0] < store.RACY:
         s = load(home, service)
         hit = _HEADS[p] = (stamp, {**{k: v for k, v in s.items() if k not in BIG}, "counts": {k: len(s[k]) for k in BIG}})
-    return copy.deepcopy(hit[1])
+    return hit[1]
 
 
 def _save(home: str, service: str, data: dict) -> None:
@@ -110,7 +115,7 @@ def _save(home: str, service: str, data: dict) -> None:
 
 def live(home: str, service: str) -> bool:
     """Whether a session is signed in and switched on: read, and offered where it may be."""
-    s = head(home, service)
+    s = _head(home, service)  # two flags read: no copy (it is asked dozens of times a refresh)
     return bool(s["signed"] and s["on"])
 
 

@@ -198,6 +198,19 @@ uv run swim add ~/code/kestrel --name Kestrel
 
 or paste the folder's path in Settings and click "Make a workspace from this".
 
+### Optional: workflows with Avalanche
+
+To have your agents build workflows (a process that runs the same way each time: fixed steps, checks, approvals, agent
+steps inside them) with [Avalanche](https://github.com/avalanche-run/avalanche), an open-source Python runtime, install
+its skill once:
+
+```bash
+uv run swim install avalanche
+```
+
+Every agent gets it from its next turn, and it is kept up to date daily. Without it, an agent asked for a workflow
+offers this command.
+
 ### The desktop window
 
 Swim works in any browser, but the desktop window gives you more: a real browser inside the projector (with its own

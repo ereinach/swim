@@ -553,6 +553,12 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   A workspace gets the general agents and skills it ticks in its Preferences (`general`), and People once ticked (`people`):
   all off until ticked. Zero has them all. The Agents page lists Zero's agents not hired yet: Hire ticks one; Hire and adapt
   also opens a thread where it rewrites its brief for the project (`brief.md` in its folder there, read instead of its own).
+  Skills Swim brings itself (`builtin`) reach every run of every workspace, ticked nowhere: `a2ui` (surfaces.py) and each optional one the owner
+  installed after Swim, `swim install <id>` (`EXTRAS`, `install_extra`: `avalanche`, the open-source workflow runtime's skill,
+  fetched from its repo into `$SWIM_HOME/extras/`, kept in step daily; not shipped, so its name stays out of the public repo;
+  `workflows` tells every agent to build a workflow with it, or, not installed, to offer the command). A library skill of the same id wins. And the project's own, kept in the standard place,
+  `.agents/skills/` (Codex, Antigravity, VS Code, `npx skills`), from the run's folder up to its repo root (`project_skills`):
+  Codex reads them itself, Claude Code gets them in the plugin, made apart for a folder that has some; they win over both.
   It stays one agent: skills, cheatsheet and habits (a general agent's are kept in Zero, `habits._zeros`) are shared.
   The library reaches each run as a Claude Code plugin, `swim` (`agents.plugin`, `--plugin-dir`, made in Zero's
   `runs/skills/<wid>/`): the owner calls a skill with `/<id>` in a message (`agents.called` adds the instruction to use it),

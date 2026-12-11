@@ -238,3 +238,22 @@ def test_todos_group_under_the_goals_of_the_week(home):
     monday = NOW.replace(day=16)
     assert day.week_view(monday) == {"week": "2026-W47", "goals": [], "left": ["Another"]}
     assert day.parse("x *Another", monday)["goal"] == ""
+
+
+def test_zero_knows_what_could_come_next_without_goals(home):
+    """"What is my next task today?" in the quick bar: Zero's Main reads what is due, late, and ready or almost."""
+    rec = lambda **f: records.create("kestrel", "task", {"owner": "you", **f})
+    rec(title="Pay the invoice", due="2026-11-11")
+    rec(title="Old draft", due="2026-11-09")
+    spec = rec(title="Write the spec", status="run")
+    rec(title="Build it", blocked_by=[spec["id"]])  # almost ready: what it waits on is under way
+    later = rec(title="Ship it")
+    rec(title="Test it", blocked_by=[later["id"]])  # waits on a task not started: not proposed
+    rec(title="Agent's own", owner="agent")
+    n = day.next_up(NOW)
+    assert [u["title"] for u in n["due"]] == ["Pay the invoice"]
+    assert [u["title"] for u in n["late"]] == ["Old draft"]
+    assert [u["title"] for u in n["ready"]] == ["Write the spec", "Ship it", "Build it"]
+    said = day.for_agent("zero", NOW)
+    assert "No goals set for today" in said and "Pay the invoice" in said and "past their due day" in said
+    assert "Build it" in said and "waits on Write the spec (run)" in said and "Test it" not in said and "Agent's own" not in said

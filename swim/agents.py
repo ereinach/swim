@@ -196,12 +196,58 @@ def library(wid: str) -> list[dict]:
     return out
 
 
+EXTRAS = {  # skills installed on request, after Swim: `swim install <id>`, kept in `$SWIM_HOME/extras/<id>/`
+    "avalanche": "https://github.com/avalanche-run/avalanche/tree/main/skills/avalanche",
+}
+
+
+def extras_dir() -> Path:
+    return store.home() / "extras"
+
+
 def builtin() -> dict[str, Path]:
-    """The skills Swim brings itself, which every run gets beside the library, by id: `a2ui`, how to draw a surface
-    (surfaces.py). Not listed in the library; a skill of the library with the same id is read instead."""
+    """The skills every run of every workspace gets beside the library, by id: `a2ui`, how to draw a surface
+    (surfaces.py), and each extra the owner installed (`swim install avalanche`, how to build a workflow). Not listed in
+    the library and never ticked; a skill of the library with the same id is read instead."""
     from . import surfaces  # imported here: surfaces.py is not standard library only
+    root = extras_dir()
+    out = {p.name: p for p in sorted(root.iterdir()) if (p / "SKILL.md").is_file()} if root.is_dir() else {}
     home = surfaces.skill()
-    return {home.name: home} if home else {}
+    return {**out, home.name: home} if home else out
+
+
+def install_extra(xid: str) -> Path:
+    """Fetch an extra skill whole from its repo into `$SWIM_HOME/extras/<id>/`, kept in step daily (skillsync.py).
+    Raises ValueError when it is unknown or cannot be fetched whole."""
+    url = EXTRAS.get(xid)
+    if not url:
+        raise ValueError(f"no extra named {xid!r}; there are: {', '.join(EXTRAS)}")
+    owner, repo, _, ref, path = _page(url)
+    whole = _folder(owner, repo, ref, path)
+    if not whole:
+        raise ValueError(f"GitHub did not give {url} whole (it allows few calls an hour): try again later")
+    files = _adapt(_unzip(whole))
+    folder = extras_dir() / xid
+    with store.lock:
+        if folder.exists():
+            shutil.rmtree(folder)
+        _write(folder, files)
+    store.write_json(folder / ".source.json", {"url": url, "added": store.now(), "hash": digest(files)})
+    return folder
+
+
+def workflows() -> str:
+    """What every agent is told about building a workflow: with Avalanche, by its skill once installed; else to offer it."""
+    skill = extras_dir() / "avalanche" / "SKILL.md"
+    if not skill.is_file():
+        return """
+## Workflows
+When the owner wants to build or change a workflow (a process that must run the same way each time: fixed steps, checks, approvals, agent steps inside them), Avalanche, an open-source Python runtime for such workflows, is the way, and it is not installed here. Offer it: the owner runs `uv run swim install avalanche` once, from Swim's folder, and every agent then gets its skill. For one question to one model, or a one-off task, no workflow: just do it.
+"""
+    return f"""
+## Workflows
+When the owner wants to build or change a workflow (a process that must run the same way each time: fixed steps, checks, approvals, agent steps inside them), build it with Avalanche, an open-source Python runtime for such workflows. Use the `avalanche` skill first (`/avalanche`; if it is not among your skills, read `{skill}` and the references it points to). It goes in the project with `uv add 'avalanche-ai[agents]'`, or `uvx avalanche-ai@latest init` in an empty folder, which also copies the skill to `.agent/skills/`: Swim already gives it to you. For one question to one model, or a one-off task, no workflow: just do it.
+"""
 
 
 BUNDLED = Path(__file__).parent / "bundled" / "skills"
@@ -233,16 +279,39 @@ def seed_bundled() -> list[str]:
 
 
 PLUGIN = "swim"  # the library's skills reach Claude Code as a plugin of this name: `/swim:<id>`, or `/<id>`
+STANDARD = Path(".agents") / "skills"  # where a project keeps its skills for every agent (Codex, Antigravity, VS Code, `npx skills`)
 
 
-def plugin(wid: str) -> Path | None:
+def project_skills(cwd: Path | str | None) -> dict[str, Path]:
+    """The skills a project keeps in the standard place, `.agents/skills/`, in the folder an agent works in and each one
+    above it up to the repository's root (the nearest wins), by id. Claude Code reads only `.claude/skills/`, so Swim gives
+    it these through its plugin; Codex reads them itself. A skill `.claude/skills/` holds too is left to Claude Code."""
+    if not cwd:
+        return {}
+    here, out = Path(cwd), {}
+    for d in [here, *here.parents]:
+        for p in sorted((d / STANDARD).glob("*/SKILL.md")) if (d / STANDARD).is_dir() else []:
+            if p.parent.name not in out and not (here / ".claude" / "skills" / p.parent.name / "SKILL.md").is_file():
+                out[p.parent.name] = p.parent
+        if (d / ".git").exists():  # the repository's root (a worktree's is a file)
+            break
+    return out
+
+
+def plugin(wid: str, cwd: Path | str | None = None) -> Path | None:
     """The library of a workspace as a Claude Code plugin, loaded by each run (`--plugin-dir`), so that its skills are
-    real skills: the owner calls one with `/<id>`, the agent with its Skill tool. Each skill is linked, not copied
-    (copied where links are refused); the folder is made again only when the library changes. Kept in Zero's runs."""
-    lib = {**builtin(), **{s["id"]: Path(s["path"]).parent for s in library(wid)}}
+    real skills: the owner calls one with `/<id>`, the agent with its Skill tool. With them, Swim's own skills and the
+    project's in `.agents/skills/` (`project_skills`, from `cwd`, the folder the run works in): the project's win, then
+    the library's. Each skill is linked, not copied (copied where links are refused); the folder is made again only when
+    what it holds changes. Kept in Zero's runs: one per workspace, or one per working folder that has skills of its own."""
+    mine = project_skills(cwd)
+    lib = {**builtin(), **{s["id"]: Path(s["path"]).parent for s in library(wid)}, **mine}
     if not lib:
         return None
-    home = store.state_dir("zero") / "runs" / "skills" / re.sub(r"[^\w-]", "", wid) / PLUGIN
+    home = store.state_dir("zero") / "runs" / "skills" / re.sub(r"[^\w-]", "", wid)
+    if mine:  # two threads at once never remake each other's folder
+        home = home / "at" / hashlib.sha1(str(Path(cwd).resolve()).encode()).hexdigest()[:12]
+    home = home / PLUGIN
     made = {k: str(v) for k, v in sorted(lib.items())}  # what the folder was made from
     if store.read_json(home / "made.json") == made and all((home / "skills" / k / "SKILL.md").is_file() for k in lib):
         return home
@@ -262,9 +331,12 @@ def plugin(wid: str) -> Path | None:
 SLASH = re.compile(r"(?<![^\s(])/([A-Za-z0-9][\w.-]*)(?=[\s,.;:!?)]|$)")
 
 
-def called(wid: str, text: str) -> list[dict]:
-    """The library's skills a message calls by `/<id>`, in order. A `/word` that names no skill stays plain text."""
-    lib, out = {s["id"]: s for s in library(wid)}, []
+def called(wid: str, text: str, cwd: Path | str | None = None) -> list[dict]:
+    """The skills a message calls by `/<id>`, in order: Swim's own, the library's and the project's in `.agents/skills/`
+    (from `cwd`), as `plugin` gives them. A `/word` that names no skill stays plain text."""
+    lib = {**{k: _skill(p) for k, p in builtin().items()}, **{s["id"]: s for s in library(wid)},
+           **{k: _skill(p) for k, p in project_skills(cwd).items()}}
+    out = []
     for m in SLASH.finditer(text or ""):
         s = lib.get(m.group(1))
         if s and s not in out:
@@ -282,7 +354,7 @@ def _skill_roots(wid: str) -> list[Path]:
             + [p.parent for p in builtin().values()])
 
 
-def used(wid: str, aid: str, tool: str, inp: dict) -> dict | None:
+def used(wid: str, aid: str, tool: str, inp: dict, cwd: Path | str | None = None) -> dict | None:
     """Is this tool call the agent using a skill? Which one, as the owner is shown it: `{"id", "name", "path"}`, the path
     of its SKILL.md, or empty for a skill Swim cannot point to (a plugin's). The Skill tool, or a SKILL.md read."""
     if tool == "Skill":
@@ -294,6 +366,8 @@ def used(wid: str, aid: str, tool: str, inp: dict) -> dict | None:
         if plugin_ in ("", PLUGIN):
             mine = skills(get(wid, aid)["dir"] / "skills") if aid else []
             found = next((x for x in [*mine, *library(wid)] if x["id"] == sid), None)
+            if not found and sid in (here := project_skills(cwd)):  # the project's, in .agents/skills/
+                found = _skill(here[sid])
             if not found and sid in (own := builtin()):
                 found = _skill(own[sid])
             if not found and not plugin_ and (_claude_skills() / sid / "SKILL.md").is_file():
@@ -309,7 +383,9 @@ def used(wid: str, aid: str, tool: str, inp: dict) -> dict | None:
 def skill_text(wid: str, path: str) -> str:
     """A SKILL.md a reply used, for the owner to read; only one under where skills are kept."""
     p = Path(path).resolve()
-    if p.name != "SKILL.md" or not p.is_file() or not any(r.resolve() in p.parents for r in _skill_roots(wid) if r.exists()):
+    folder = Path(store.workspace(wid)["path"]).resolve()  # or a project's own, in .agents/skills/ (a thread's copy too)
+    mine = folder in p.parents and p.parent.parent.name == STANDARD.name and p.parent.parent.parent.name == STANDARD.parent.name
+    if p.name != "SKILL.md" or not p.is_file() or not (mine or any(r.resolve() in p.parents for r in _skill_roots(wid) if r.exists())):
         raise KeyError(path)
     return _text(p)
 

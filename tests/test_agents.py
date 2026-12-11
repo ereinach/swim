@@ -320,6 +320,54 @@ def test_bundled_skills_are_seeded_once(lambi):
     assert "triage-nda" not in {s["id"] for s in agents.library("zero")}
 
 
+def _avalanche_zip():
+    import io, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("SKILL.md", "---\nname: avalanche\ndescription: workflows\n---\nBuild workflows.\n")
+        z.writestr("references/getting-started.md", "uv add avalanche-ai\n")
+    return buf.getvalue()
+
+
+def test_avalanche_is_an_optional_install_for_every_workspace(lambi, monkeypatch):
+    """Not shipped: until `swim install avalanche`, agents are told to offer it; once installed, every run gets it."""
+    assert "avalanche" not in agents.builtin() and "swim install avalanche" in agents.workflows()
+    with pytest.raises(ValueError, match="no extra"):
+        agents.install_extra("nope")
+    monkeypatch.setattr(agents, "_folder", lambda *a: None)
+    with pytest.raises(ValueError, match="try again later"):
+        agents.install_extra("avalanche")
+    monkeypatch.setattr(agents, "_folder", lambda owner, repo, ref, path: _avalanche_zip()
+                        if (owner, repo, path) == ("avalanche-run", "avalanche", "skills/avalanche") else None)
+    folder = agents.install_extra("avalanche")
+    assert (folder / "references" / "getting-started.md").is_file() and (folder / ".source.json").is_file()
+    assert "avalanche" in agents.builtin() and "avalanche" not in {s["id"] for s in agents.library(lambi)}
+    assert (agents.plugin(lambi) / "skills" / "avalanche" / "SKILL.md").is_file()
+    assert [s["id"] for s in agents.called(lambi, "/avalanche a workflow that sorts my invoices")] == ["avalanche"]
+    assert str(folder / "SKILL.md") in agents.workflows() and "swim install" not in agents.workflows()
+    assert agents.used(lambi, "", "Skill", {"skill": "swim:avalanche"})["name"] == "avalanche"
+
+
+def test_a_project_skill_in_agents_skills_reaches_claude_code(lambi, tmp_path):
+    """A skill kept in the standard place, .agents/skills/, is given to Claude Code through the plugin, as Codex reads it."""
+    repo = tmp_path / "proj"
+    (repo / ".git").mkdir(parents=True)
+    work = repo / "app"
+    for d, name in ((repo, "deploy"), (work, "deploy"), (work, "triage"), (work, "native")):
+        (d / ".agents" / "skills" / name).mkdir(parents=True, exist_ok=True)
+        (d / ".agents" / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: at {d.name}\n---\n")
+    (work / ".claude" / "skills" / "native").mkdir(parents=True)  # Claude Code reads that one itself
+    (work / ".claude" / "skills" / "native" / "SKILL.md").write_text("---\nname: native\n---\n")
+    found = agents.project_skills(work)
+    assert set(found) == {"deploy", "triage"} and found["deploy"] == work / ".agents" / "skills" / "deploy"  # the nearest wins
+    assert agents.project_skills(tmp_path / "elsewhere") == {}
+    home = agents.plugin(lambi, work)
+    assert (home / "skills" / "triage" / "SKILL.md").is_file()
+    assert home != agents.plugin(lambi) and not (agents.plugin(lambi) / "skills" / "triage").exists()  # a folder of its own
+    assert [s["id"] for s in agents.called(lambi, "use /triage", work)] == ["triage"] and agents.called(lambi, "use /triage") == []
+    assert agents.used(lambi, "", "Skill", {"skill": "swim:triage"}, work)["path"] == str(work / ".agents" / "skills" / "triage" / "SKILL.md")
+
+
 def test_skills_from_a_repo_stay_in_step(lambi, monkeypatch):
     from swim import skillsync
     url = "https://github.com/acme/skills/tree/main/deck"

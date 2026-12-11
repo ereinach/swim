@@ -8,7 +8,7 @@ workspace.json; global, never per workspace):
   One line, one goal: `#kestrel` names its workspace, `+` a task of a backlog (one that is there, matched by its
   title, or a new one), `@` someone of People. Each goal is tied to a task of its workspace's backlog, due today.
 - The day is a record of Zero (`day`): its goals, each with its workspace, task and people, done or not, and the
-  check-ins. Zero's Main reads it on each turn (`for_agent`). The page "My day" (`#/day`) shows it, alone.
+  check-ins. Zero's Main reads it on each turn (`for_agent`), with what could come next from every backlog (`next_up`: due today, left from days before, ready or almost). The page "My day" (`#/day`) shows it, alone.
 - On the hour, while the owner is using Swim, a take-over shows the day's list and asks where they stand. It cannot
   be closed for `hold` seconds. What Swim found out by itself shows beside each goal (`progress`): its task done,
   its thread running or merged, a mail sent to the person. The answer is a check-in on the day.
@@ -723,30 +723,123 @@ def _speak(now: datetime, a: dict, seen: dict, goals: list[dict]) -> str:
 
 # ------------------------------------------------------------------- what Zero's Main reads
 
+NEXT_MAX = 8  # lines a list of the day gives Zero's Main at most: enough to choose from, never the whole backlog
+
+
+def readiness(wid: str, t: dict, tasks: dict[str, dict]) -> tuple[int, str]:
+    """How close a task is to being done or started, in words, and a rank (0 the closest): under way, its last
+    subtasks left, nothing to wait on, waiting on one task under way, waiting on others. `tasks`: its workspace's, by id."""
+    f = t["fields"]
+    left = [tasks[b] for b in f["blocked_by"] if b in tasks and tasks[b]["fields"]["status"] != "done"]
+    subs = [k for k in tasks.values() if k["fields"]["parent"] == t["id"] and not k["fields"]["plan"]]
+    done = sum(k["fields"]["status"] == "done" for k in subs)
+    words = []
+    if subs:
+        words.append(f"{done}/{len(subs)} subtasks done")
+    if f["status"] == "block":
+        words.append("blocked")
+    if left:
+        words.append("waits on " + ", ".join(f"{b['fields']['title']} ({b['fields']['status']})" for b in left))
+    if f["thread"]:
+        try:
+            run = store.get_thread(wid, f["thread"]).get("run") or {}
+            if run.get("started") and not run.get("stopped"):
+                words.append("its thread is running")
+        except KeyError:
+            pass
+    if f["status"] == "run":
+        rank = 0
+        words.insert(0, "under way")
+    elif subs and done and len(subs) - done <= 1 and not left:
+        rank = 0
+    elif not left and f["status"] != "block":
+        rank, words = 1, ["ready, nothing to wait on", *words]
+    elif len(left) == 1 and left[0]["fields"]["status"] == "run":
+        rank = 2  # almost ready: what it waits on is under way
+    else:
+        rank = 3
+    return rank, "; ".join(words)
+
+
+def next_up(now: datetime | None = None) -> dict:
+    """What the owner could do next, from every workspace: today's goals, the tasks due today, the ones left from
+    days before, and the closest to ready among the rest; each with how ready it is. No model: the facts Zero's Main
+    picks from when the owner asks what to do now."""
+    now = _now(now)
+    today = now.date().isoformat()
+    r = record(now.date())
+    goals = r["fields"]["goals"] if r else []
+    stars = {g["id"]: g["text"] for g in week_goals(now.date())}
+    links = _links(now)
+    taken = {g["task"] for g in goals if g["task"]}
+    out = {"goals": [], "due": [], "late": [], "ready": []}
+    for w in _slugs():
+        every = {t["id"]: t for t in records.find(w, "task")}
+        for t in every.values():
+            f = t["fields"]
+            if f["plan"] or f["kind"] != "task" or f["status"] == "done" or f["owner"] != "you":
+                continue
+            rank, how = readiness(w, t, every)
+            star = stars.get(links.get(t["id"], ""), "")
+            one = {"workspace": w, "task": t["id"], "title": f["title"], "due": f["due"] or "", "rank": rank, "how": how,
+                   "week": star, "times": f["postponed"]}
+            if t["id"] in taken:
+                out["goals"].append(one)
+            elif f["due"] == today:
+                out["due"].append(one)
+            elif f["due"] and f["due"] < today:
+                out["late"].append(one)
+            elif rank <= 2:
+                out["ready"].append(one)
+    out["late"].sort(key=lambda u: (u["rank"], u["due"]))
+    out["ready"].sort(key=lambda u: (u["rank"], u["due"] or "9999", -u["times"]))
+    out["due"].sort(key=lambda u: u["rank"])
+    return out
+
+
+def _next_line(u: dict) -> str:
+    return (f"- #{u['workspace']} {u['title']} (task {u['task']}"
+            + (f", due {u['due']}" if u["due"] else "") + (f", postponed {u['times']}×" if u["times"] else "")
+            + (f", for the week's goal: {u['week']}" if u["week"] else "") + ")" + (f": {u['how']}" if u["how"] else ""))
+
+
 def for_agent(wid: str, now: datetime | None = None) -> str:
-    """Today's goals and check-ins, for Zero's Main on each turn: it knows what the owner set out to do."""
+    """The owner's day, for Zero's Main on each turn: the goals they set, the week's, where they stood on the hour,
+    and what could come next (`next_up`), so "what is my next task today?" is answered from facts."""
     if wid != "zero":
         return ""
     now = _now(now)
     r = record(now.date())
-    if not r or not r["fields"]["goals"]:
-        return ""
+    goals = r["fields"]["goals"] if r else []
+    week = [f"- [{'x' if g['done'] else ' '}] {g['text']}" for g in week_goals(now.date())]
+    nxt = next_up(now)
+    how = {u["task"]: u["how"] for u in nxt["goals"]}
     stars = {g["id"]: g["text"] for g in week_goals(now.date())}
     lines = [f"- [{'x' if g['done'] else ' '}] {g['text']} (#{g['workspace']}, task {g['task']}"
              + (f", for the week's goal: {stars[g['goal']]}" if g.get("goal") in stars else "") + ")"
-             for g in r["fields"]["goals"]]
-    week = [f"- [{'x' if g['done'] else ' '}] {g['text']}" for g in week_goals(now.date())]
+             + (f": {how[g['task']]}" if how.get(g["task"]) else "")
+             for g in goals]
     checks = [f"- {c['at'][11:16]}: {c['text'] or '(no words)'}" + (f" (seen: {'; '.join(c['seen'])})" if c["seen"] else "")
-              for c in r["fields"]["checkins"][-6:]]
-    rv = r["fields"]["review"]
+              for c in (r["fields"]["checkins"][-6:] if r else [])]
+    rv = r["fields"]["review"] if r else None
     said = ""
     if rv:
-        texts = {g["id"]: g["text"] for g in r["fields"]["goals"]}
+        texts = {g["id"]: g["text"] for g in goals}
         said = (f"\nEvening review, {rv['at'][11:16]}: {rv['text'] or '(no words)'}"
                 + (f"\nCarried to {next_day(now).isoformat()}: " + "; ".join(texts[i] for i in rv["carry"] if i in texts) if rv["carry"] else "")
                 + ("\nPostponed: " + "; ".join(texts[i] for i in rv.get("postpone") or [] if i in texts) if rv.get("postpone") else "")
                 + ("\nLet go: " + "; ".join(texts[i] for i in rv["drop"] if i in texts) if rv["drop"] else ""))
-    return ("(From Swim, not the owner's words: the owner's goals for today, set in the morning box, and where they "
-            "said they stood on the hour. Keep them in mind; help them get there.)\n" + "\n".join(lines)
+    part = lambda title, us: (f"\n{title}:\n" + "\n".join(_next_line(u) for u in us[:NEXT_MAX])
+                              + (f"\n- … and {len(us) - NEXT_MAX} more" if len(us) > NEXT_MAX else "")) if us else ""
+    rest = (part("Due today, not among the goals", nxt["due"]) + part("Left from days before (past their due day)", nxt["late"])
+            + part("Ready or almost, in the backlogs (closest first)", nxt["ready"]))
+    if not (lines or week or rest or checks or said):
+        return ""
+    return (f"(From Swim, not the owner's words: the owner's day, {now.strftime('%A %Y-%m-%d %H:%M')}. Keep it in mind; "
+            "help them get there. When they ask what to do next, pick one or two from these, from the facts here: today's "
+            "goals still open first, then what is due today, then what was left from days before, favouring a task under way "
+            "or ready (nothing to wait on) over one that waits; name the week's goal it serves and say why in a line. Read a "
+            "task or its thread when you need more.)"
+            + ("\nToday's goals:\n" + "\n".join(lines) if lines else "\nNo goals set for today.")
             + ("\nThis week's goals:\n" + "\n".join(week) if week else "")
-            + ("\nCheck-ins:\n" + "\n".join(checks) if checks else "") + said)
+            + rest + ("\nCheck-ins:\n" + "\n".join(checks) if checks else "") + said)

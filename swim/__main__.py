@@ -1,6 +1,6 @@
 """Command line: `swim` starts the app, `swim app` opens it in a desktop window,
 `swim add <folder>` makes a workspace, `swim token` prints the link a remote browser signs in with,
-`swim browser install` gives a Swim on an always-on machine a browser of its own."""
+`swim install avalanche` adds an optional skill, `swim browser install` gives a Swim on an always-on machine a browser of its own."""
 from __future__ import annotations
 
 import argparse
@@ -34,6 +34,8 @@ def main() -> None:
     tok.add_argument("url", nargs="?", default="", help="the address it is reached at, e.g. https://box.tailnet.ts.net")
     own = sub.add_parser("browser", help="the server's own browser, where agents act when the desktop window is closed")
     own.add_argument("what", choices=["install", "check"], help="install: fetch its Chromium; check: open a page with it")
+    extra = sub.add_parser("install", help="add an optional skill every agent gets (avalanche: building workflows)")
+    extra.add_argument("what", choices=["avalanche"])
     args = parser.parse_args()
 
     from . import store
@@ -53,6 +55,15 @@ def main() -> None:
         from . import remote
         print(remote.link(args.url))
         print(f"The desktop window on another computer: swim app --server <this address> --token {remote.token()}", file=sys.stderr)
+        return
+    if args.command == "install":
+        from . import agents
+        store.init()
+        try:
+            folder = agents.install_extra(args.what)
+        except ValueError as why:
+            sys.exit(str(why))
+        print(f"Installed {args.what} in {folder}. Every agent gets it from its next turn; it is kept up to date daily.")
         return
     if args.command == "browser":
         from . import headless

@@ -277,7 +277,7 @@ History is the index: search it (grep the entries and digests) before anything e
 
 ## Resources attached to this workspace
 {resources}
-{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{terminal.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}
+{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{terminal.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}{agents.workflows()}
 ## How to reply
 - Write short, plain markdown for the owner. Lead with the outcome.
 - When the work has several steps, track it with a plan block. Resend the whole block every time it changes:
@@ -538,7 +538,7 @@ def start(wid: str, tid: str, port: int) -> dict:
         moved = [SWITCHED.format(runner=runner.NAME, ref=f"swim:thread/{wid}/{tid}")] if switched else []
         (runs / f"{stem}.in").write_text(
             "\n".join(m["text"] for m in pending if m.get("compact")) if squeeze else
-            "\n\n".join([*moved, *(_said(wid, m) for m in pending), *([kept] if kept else []),
+            "\n\n".join([*moved, *(_said(wid, m, cwd) for m in pending), *([kept] if kept else []),
                           *([AGAIN] if again else []), *([late] if late else []), *([goals] if goals else [])]), encoding="utf-8")
         add_dirs = []
         if t.get("branch"):  # the knowledge base and the history are outside the worktree
@@ -549,7 +549,7 @@ def start(wid: str, tid: str, port: int) -> dict:
         lib = None
         if "plugins" in runner.FEATURES:
             try:
-                lib = agents.plugin(wid)  # the skills library, as skills the owner calls with /<id>
+                lib = agents.plugin(wid, cwd)  # the skills library and the project's .agents/skills/, as skills the owner calls with /<id>
             except OSError:  # the agent still reads them from their files
                 lib = None
         servers = dict(eff["mcp"])  # the workspace's connections
@@ -625,7 +625,7 @@ def urgent(wid: str, tid: str) -> str:
             t["messages"][i].pop("now")
         t["run"]["sent"] = [*t["run"].get("sent", []), *now]
         store.save_thread(t)
-    said = "\n\n".join(_said(wid, t["messages"][i]) for i in now)
+    said = "\n\n".join(_said(wid, t["messages"][i], store.thread_dir(wid, t)) for i in now)
     return f"(From Swim: the owner wrote this while you were working. Take it into account from here on.)\n\n{said}"
 
 
@@ -667,11 +667,12 @@ def regenerate(wid: str, tid: str, model: str | None, port: int) -> dict:
     return start(wid, tid, port)
 
 
-def _said(wid: str, m: dict) -> str:
-    """An owner message as the agent reads it: its text, then the files attached to it, by path."""
+def _said(wid: str, m: dict, cwd: Path | None = None) -> str:
+    """An owner message as the agent reads it: its text, then the files attached to it, by path. `cwd`, where the agent
+    works, names the project's own skills."""
     asked = commands.asks([n for n in m.get("commands", []) if n not in (m.get("off") or [])])  # what the owner's !! commands ask for
     asked += [f"(From Swim: the owner calls the skill /{s['id']}. Invoke `{agents.PLUGIN}:{s['id']}` with your Skill tool and follow it"
-              f" for this message; if it is not among your skills, read `{s['path']}` and follow it.)" for s in agents.called(wid, m.get("text", ""))]
+              f" for this message; if it is not among your skills, read `{s['path']}` and follow it.)" for s in agents.called(wid, m.get("text", ""), cwd)]
     if m.get("keep"):  # Make it a thread, clicked in the quick bar (quick.py)
         asked.append(quick.ASK_KEEP)
     if m.get("voice"):  # said out loud in a voice session (voice.py)
@@ -1019,7 +1020,7 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
                                     store.save_thread(t)
                             else:
                                 try:
-                                    skill = agents.used(wid, store.get_thread(wid, tid).get("agent_id") or "", name, inp)
+                                    skill = agents.used(wid, store.get_thread(wid, tid).get("agent_id") or "", name, inp, cwd)
                                 except Exception:  # an agent gone: no worse than not saying
                                     skill = None
                                 if skill:  # a skill used is shown, and listed under the reply

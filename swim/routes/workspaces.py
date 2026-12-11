@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import sys
+import threading
+import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import runners
+from .. import pulse, runners
 from .. import access, cookiesync, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, mail, mcpcheck, people, permissions, pilot, settings, setup, store, terminal, usage
 from .common import PORT, DEV, fast, web_version, Text
 
@@ -73,9 +75,29 @@ def _quiet(read, wid: str) -> int:
         return 0
 
 
+STATE_FRESH = 1.0  # seconds an answer of /api/state is given again while nothing was announced (pulse.changed)
+_state_lock = threading.Lock()
+_state_kept: dict[bool, tuple[int, float, bytes]] = {}  # local or not -> (pulse.seq, when it was made, the answer)
+
+
 @router.get("/api/state")
 def state(request: Request):
+    """The rail and the settings every page holds. Every open window (the main one, the projector's, the phone) asks
+    for it at each change the pulse announces, at once: one answer is made and given to all of them, again until
+    something changes or STATE_FRESH passes (for what is not announced: a terminal ending, the usage)."""
     local = getattr(request.state, "local", True)
+    with _state_lock:  # the windows asking together wait for the one answer instead of each making it
+        seq, kept = pulse.seq, _state_kept.get(local)
+        if kept and kept[0] == seq and time.monotonic() - kept[1] < STATE_FRESH:
+            body = kept[2]
+        else:
+            made = time.monotonic()
+            body = _state(local).body
+            _state_kept[local] = (seq, made, body)  # seq as read before: a change made meanwhile makes it again
+    return Response(body, media_type="application/json")
+
+
+def _state(local: bool):
     out = []
     for ws in store.workspaces():
         every = store.thread_heads(ws["id"])  # no messages: the rail only counts

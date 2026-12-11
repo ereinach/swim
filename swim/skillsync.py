@@ -87,6 +87,11 @@ def routine(every: int = EVERY) -> threading.Event | None:
             if store.now()[:10] != (store.read_json(last) or {}).get("day"):
                 for ws in store.workspaces():
                     check(ws["id"])
+                for folder in sorted(agents.extras_dir().glob("*/SKILL.md")):  # `swim install`'s, outside any workspace
+                    try:
+                        sync(folder.parent, force=True)
+                    except Exception as exc:
+                        print(f"Skill {folder.parent.name} not synced: {exc}", file=sys.stderr)
                 store.write_json(last, {"day": store.now()[:10]})
             if stop.wait(3600):
                 return

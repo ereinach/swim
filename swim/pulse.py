@@ -13,12 +13,15 @@ GATHER = 0.1  # seconds a change waits for the ones that follow it, sent togethe
 
 _lock = threading.Lock()
 _listeners: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = []
+seq = 0  # how many changes were announced: an answer made since the last one may be given again (routes/workspaces.state)
 
 
 def changed(wid: str = "", thread: str = "") -> None:
     """Something a page shows changed: in this workspace ("" when it cannot be said), on this thread if on one.
     Called from any thread; costs nothing when no page listens."""
+    global seq
     with _lock:
+        seq += 1
         listeners = list(_listeners)
     for loop, queue in listeners:
         try:

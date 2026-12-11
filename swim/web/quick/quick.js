@@ -121,13 +121,16 @@ async function send() {
   if ((!text && !Q.files.length) || Q.sending) return;
   if (Q.files.some((f) => !f.id)) return alert('Wait for the files to finish uploading.');
   Q.sending = true;
+  goStop();
+  $('#qhint').textContent = 'Sending to Zero…';   /* at once: the server may take a moment to answer */
+  el.readOnly = true;
   const files = Q.files.map((f) => f.id);
   try {
     if (Q.t) await api(`/ws/zero/threads/${Q.t.id}/messages`, 'POST', { text, files });
     else Q.t = S.thread = await api(QBASE, 'POST', { text, files });
     el.value = ''; grow(el); clearFiles();
     await thread(true);
-  } finally { Q.sending = false; }
+  } finally { Q.sending = false; el.readOnly = false; $('#qhint').textContent = QHINT; }
 }
 $('#qask').onsubmit = (e) => { e.preventDefault(); guard(send); };
 
@@ -220,21 +223,30 @@ document.addEventListener('keydown', (e) => {
    Before a conversation starts, what is typed is also looked for across Swim (workspaces, threads, people, tasks,
    knowledge files; quick.find, no model). Enter opens the one chosen in the main window; ↑↓ choose, and the last
    line, or ⌘Enter, asks Zero. Once a conversation is on, the box only talks to Zero. */
-const G = { items: [], sel: 0, seq: 0, timer: 0 };
+const G = { items: [], sel: 0, seq: 0, timer: 0, busy: false, again: false };
+const GO_WORDS = 6;   /* past six words it is a sentence for Zero: no name is that long, so nothing is looked for */
 const G_KIND = { workspace: 'Workspace', thread: 'Thread', person: 'Person', task: 'Task', file: 'File' };
 const goOn = () => !$('#qgo').hidden;
+/* One search at a time: while one runs, what is typed waits for it, then only the latest is looked for. A search
+   per key, all at once, kept the server busy long enough to hold back the message sent with Enter. */
 function goLook() {
   clearTimeout(G.timer);
   const q = $('#say').value.trim();
-  if (!q || (Q.t && Q.t.messages.length)) { G.items = []; return goDraw(); }
+  if (!q || q.split(/\s+/).length > GO_WORDS || Q.sending || (Q.t && Q.t.messages.length)) { G.seq++; G.items = []; return goDraw(); }
+  if (G.busy) { G.again = true; return; }
   G.timer = setTimeout(async () => {
     const seq = ++G.seq;
+    G.busy = true;
     const got = await api(`${QBASE}/find?q=${encodeURIComponent(q)}`).catch(() => ({ found: [] }));
-    if (seq !== G.seq || $('#say').value.trim() !== q) return;   /* typed on meanwhile */
+    G.busy = false;
+    if (G.again) { G.again = false; return goLook(); }
+    if (seq !== G.seq || $('#say').value.trim() !== q) return;   /* typed on, or sent, meanwhile */
     G.items = got.found; G.sel = 0; G.chosen = false;
     goDraw();
-  }, 90);
+  }, 150);
 }
+/* Enter sent the message: what is being looked for no longer matters. */
+function goStop() { clearTimeout(G.timer); G.seq++; G.again = false; G.items = []; G.chosen = false; goDraw(); }
 function goDraw() {
   const q = $('#say').value.trim(), box = $('#qgo');
   box.hidden = !G.items.length;
@@ -268,7 +280,6 @@ $('#say').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     if (goOn() && !cmd && G.chosen) return goPick(G.sel);   /* Enter opens a match only once one was chosen with ↑↓ */
-    G.items = []; G.chosen = false; goDraw();
     guard(send);
   }
 });
