@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from . import books, mail, records, regimes, steps, store
+from . import books, chats, mail, records, regimes, steps, store
 
 WHO = "Intake"
 MODEL = "haiku"  # a mail is a small job, and there are many: the quick model. A file is read on the workspace's own.
@@ -248,7 +248,7 @@ def one(wid: str, mk: str) -> dict:
     """Read one mail now, by its message key, whatever the playhead: what the step made of it (`kind`), how many
     attachments it read (`files`), and what was kept (`invoice`, `known` or `none`). KeyError when there is no such mail."""
     m = mail._box(wid)["messages"].get(mk) or next((x for x in mail._box(wid)["messages"].values() if x["key"] == mk), None)
-    if not m:
+    if not m or not chats.allowed(wid, m):  # a chat message outside the workspace's span (chats.py)
         raise KeyError(mk)
     ws, said = store.workspace(wid), []
     got, out, files = _read(wid, ws, mail.about(ws), m, said)

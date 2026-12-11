@@ -1,6 +1,6 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="design/logo/swim-dark.gif"><img src="design/logo/swim.gif" alt="Swim" height="100"></picture></p>
 
-<h3 align="center">Run all your projects with AI agents, and stay the one who decides.</h3>
+<h3 align="center">An agentic suite to manage different projects and businesses with calm and clarity.</h3>
 
 <p align="center">
 Swim is an open-source home base for people who juggle several projects at once. Each project gets its own agents,<br>
@@ -13,7 +13,7 @@ its own memory and its own inbox, and they all live together in one calm window 
 <img src="https://img.shields.io/badge/runs-on%20your%20machine-informational" alt="Runs on your machine">
 </p>
 
-<p align="center"><img src="docs/images/reply.svg" alt="A thread in Swim: the agent's reply holds a plan, a tradeoff and a Go ahead button; the projector beside it shows the page it built" width="880"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/thread-dark.png"><img src="docs/images/thread-light.png" alt="A thread in Swim: the agent's reply holds its checks and a tradeoff to decide; the projector beside it shows the page it built" width="880"></picture></p>
 
 ---
 
@@ -127,6 +127,26 @@ where you left off.
   your receipts, but every sum is done by plain code, so the numbers add up.
 - **Your machine, your keys.** Swim runs on your own computer, with your own accounts and subscriptions, and each
   workspace can only use the accounts you've ticked for it.
+
+## See it
+
+Every screenshot here is of a made-up world (four small projects, invented people), never of anyone's real data.
+`scripts/screenshots.py` builds it and takes them again.
+
+<table>
+<tr>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-dark.png"><img src="docs/images/inbox-light.png" alt="Zero's Home: mail, WhatsApp and LinkedIn in one list, what needs you first" width="100%"></picture><br><b>One inbox.</b> Mail, WhatsApp and LinkedIn together, what needs you first.</td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png"><img src="docs/images/dashboard-light.png" alt="Zero's dashboard: a Game of Life board of the week, one row per project" width="100%"></picture><br><b>Your week, per project.</b> Where your time went, and the agents'.</td>
+</tr>
+<tr>
+<td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/calendar-dark.png"><img src="docs/images/calendar-light.png" alt="The calendar: the week's events of every project, and the tasks due" width="100%"></picture><br><b>One calendar.</b> Your events, your agents' follow-ups, what is due.</td>
+<td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/people-dark.png"><img src="docs/images/people-light.png" alt="A person's page: what we know about them, and the timeline of exchanges" width="100%"></picture><br><b>People.</b> What you know about someone, and every exchange, across projects.</td>
+</tr>
+<tr>
+<td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/knowledge-dark.png"><img src="docs/images/knowledge-light.png" alt="Knowledge: an index page pointing to the passages of calls and threads" width="100%"></picture><br><b>Knowledge.</b> Index pages that point to the source, never a copy of it.</td>
+<td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.png"><img src="docs/images/phone-light.png" alt="The phone app: a thread with the agent's questions to answer with a tap" width="60%"></picture><br><b>On your phone.</b> Read, answer, tap a card.</td>
+</tr>
+</table>
 
 ## A day with Swim
 

@@ -14,6 +14,7 @@ def desk(monkeypatch):
     asked, stop = [], threading.Event()
     desk = {"asked": asked, "page": lambda cmd: {"url": "https://portal.example", "parts": []}}
     monkeypatch.setattr(pilot, "_seen", time.time())
+    monkeypatch.setattr(pilot, "_held", {})  # no thread of an earlier test holds the browser
 
     def loop():
         while not stop.is_set():
@@ -97,3 +98,42 @@ def test_the_phones_hands_are_the_owners_and_what_is_done_is_kept(home, desk):
     pilot.act("phone", {"do": "view"})
     log = pilot.activity("phone")
     assert [(l["who"], l["do"]) for l in log] == [("you", "tap"), ("agent", "click")]
+
+
+def test_one_thread_at_a_time_holds_the_browser(home, desk, monkeypatch):
+    a, b = store.create_thread("zero", "Registry filing"), store.create_thread("zero", "Mail routing")
+    monkeypatch.setattr(pilot, "QUEUE", 0.3)
+    pilot.act("zero", {"do": "read"}, a["id"])
+    assert pilot.holding("zero") == a["id"]
+    with pytest.raises(pilot.Busy, match="Registry filing"):  # the other thread is told who holds it, and nothing is done
+        pilot.act("zero", {"do": "open", "url": "https://dash.example"}, b["id"])
+    assert [c["do"] for c in desk["asked"]] == ["read"]
+    pilot.act("zero", {"do": "read"})  # the owner is never held
+    pilot.release("zero", a["id"])  # its turn ended
+    assert pilot.act("zero", {"do": "read"}, b["id"])["url"] == "https://portal.example"
+    assert pilot.holding("zero") == b["id"]
+    monkeypatch.setattr(pilot, "HOLD", 0)  # idle long enough: free again
+    time.sleep(0.01)
+    assert pilot.holding("zero") == ""
+    pilot.release("zero", b["id"])
+
+
+def test_the_page_is_told_which_thread_holds_the_browser_and_when_it_changes(home, desk, monkeypatch):
+    """The projector must not navigate a pane an agent drives (web/projector.js): it learns who holds it from /api/state,
+    and the pulse tells it when that changes."""
+    from fastapi.testclient import TestClient
+    from swim import pulse
+    from swim.server import app
+    told = []
+    a = store.create_thread("zero", "Registry filing")
+    monkeypatch.setattr(pulse, "changed", lambda wid="", thread="": thread or told.append(wid))  # the workspace's, not a thread's
+    assert pilot.held("zero") is None
+    pilot.act("zero", {"do": "read"}, a["id"])
+    assert pilot.held("zero") == {"tid": a["id"], "title": "Registry filing"}
+    assert told == ["zero"]  # taken: announced once
+    pilot.act("zero", {"do": "read"}, a["id"])
+    assert told == ["zero"]  # still the same thread's: nothing new to say
+    zero = next(w for w in TestClient(app).get("/api/state").json()["workspaces"] if w["id"] == "zero")
+    assert zero["browser"] == {"tid": a["id"], "title": "Registry filing"}
+    pilot.release("zero", a["id"])
+    assert pilot.held("zero") is None and told == ["zero", "zero"]  # freed: announced

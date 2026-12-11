@@ -85,7 +85,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   item against the backlog, and one that repeats a task there amends it instead). One decision, one card: when two cards of a reply offer the same choice
   (their options' labels, normalized, half of the smaller card's in the other), `one_card` draws only the more specific,
   `CHOICES` from basic to specific (questions, tradeoff, compare; one entry per kind), the first of two alike; of a
-  questions block only the question that repeats goes. No model; the text stays, the trace is `merged` on the message. Kept on the
+  questions block only the question that repeats goes. No model; the text stays, the trace is `merged` on the message. A reply's
+  decision cards wait for each other (`web/held.js`): an answer is held in the browser while another card of the same reply is open,
+  the last sends them all as one message, Send now sends early, and a message typed in the box takes them along. Kept on the
   message; `web/blocks.js` draws them, and `why` on a thread (`blocks.why`, set when a turn ends: reply, blocked, lock, waiting, error) is one icon left of its title in the lists (`whyIcon`, `web/inbox.js`), and the cards Swim makes itself: files changed (`changed` on a message, from
   `store.changes`), the session limit (`limit` on a thread) and an error (`failed`), both carried on by
   `agent.limit_routine`, and context almost full (compacted in place, `agent.compact`: Claude Code's `/compact` alone as the turn's prompt,
@@ -256,7 +258,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   click that looks final (Submit, Pay, Send…, a submit button that is no step of the form, `STEP` in page.js, or Enter outside a search field) is put to the owner as an approval in the thread, whatever the
   preferences; a password field is never typed in. Told to the agents of a workspace with the Administration panel; the others
   are told only open, read, shot and `console` (`pilot.dev_prompt`), to check a page they build. `console` gives what the page
-  wrote in its console since it loaded (kept per pane by `desktop/annotate.js`, `watch`), and every page answer carries its `errors`.
+  wrote in its console since it loaded (kept per pane by `desktop/annotate.js`, `watch`), and every page answer carries its `errors`. One thread at a time holds a workspace's browser (`_take`, until its turn ends); the page is told which (`held`, in
+  /api/state, pulsed when it changes): meanwhile the projector navigates the pane only by the owner's own hands, never by itself
+  (a place's tab restored, a site a reply projected, the pilot's own `open` shown: `auto` in `web/projector.js`), and names the thread in its bar.
   With the desktop window closed, the pilot acts in the server's own browser instead (`swim/headless.py`: Chromium through
   Playwright, optional, `swim browser install`; one worker thread, one profile per workspace). What runs in a page, `look`
   and `touch`, is one file for both browsers, `swim/page.js`.
@@ -299,9 +303,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/mail.py`: mail in the Inbox, opt-in in projects. Zero shows what no other workspace takes, minus its OUT filters
   (`out` on a filter), proposed by a step from Filter out on a conversation and refined by the owner's comments. Fetches the ticked Gmail and Outlook accounts through
   Composio's API (no model), shows what a contact, a reply or an IN filter (records type `filter`) lets in,
-  and runs the nightly triage, from a playhead (where the last one stopped; a backfill goes further back): a step proposes filters for mail about the workspace's subject (`mail_about`, its project.md;
-  it asks the owner when it cannot tell), Python tests them, the owner sorts the cards, with a comment if they like:
-  comments are read by every sort and compacted into lessons by a step when they grow (`runs/mail/lessons.json`).
+  and has a shared mailbox placed by the router after each fetch (routing.py; the rules it learns, mailrules.py). What a
+  workspace is about (`about`: `mail_about`, its project.md, the other readers) is what the steps sort by. The owner's
+  comments on Filter out are read by every OUT proposal and compacted into lessons by a step when they grow (`runs/mail/lessons.json`).
   What was read on the service shows as read, and what the owner opens here is marked read there (Mark as unread too);
   archiving a conversation archives it there too.
   The Home list has Gmail's tabs as panels (`MAIL_PANELS`, from its category labels; Outlook's Focused inbox gives Other, each of the owner's own Gmail labels one more): Primary shows the threads, the rest only
@@ -310,13 +314,35 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   once (`mail.fetch`; the routine fetches an account when it is stale), read and archived once, as on the service. A
   workspace's box is the accounts it ticks put together (`_box`, shared: never change it; write through `_change`).
   The bodies are apart, in Zero's `runs/mail/bodies/<day>.json` (read them through `mail.body(m)`). A workspace's
-  `runs/mail/box.json`, as kept before, is merged into its accounts' files when found (`_adopt`). Its triage, lessons
-  and the messages kept whole stay in its own `runs/mail/`, never committed.
+  `runs/mail/box.json`, as kept before, is merged into its accounts' files when found (`_adopt`). Its `triage.json`
+  (what the owner said does not belong there, the fetch's state), lessons and the messages kept whole stay in its own `runs/mail/`, never committed.
   Mail has its own lock (`mail.lock`), never `store.lock`: a fetch rewrites large files and keeps no thread waiting.
   The Inbox is kept while what it is made from does not change (`_made_from`: the stats of its accounts, the filters,
   People, routing, the workspaces); the rail and focus read it without waiting (`mail.ready`), made again in the background.
-  `web/mail.js` draws the rows, the mail page and the modal. The Home list asks only the panel on screen, a page of
+  `web/mail.js` draws the rows, the mail page and the Filter out modal. The Home list asks only the panel on screen, a page of
   it at a time (`GET …/mail?panel=&limit=`, `more`; `limit=0` for the status alone).
+- `swim/mailrules.py`: Zero the mailman, the mail rules it keeps without asking. After the router's step places
+  conversations of a mailbox (`routing.place`), a step writes the rule (an IN filter of that workspace) that would have
+  placed each, and Python tests it on the mail held (`test`: catches it, agrees with every placement before, the owner's
+  and the step's, and with what they turned down, not most mail); one that passes is kept, `created.by` "Zero" (`MAKER`),
+  one that fails is dropped. Behind the owner's Right or Fix (`routing.fix` → `fixed`): a rule that caught the conversation
+  where it does not belong is revised by the same step, or removed. Mail only, never a chat channel (`routing.web`). What it
+  made, revised or removed is logged in Zero's `runs/mailrules.json`; `week` is the card above Zero's Inbox, shown until
+  dismissed (`seen`), `every` the list of every workspace's rules in Zero's Preferences → Mail & calls, `edit` the owner's
+  change, tested the same way and refused with why. Routes in `routes/mailrules.py` (the owner's; Zero's agent reads);
+  `web/mailrules.js` draws both. Background work off under pytest: tests call `learn` and `fixed` with the step faked.
+- `swim/solicit.py`: the solicitation policy, the one thing that acts on the owner's mailbox by itself, off until the owner
+  ticks a mailbox in Zero's Preferences → Mail & calls (`turn`). Each workspace has "looking for" lines (`<ws>/.swim/solicit.json`,
+  each ending on `until` or with its backlog `task`, `alive`), edited in its Preferences. After each fetch (`soon`, from
+  `mail.fetch`), from a playhead never before the day it was turned on, the mail of strangers (`_strangers`: not in People, not
+  written to per directory.py, not in a conversation the owner wrote in, not kept) is sorted once per sender by one step (`judge`:
+  transactional, lead, newsletter, cold, unsure, a confidence and the line it answers); Python does the rest (`_act`): under `SURE`
+  the owner is asked (Solicitation / Not a solicitation, `answer`); a line answered lets the sender in with an IN filter there,
+  turned off when the line ends; a newsletter is listed during the `TRIAL`, then unsubscribed by RFC 8058 one-click only
+  (`one_click`, `unsubscribe`: one POST, https, a public host, no redirect); a cold email is marked as spam only when the service's
+  contacts could be read (`contact` on each service of mailboxes.py) and it is not in them, else listed. Never deleted, cold mail
+  never unsubscribed. Kept in Zero's `runs/solicit/state.json` with a log (`undo` a spam, `keep` a sender), its routes the owner's
+  for every change (`routes/solicit.py`); `web/solicit.js` draws it. Mail only, never a chat channel.
 - `swim/mailsort.py`: the Inbox sorted (`mail.sort`) in worker processes, one per core to spare (`cores`), each workspace
   always on the same one, at a lower priority: a sort never holds the server's interpreter. A worker ends once its server is
   gone (`_orphan`). On once the server starts it;
@@ -338,7 +364,17 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   above a workspace's pages, each with its logo; a click goes to Settings → Apps, or to the workspace's Preferences for its own sign-in. The machine too: a process the kernel of a Swim server stopped for lack of memory (`memory`, from the server's memory watch, `$SWIM_HOME/memory.json`), said in every workspace until the owner dismisses it.
 - `swim/routing.py`: which workspaces a conversation of a shared account (a mailbox ticked in several, or Zero's session
   granted to others) goes to: their filters, then the contact rule (someone linked to one of them), then one step for what is
-  ambiguous; the owner's Right or Fix wins and teaches a filter. Zero takes all the others leave, but for its OUT filters; mail.reason asks it.
+  ambiguous, and for recent mail from someone unknown (`stranger`: Primary, the last `RECENT` days) (its `why` kept); the owner's Right or Fix wins, and Zero revises the rule behind it (mailrules.py). Zero takes all the others leave, but for its OUT filters; mail.reason asks it.
+  A conversation's page says why it is in each workspace (`where`: `shown`, the rule itself when one placed it) and Fix is one click: a chip per
+  workspace that reads the account, on where it shows (`at`), toggled at once (`mailPlaced` in `web/mail.js`).
+- `swim/chats.py`: chat channels (a web session of Zero's granted to projects: LinkedIn's messages, WhatsApp), placed
+  message by message by one step alone, no filter nor contact rule (routing.py hands them over: `place`, `fix`, `where`,
+  `reason`). The step reads the new messages (the NEW last of each conversation; older ones not seen stay in Zero) with the
+  few before them, what each workspace is about and People's links as context, and says per message the projects or none,
+  and why; it may join an earlier message to an exchange. Kept per message in Zero's `runs/routing/<service>-chats.json`.
+  A project sees only its span (`only`): the Inbox row, the conversation page (`whole`, read from the session, never
+  copied), a message, a `swim:mail/` pointer, intake. Zero sees all, and its Inbox shows what no project took. Right/Fix
+  sets the latest exchange (`_last_run`); `mail.candidates` learns no filter from a chat. No step when no project reads it.
 - `swim/weekly.py`: each person's week of exchanges, one or two lines in their People timeline (source `week`), written by
   a step, one entry of `CHANNELS` per channel: LinkedIn, mail, recorded calls.
 - `swim/calls.py`: recorded calls (Granola first; one entry of `PROVIDERS` per recorder). A recorder is personal:
@@ -439,6 +475,13 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   the message (`emails`). `web/compose.js` draws it as a card edited in place (edits kept in the browser until it goes); the
   owner saves it as a draft in a mailbox or sends it (`POST …/emails`, never an agent), through mail.py's services
   (`compose`, `draft`; a `reply:` goes into its conversation).
+- `swim/shop.py`, `web/shop.js`: `product` blocks, things to buy an agent found, one block each, grouped by the title after the
+  block's name. The agent writes the facts as it read them (price, size, link, rating, delivery, `seen`: when and where the price
+  was read, never live); Swim works out the rest in Python (the amount and currency, the size in grams, millilitres or units, the
+  price per 100 g, 100 ml or unit, the best value of each group among those measured alike, the delivery day, an Amazon link's
+  ASIN and domain). Kept on the message as `products`. A group of one is a card; several are a comparison, sorted in the page and
+  chosen from (a decision card, slot `shop<n>` in held.js). Open and Add to cart (Amazon's own `gp/aws/cart/add.html` address,
+  several picks in one cart) go to the workspace's browser, where the owner's synced cookies sign them in (`openBrowser`).
 - `web/post.js`: a `post` block, a text an agent wrote for the owner to publish (a LinkedIn post, a tweet), its site after the
   block's name: md() draws it as a card whose plain text is edited in place (kept in the browser by the text as written), copied, with its length against the site's limit (`POST_MAX`).
 - `web/newmail.js`: Cmd+M, a sheet for a new email the owner writes themselves, no thread (`compose.write`, `POST /api/ws/<id>/emails`, never an agent's). Also Cmd+N (new thread), Cmd+P (projector), Cmd+Shift+P (browser tab), in `web/shortcuts.js`.
@@ -567,6 +610,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   after a check that no published Markdown links into it, a scan for the words in `~/.swim/publish-blocklist` (outside the
   repository: the list names what is private) and for secrets, then the tests. `--push` pushes it: the owner's Push of
   `main` from the branch menu sets off the habit that runs it (`branch.pushed`). Standard library only.
+- `scripts/screenshots.py`, `scripts/demo/world.py`: the README's screenshots, taken on a made-up world (four projects, people, threads, mail) in a throwaway home with no agent and no account, light and dark; refused when a page holds a word of the publish blocklist. Keep the world up to date as Swim grows.
 - `tests/`: run with `uv run pytest`. The desktop app's tests are Node's (`tests/desktop/*.test.js`, `node --test`), run by
   `tests/test_desktop.py` when Node is there; their fixtures are in `tests/fixtures/`.
 

@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, connect, consulted, contribute, day, guardian, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, store, surfaces, terminal, titles, usage
+from . import agents, auth, backlog, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, connect, consulted, contribute, day, guardian, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -266,6 +266,7 @@ Swim state for this workspace: {ws['path']}/.swim/
 The owner's mailboxes, recorded calls, calendars and other outside services serve all their projects and their life. A workspace gathers from them what it needs; it does not own them, and nothing in them is out of place for being unrelated to this project.
 - Read from them, filter what you read, and send through them when the owner asks.
 - Never organize them: no archiving, labelling, moving, marking read, deleting, or setting rules there. Making something new for the work (a Drive folder for the project's files) is not organizing them. Do it only when the owner explicitly asks for that very change, and never suggest it as a way to tidy them around this project.
+- One exception, the owner's: under a solicitation policy they wrote and turned on for a mailbox, Swim itself (its own routine, never an agent's tool call) may unsubscribe from a newsletter by its one-click link and mark a cold email as spam, within that policy's guards. Everything else stays as it was, and you still never organize the accounts yourself.
 {"- The owner runs this workspace in Chaotic evil: nothing is put to them, so hold to this yourself." if settings.effective(ws)["permission_mode"] == "evil" else "- Swim puts each such call to the owner, one at a time, whatever the tool preferences say."}
 
 {knowledge}
@@ -394,6 +395,7 @@ Can I guess where you are from the sound of your video?
   - `person`: someone the reply is about who should be in People: `name:`, `company:`, `role:`, `emails:`, `linkedin:`, then a note on why. Swim says whether People has them already; the owner adds or links them with a click.
   - `compare` with a title: options side by side, a markdown table with one row per option, its name first; mark yours `(recommended)`. The owner sorts it and picks one, which comes back to you as a message.
   - `revise` with a title: a text before and after, change by change. The text that stays is written as is; each change is `<<<`, the old lines, `===`, the new lines, `>>>`, each mark on its own line. The owner accepts or turns down each change, and their choices come back to you: then apply them.
+  - `product` with a group after the block's name: something to buy you found, one block per product, its lines `name:`, `price:` (with its currency, `52.53 CAD`), `size:` (`1 kg`, `2 × 500 ml`, `60 capsules`), `link:`, `image:` (the product's picture), `rating:` (`4.5 (1,203)`), `delivery:` (`Prime, Fri Dec 12`), `store:`, `seen:` (the day and where you read the price, `2026-12-10 web search`: never present a price as live), `why:` (one line), `pick: yes` on the one you recommend. Swim works out the price per 100 g, 100 ml or unit, the best value, the delivery day and, for an Amazon link, its add-to-cart button: never write them yourself. Products under the same group are drawn as one comparison the owner sorts and chooses from; a group of one is a card. Give each need its own group (`product Taro powder`, `product Protein powder`).
   - `chart` with a title: data drawn by Swim, in the page's colours, enlarged in the projector. A `type:` line (`bar`, `line`, `hbar`), then CSV: a header row, the first column the labels, one column per series.
 ```chart Sales by month
 type: bar
@@ -1168,6 +1170,11 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     """The turn is over: its reply becomes a message. `model` wrote it; `at` is the session's last entry.
     `why` says what the owner is needed for when the turn itself knows (blocks.WHY): "error" or "lock"."""
     before = store.get_thread(wid, tid)
+    try:
+        from . import pilot
+        pilot.release(wid, tid)  # the browser is free for the workspace's other threads
+    except Exception:
+        pass
     name, aid, since = who(before), before.get("agent_id") or "", (before.get("run") or {}).get("learn") or {}
     body, tasks = parse_plan(text)
     body, achieved = parse_archive(body)
@@ -1200,6 +1207,9 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     if more.get("contacts"):
         more["contacts"] = cards.known(more["contacts"])
     asks |= more
+    body, goods = shop.parse(body)  # products found to buy: cards, compared by group, with what Swim works out
+    if goods:
+        asks["products"] = goods
     merged = blocks.one_card(asks)  # one decision, one card: a choice offered twice is drawn once, the more specific card
     try:
         body, drawn = surfaces.parse(body)  # interfaces drawn as A2UI, which the owner fills in and answers

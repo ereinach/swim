@@ -49,9 +49,9 @@ if (WIN_API) {
         if (same && S.route) { PS.place = null; projArrive(); projector(); }   /* already there: lands again, the place was exposed now */
       }
       if (m.reload && !(typeof AN === 'object' && AN.on)) { location.reload(); return; }
-      if (m.project) { const p = projFind(shownThread(), m.project); if (p) openProjection(p); }
+      if (m.project) { const p = projFind(shownThread(), m.project); if (p) openProjection(p, !!m.auto); }
       else if (m.tab) newTab();
-      else if (typeof m.browse === 'string') openBrowser(m.browse || undefined);
+      else if (typeof m.browse === 'string') openBrowser(m.browse || undefined, !!m.auto);
       if (m.option) annotateOption(m.option);   /* Option held in the main window (annotate.js) */
     }
     if (PROJ_ROLE === 'main') {

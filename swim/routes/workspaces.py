@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from .. import runners
-from .. import access, cookiesync, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, mail, mcpcheck, people, permissions, settings, setup, store, terminal, usage
+from .. import access, cookiesync, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, mail, mcpcheck, people, permissions, pilot, settings, setup, store, terminal, usage
 from .common import PORT, DEV, fast, web_version, Text
 
 router = APIRouter()
@@ -33,7 +33,7 @@ class WorkspacePatch(BaseModel):
     off: list[str] | None = None  # the parts switched off in it (store.PARTS)
     general: list[str] | None = None  # the general specialists and skills ticked here (store.general)
     people: bool | None = None  # whether its agents reach the address book (store.people_on)
-    mail_about: str | None = None  # what mail belongs in it: the triage sorts by it (mail.about)
+    mail_about: str | None = None  # what mail belongs in it: the router sorts by it (mail.about)
     guardian: dict | None = None  # when it steps in, and why the owner turned it on (guardian.py)
     accountability: dict | None = None  # the day's goals, the hourly take-over and the guardian's voice: Zero's only (day.py)
 
@@ -86,6 +86,7 @@ def state(request: Request):
                     "working": sum(1 for t in threads if agent.running(t)),
                     "busy": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
                     "runs": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
+                    "browser": pilot.held(ws["id"]),  # the thread driving its browser: the projector leaves it be
                     "asking": sum(1 for t in threads if permissions.pending(t)),
                     "asked": [a["id"] for t in threads for a in permissions.pending(t)],  # chime.js: a new one rings
                     "shortcuts": terminal.shortcuts(ws), "terminals": terminal.listing(ws["id"]),

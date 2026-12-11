@@ -32,6 +32,7 @@ body.resizing iframe { pointer-events: none; }
 #projtabs button .x.pin svg, #projacts #projpin svg, #projacts #projmark svg { width: 13px; height: 13px; }
 #projacts #projpin.on, #projacts #projmark.on { color: var(--ac); }
 #projacts #projmark.on svg path { fill: currentColor; }   /* bookmarked: the ribbon filled */
+#projacts a.projheld { color: var(--ac); max-width: 220px; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 32px; }   /* an agent drives this browser (pilot.py held) */
 button.file.proj.art { border-color: var(--ac); }
 .artb { flex: 0 0 auto; display: inline-flex; align-items: center; margin-left: 6px; color: var(--ac); vertical-align: middle; }   /* in the lists: the thread has artefacts */
 .artb svg { width: 12px; height: 12px; }

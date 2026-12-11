@@ -600,7 +600,9 @@ async function send(text) {
       if (wid === 'zero' && r.page === 'zero') { M.chat = t.id; localStorage.setItem('m:chat', t.id); location.hash = '#/chat'; }
       else { M.pick = wid; localStorage.setItem('m:pick', wid); location.hash = `#/w/${wid}/t/${t.id}`; }
     } else {
-      await api(`/ws/${r.wid}/threads/${r.arg}/messages`, 'POST', { text, files });
+      const own = S.thread && S.thread.id === r.arg ? S.thread : null;   /* the answers its cards hold go along (held.js) */
+      await api(`/ws/${r.wid}/threads/${r.arg}/messages`, 'POST', { text: heldWith(own, text), files });
+      heldClear(own);
       clearBox(key);
       await thread(false);
       $('#main').scrollTo({ top: $('#main').scrollHeight, behavior: 'smooth' });

@@ -90,6 +90,16 @@ function detach() {
 /* A meeting that left the screen floats in a small window of its own (mini.js); closed, Swim shows it again. */
 /* A pane whose page is gone (the window closed, its panes closed with it): Electron then gives it no webContents at all. */
 const alive = (v) => !!v && !!v.webContents && !v.webContents.isDestroyed();
+/* A pane whose page is gone, out of the lists: the next show makes a new one rather than adding a dead view to a window. */
+function forget(v) {
+  for (const [wid, x] of views) if (x === v) views.delete(wid);
+  if (mini.holds(v)) mini.stop();
+  if (view === v) {
+    if (shown && v.at && !v.at.isDestroyed()) { try { v.at.contentView.removeChildView(v); } catch { /* already out */ } }
+    view = null; shown = false;
+  }
+  v.at = null;
+}
 function afloat(v) {
   if ((v === view && shown) || !alive(v) || ![...views.values()].includes(v) || mini.holds(v) || !mini.meeting(v.webContents.getURL())) return;
   const wid = [...views].find(([, x]) => x === v)?.[0];
@@ -117,11 +127,15 @@ function address(text) {
 }
 
 function pane(wid = current) {
-  if (views.has(wid)) return views.get(wid);
+  const had = views.get(wid);
+  if (alive(had)) return had;
+  /* its page is gone (it closed itself, as a payment page may, or its window took it along): a fresh pane in its place */
+  if (had) forget(had);
   const v = new WebContentsView({ webPreferences: { partition: profile(wid), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   views.set(wid, v);
   v.setBorderRadius(11);
   const wc = v.webContents;
+  wc.once('destroyed', () => forget(v));
   const push = (error) => {
     if (!host() || wc.isDestroyed() || v !== view) return;
     tell('browser:state', {
@@ -391,7 +405,7 @@ async function start() {
   /* An agent acts in a workspace's pane (pilot.js). An address it opens shows in the projector when that workspace is on screen:
      in the window whose page is in that workspace, never the one that happened to show a pane last. */
   pilot.start({ home: HOME, token: TOKEN, pane, logs: annotate.logs,
-    show: (wid, url) => { const w = pilot.shower(wid, spots()); if (w) w.webContents.send('browser:want', url); return !!w; },
+    show: (wid, url) => { const w = pilot.shower(wid, spots()); if (w) w.webContents.send('browser:want', url, 'pilot'); return !!w; },   /* shown, never loaded again: the pilot loads it */
     save: (png) => { const dir = path.join(app.getPath('temp'), 'swim-shots'); fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `page-${Date.now()}.png`); fs.writeFileSync(file, png); return file; } });
   if (process.env.SWIM_SHOT) proof(process.env.SWIM_SHOT);

@@ -28,15 +28,16 @@ const live = (t, i) => i === t.messages.length - 1 && !t.running;
 
 function blockCard(t, m, i) {
   return (m.setup ? setupCard(t, m) : '') + (m.checks ? checksCard(t, m, i) : '') + (m.changed ? changedCard(t, m) : '')
-    + (m.questions ? questionsCard(t, m, i) : '') + (m.tradeoff ? tradeoffCard(t, m, i) : '')
-    + (m.approve ? approveCard(t, m, i) : '') + (m.confirm ? confirmCard(t, m, i) : '') + (m.later ? laterCard(t, m) : '')
+    + (m.questions ? decideCard(t, m, i, 'questions', () => questionsCard(t, m, i)) : '') + (m.tradeoff ? decideCard(t, m, i, 'tradeoff', () => tradeoffCard(t, m, i)) : '')
+    + (m.approve ? decideCard(t, m, i, 'approve', () => approveCard(t, m, i)) : '') + (m.confirm ? decideCard(t, m, i, 'confirm', () => confirmCard(t, m, i)) : '') + (m.later ? laterCard(t, m) : '')
     + (m.actions ? actionsCard(t, m) : '') + (m.replan ? replanCard(t, m) : '')
     + (m.emails ? m.emails.map((e, k) => emailCard(t, m, e, k)).join('') : '')
     + (m.events ? m.events.map((e, k) => eventCard(t, m, e, k)).join('') : '') + (m.contacts ? m.contacts.map((c, k) => contactCard(t, m, c, k)).join('') : '')
-    + (m.compare ? compareCard(t, m, i) : '') + (m.revise ? reviseCard(t, m, i) : '')
+    + (m.compare ? decideCard(t, m, i, 'compare', () => compareCard(t, m, i)) : '') + (m.revise ? decideCard(t, m, i, 'revise', () => reviseCard(t, m, i)) : '')
+    + (m.products ? shopCard(t, m, i) : '')
     + (m.connect ? connectCard(t, m, i) : '') + (m.reports ? m.reports.map((r, k) => reportCard(t, m, r, k)).join('') : '')
     + (m.contribute ? contributeCard(t, m, m.contribute[0]) : '')
-    + (m.surfaces ? m.surfaces.map((s, k) => surfaceCard(t, m, s, k, i)).join('') : '')
+    + (m.surfaces ? m.surfaces.map((s, k) => decideCard(t, m, i, String(k), () => surfaceCard(t, m, s, k, i))).join('') : '')
     + (m.habits ? m.habits.map((h, k) => habitCard(t, m, h, k)).join('') : '');
 }
 /* the owner's message that answered a block, if they have answered */
@@ -248,9 +249,18 @@ function limitCard(t) {
 /* ------------------------------------------------------------- answers */
 const bpath = () => `/ws/${S.route.wid}/threads/${S.route.arg}`;
 const owner = (el) => { const b = el.closest('[data-block]'); return b && { key: b.dataset.block, m: S.thread.messages.find((m) => `${S.thread.id}:${m.id}` === b.dataset.block) }; };
+/* An answer to a decision card waits while its reply has another one open, and the last sends them all (held.js).
+   Any other answer (Fix it) takes along what is held. */
 async function answer(text, el) {
   el.closest('.block').querySelectorAll('button, input').forEach((x) => { x.disabled = true; });
-  try { await api(bpath() + '/messages', 'POST', { text }); } finally { S.last = ''; await thread(false); }
+  const t = S.thread, m = heldReply(t), slot = heldSlot(el), b = el.closest('[data-block]');
+  if (m && slot && b && b.dataset.block === bkey(t, m)) {
+    const held = { ...heldGet(t, m), [slot]: text };
+    heldPut(t, m, held);
+    if (heldOpen(m, held).length) { S.last = ''; return thread(false); }
+    text = heldJoin(m, held);
+  } else text = heldWith(t, text);
+  try { await api(bpath() + '/messages', 'POST', { text }); heldClear(t); } finally { S.last = ''; await thread(false); }
 }
 
 document.addEventListener('click', (e) => {

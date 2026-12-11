@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holiday pre-orders · Crumb &amp; Co</title>
+<style>
+  :root { --ink: #2b211a; --cream: #fbf6ee; --crust: #c8742c; --line: #eadfce; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 Georgia, "Times New Roman", serif; color: var(--ink); background: var(--cream); }
+  header { padding: 28px 32px 8px; display: flex; align-items: baseline; justify-content: space-between; }
+  header b { font-size: 22px; letter-spacing: .5px; }
+  header span { font: 13px -apple-system, "Segoe UI", sans-serif; color: #8a7663; }
+  .hero { margin: 12px 32px 24px; padding: 28px; border-radius: 16px; background: linear-gradient(135deg, #f3e2c8, #e9c99c); }
+  .hero h1 { margin: 0 0 6px; font-size: 30px; font-weight: normal; }
+  .hero p { margin: 0; color: #5d4a39; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0 32px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .pic { height: 92px; border-radius: 10px; margin-bottom: 10px; }
+  .c1 { background: radial-gradient(circle at 30% 40%, #7a4a2a, #3d2416); }
+  .c2 { background: radial-gradient(circle at 60% 50%, #f0d9a8, #c99a52); }
+  .c3 { background: radial-gradient(circle at 40% 60%, #e8b4a0, #a85b47); }
+  .card h3 { margin: 0; font-size: 16px; font-weight: normal; }
+  .card .p { font: 13px -apple-system, "Segoe UI", sans-serif; color: #8a7663; }
+  .slots { margin: 24px 32px; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: 14px; font-family: -apple-system, "Segoe UI", sans-serif; }
+  .slots h2 { margin: 0 0 10px; font: 17px Georgia, serif; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .slot { padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; }
+  .slot.on { background: var(--crust); border-color: var(--crust); color: #fff; }
+  .slot.full { color: #bbb; text-decoration: line-through; }
+  button { margin-top: 14px; padding: 10px 18px; border: 0; border-radius: 10px; background: var(--ink); color: #fff; font-size: 14px; }
+</style>
+</head>
+<body>
+<header><b>Crumb &amp; Co</b><span>Bakery · Rue des Lilas</span></header>
+<section class="hero">
+  <h1>Holiday pre-orders are open</h1>
+  <p>Order by December 20, pick up fresh on the 23rd or 24th.</p>
+</section>
+<section class="grid">
+  <div class="card"><div class="pic c1"></div><h3>Chocolate bûche</h3><div class="p">$38 · serves 8</div></div>
+  <div class="card"><div class="pic c2"></div><h3>Chestnut &amp; vanilla bûche</h3><div class="p">$42 · serves 8</div></div>
+  <div class="card"><div class="pic c3"></div><h3>Raspberry galette</h3><div class="p">$29 · serves 6</div></div>
+</section>
+<section class="slots">
+  <h2>Pick-up slot</h2>
+  <div class="row">
+    <span class="slot full">Dec 23 · 8–10</span><span class="slot on">Dec 23 · 10–12</span><span class="slot">Dec 23 · 14–17</span>
+    <span class="slot">Dec 24 · 8–10</span><span class="slot full">Dec 24 · 10–12</span>
+  </div>
+  <button>Reserve my order</button>
+</section>
+</body>
+</html>

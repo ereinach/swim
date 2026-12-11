@@ -180,10 +180,11 @@ async function inbox(fresh) {
           <button class="${view === 'history' ? 'on' : ''}" data-go="${base()}/history" data-layer="ctrl" data-key="y">History</button>
         </div>
         <div class="inline"><span class="inline mailbar" id="mailbar"></span><button class="pill" data-go="${base()}/new" data-layer="ctrl" data-key="n">New thread</button></div>
-      </div>${dash ? '<div id="dash"></div>' : `${view === 'home' || view === 'archived' ? `<div class="msearch"><input id="msearch" type="search" placeholder="Search mail and threads" aria-label="Search mail and threads" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
+      </div>${wid === 'zero' && view === 'home' ? '<div id="mailrules" hidden></div>' : ''}${dash ? '<div id="dash"></div>' : `${view === 'home' || view === 'archived' ? `<div class="msearch"><input id="msearch" type="search" placeholder="Search mail and threads" aria-label="Search mail and threads" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
     const qi = $('#msearch'); let qt;
     if (qi) qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { MAIL_Q[wid] = qi.value.trim(); delete MAIL_SHOWN[wid]; inbox(false); }, 200); };
   }
+  if (fresh && $('#mailrules')) mailRulesWeek().catch(() => {});   /* the rules Zero kept this week (mailrules.js) */
   if (dash) return dashboard(fresh).catch(() => {});   /* dashboard.js */
   const bar = view === 'home' ? mailBar(mailbox) : '';
   if ($('#mailbar') && $('#mailbar').dataset.html !== bar) { $('#mailbar').innerHTML = bar; $('#mailbar').dataset.html = bar; mailBarWire(); }

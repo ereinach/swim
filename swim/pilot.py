@@ -14,6 +14,13 @@ Three rules, kept here and in the desktop app, whatever the agent was told:
 - The pilot never types in a password field: the owner signs in themselves.
 - It works in its own workspace's profile only, as every route of a workspace.
 
+One browser per workspace, one thread at a time: a multi-page form cannot be shared. A thread's first call holds the
+browser (`_held`) until its turn ends (`release`, from agent._finish) or it stays idle `HOLD` seconds; another thread's
+call waits up to `QUEUE` seconds for it, then is refused with the thread that holds it (Busy). The owner is never held.
+The page knows it too (`held`, in /api/state, announced by the pulse when it changes): while a thread holds the browser,
+the projector navigates the pane only by the owner's own hands, never by itself (a thread's tab restored, a site a reply
+projected, the echo of the pilot's own `open`: web/projector.js, `auto`), and says which thread holds it.
+
 Nothing is kept: a command lives in memory until it is answered. Standard library only (the server's browser
 imports Playwright by itself, when it is there).
 """
@@ -24,7 +31,7 @@ import secrets
 import threading
 import time
 
-from . import devproxy, headless, permissions
+from . import devproxy, headless, permissions, pulse
 
 DOES = ("open", "read", "click", "fill", "select", "check", "press", "back", "shot", "console",
         "view", "tap", "type", "scroll")
@@ -32,6 +39,8 @@ OWNER_ONLY = ("view", "tap", "type", "scroll")  # the phone's hands on the brows
 SEEN = 30  # what the activity log keeps per workspace
 WAIT = 45  # seconds the desktop app has to do one thing
 ASLEEP = 60  # seconds without the desktop app asking: it is not open
+HOLD = 180  # seconds a thread keeps the browser after its last call, unless its turn ends first
+QUEUE = 60  # seconds another thread's call waits for it
 RISK = "It may send, pay or delete something for good."
 
 _lock = threading.Condition()
@@ -39,11 +48,86 @@ _queue: list[dict] = []
 _answers: dict[str, dict] = {}
 _seen = 0.0  # when the desktop app last asked
 _log: dict[str, collections.deque] = {}  # per workspace, what was asked of its browser lately (the phone shows it)
+_held: dict[str, dict] = {}  # per workspace, the thread using its browser: {tid, at (its last call), busy (calls running)}
 _far = ""  # the address the desktop app reaches Swim by, when it is on another machine: a local address goes through it
 
 
 class Away(RuntimeError):
     """The desktop app is not there to do it."""
+
+
+class Busy(RuntimeError):
+    """Another thread of the workspace is using its browser."""
+
+
+def _free(h: dict | None, tid: str) -> bool:
+    return not h or h["tid"] == tid or (not h["busy"] and time.time() - h["at"] > HOLD)
+
+
+def _take(wid: str, tid: str, wait: float | None = None) -> None:
+    """Hold the workspace's browser for thread `tid`, waiting a while for the thread using it. Raises Busy."""
+    end = time.time() + (QUEUE if wait is None else wait)
+    with _lock:
+        while not _free(_held.get(wid), tid):
+            left = end - time.time()
+            if left <= 0:
+                other = _held[wid]["tid"]
+                try:
+                    from . import store
+                    title = store.get_thread(wid, other).get("title") or other
+                except Exception:
+                    title = other
+                raise Busy(f'The browser is in use by another thread of this workspace, "{title}" ({other}), in the middle '
+                           "of its own pages. It is free once that thread's turn ends. Do not work around it: tell the owner "
+                           "and stop, or try again later.")
+            _lock.wait(min(left, 5))
+        h = _held.get(wid)
+        new = not h or h["tid"] != tid or (not h["busy"] and time.time() - h["at"] > HOLD)
+        if not h or h["tid"] != tid:
+            h = _held[wid] = {"tid": tid, "at": time.time(), "busy": 0}
+        h["busy"] += 1
+    if new:
+        pulse.changed(wid)  # the page: the browser is a thread's now (held)
+
+
+def _leave(wid: str, tid: str) -> None:
+    with _lock:
+        h = _held.get(wid)
+        if h and h["tid"] == tid:
+            h["busy"], h["at"] = max(0, h["busy"] - 1), time.time()
+        _lock.notify_all()
+
+
+def release(wid: str, tid: str) -> None:
+    """The thread's turn is over: the browser is free for the others."""
+    with _lock:
+        h = _held.get(wid)
+        if not (h and h["tid"] == tid and not h["busy"]):
+            return
+        _held.pop(wid)
+        _lock.notify_all()
+    pulse.changed(wid)
+
+
+def holding(wid: str) -> str:
+    """The thread holding the workspace's browser, or ""."""
+    with _lock:
+        h = _held.get(wid)
+        return "" if _free(h, "") else h["tid"]
+
+
+def held(wid: str) -> dict | None:
+    """For the page: the thread holding the workspace's browser ({tid, title}), or None. While there is one, the
+    projector does not navigate the pane by itself."""
+    tid = holding(wid)
+    if not tid:
+        return None
+    try:
+        from . import store
+        title = store.get_thread(wid, tid).get("title") or tid
+    except Exception:
+        title = tid
+    return {"tid": tid, "title": title}
 
 
 def next(wait: float = 20, far: str = "") -> dict | None:
@@ -127,6 +211,16 @@ def act(wid: str, command: dict, tid: str = "") -> dict:
         far, away = _far, time.time() - _seen > ASLEEP
     if command["do"] == "open" and far and not away:  # a server run here, shown on another machine: through the dev proxy
         command["url"] = devproxy.through(str(command.get("url") or ""), far)
+    if not tid:
+        return _act(wid, command, tid)
+    _take(wid, tid)
+    try:
+        return _act(wid, command, tid)
+    finally:
+        _leave(wid, tid)
+
+
+def _act(wid: str, command: dict, tid: str) -> dict:
     got = ask(wid, command)
     if got.get("final") and tid:
         why = _approved(wid, tid, f"{got['final']}\non {got.get('url', '')}")
@@ -151,6 +245,7 @@ You can act in this workspace's browser, the one the owner sees in the projector
 - Each answer is the page as it then stands: `url`, `title`, `text`, and `parts`, its links, buttons and fields, each with the `ref` to name it by, and `errors`, what its console reported as errors since it loaded, when any. Refs change with the page: use the ones of the last answer.
 {CONSOLE}- The owner signs in themselves: when a page asks for a password or a code, say so and wait for them. You cannot type in a password field. In the server's browser (`signin` in the answer), stop there: the owner signs in again on their computer, or shares the site with the lock in the browser's bar when they never did.
 - Fill forms and move them on (Next, Continue, Search) without asking. A click that looks final (Submit, Pay, Send, Delete, Enter outside a search field) waits for the owner's answer in this thread; your call holds until then. Before it, show them exactly what will be sent (a confirm block with each figure). Refused, do not get it done another way.
+- The browser is the workspace's, one thread at a time: from your first call it is yours until your turn ends. When another thread is using it, your call waits up to a minute, then answers 409 with which thread holds it: tell the owner and stop, never work around it.
 - After every fill, read the value back from the answer. On a page that does not look as expected, stop and say what you see rather than guess.
 """
 
@@ -160,5 +255,6 @@ def dev_prompt(wid: str) -> str:
     return f"""
 ## The browser
 The projector's browser in the desktop app is this workspace's. To check a page you build or run (a local server, a deploy), open and read it there, then read its console: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/browser" -d '{{"do": "open", "url": "http://localhost:5173"}}'`. A server you run here is reached at its own `http://localhost:<port>`: when the owner's window is on another machine, Swim carries the address to it by itself (`/dev/<port>/`), so never change it. Also `{{"do": "read"}}`, `{{"do": "shot"}}` (a picture of the page, saved to the path it gives) and:
-{CONSOLE}- Each page comes back with `errors`, what its console reported as errors since it loaded, when any: look at them before saying a page works. A 503 answer means the desktop app is not open and the server has no browser of its own: say so, and check another way.
+{CONSOLE}- The browser is the workspace's, one thread at a time: from your first call it is yours until your turn ends. When another thread is using it, your call waits up to a minute, then answers 409 with which thread holds it: tell the owner and stop, never work around it.
+- Each page comes back with `errors`, what its console reported as errors since it loaded, when any: look at them before saying a page works. A 503 answer means the desktop app is not open and the server has no browser of its own: say so, and check another way.
 """

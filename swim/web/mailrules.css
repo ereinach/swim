@@ -1,0 +1,6 @@
+/* Mail rules Zero keeps (mailrules.js): the week's card above Zero's Inbox, and the list in Zero's Preferences. */
+.mrcard { display: flex; flex-direction: column; gap: 8px; margin: 0 14px 18px; }
+.mrhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mrline { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.mrline > span:first-child, .mrline > div { min-width: 0; white-space: normal; }
+.mrline code { font-size: 12px; }

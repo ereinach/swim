@@ -67,7 +67,7 @@ contextBridge.exposeInMainWorld('swimDesktop', {
     outside: (url, via) => ipcRenderer.invoke('browser:outside', url, via),   /* open an address in the owner's own browser, not the pane; via: one choose() answered */
     choose: () => ipcRenderer.invoke('browser:choose'),   /* the menu of the owner's browsers and profiles: { browser, profile }, {} for the default, or null */
     onState: (fn) => ipcRenderer.on('browser:state', (e, state) => fn(state)),
-    onWant: (fn) => ipcRenderer.on('browser:want', (e, url) => fn(url)),   /* a link was clicked in Swim */
+    onWant: (fn) => ipcRenderer.on('browser:want', (e, url, by) => fn(url, by)),   /* a link was clicked in Swim; by 'pilot': the page an agent opened, to show */
     find: send('find'),           /* (text, { findNext, forward }): find in the page (findInPage); findNext true starts again */
     unfind: send('unfind'),       /* the find bar closed: the matches go */
     onFound: (fn) => ipcRenderer.on('browser:found', (e, r) => fn(r)),   /* { active, matches } */

@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 
 from . import agent, history, permissions, steps, store, terminal
 
-HOUR = 4  # after the mail triage, at 3:00
+HOUR = 4  # in the night, when nothing else runs
 IDLE = 12 * 3600  # seconds a thread rests before it is looked at
 MOST = 20  # threads looked at per workspace and night, newest first: each one is a model call
 

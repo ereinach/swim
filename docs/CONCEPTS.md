@@ -103,11 +103,14 @@ Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`.
 | `connect` | An outside service the agent needs, connected right there |
 | `report`, `contribute` | A bug or an idea for Swim's makers, sent as an issue; a change to Swim made in its own workspace, opened as a pull request on its public repository. Both scrubbed of what looks private, both sent by your click |
 | `event`, `person` | A meeting, a contact, added with a click |
+| `product` | Something to buy, as a card: its price and how old that price is, the price per 100 g, 100 ml or unit worked out by Swim, rating, delivery, and Open and Add to cart in the workspace's browser (Amazon's add-to-cart address). Products of one group are compared, sorted and chosen from |
 | `actions` | Every suggestion the agent makes (a new task, a task to mark done or merge, an event, a person to link), each with its default as a button, Discuss and Skip |
 | `svg`, `mindmap`, `chart` | Drawings in the conversation |
 | `<a2ui>` surfaces | A small form or interface the agent builds for the moment ([A2UI](https://a2ui.org/)) |
 
 One decision, one card: when a reply offers the same choice twice (a `questions` block and a `compare` table with the same options), Swim draws only the more specific card.
+
+One reply, one answer: when a reply holds several decision cards (questions, a tradeoff, a plan to approve…), each answer waits until the others are given, then they all go to the agent as one message, so it never acts on half of them. **Send now** on a held answer sends early, and anything typed in the message box takes the held answers along.
 
 You decide; the agent does the typing. When it suggests something, it proposes the default for you to click, never a chore to go and do. Nothing is sent, published or paid without your click.
 
@@ -224,10 +227,37 @@ Code: `swim/access.py`, `swim/composio.py`, `swim/catalog.py`, `swim/clis.py`, `
 
 **Everything that comes in, sorted into the workspace it is about.** Mailboxes (Gmail, Outlook), recorded calls and
 LinkedIn messages are read once and **routed**: a project sees only the mail something lets in (a contact of the
-project, a conversation you wrote in, a filter). **Zero** takes the rest. Filters are plain conditions, proposed by a
-step from your Right or Fix, tested by Swim on the mail it holds, and kept only with your click.
+project, a conversation you wrote in, a filter). **Zero** takes the rest.
 
-Code: `swim/mail.py`, `swim/routing.py`, `swim/calls.py`, `swim/sessions.py`.
+**Zero is the mailman.** A mailbox several workspaces read is sorted between them by rules first (each workspace's
+IN filters: plain conditions, applied by Python), then, for what no rule places, by a step. Each time the step
+places a conversation, Zero writes the rule that would have placed it and **keeps it without asking** when Python's
+test on the mail held passes: it catches that conversation, agrees with every placement made before, and does not
+catch most mail. A rule that fails is dropped, and the next such mail goes to the step again. Your Right or Fix on
+a conversation wins over every rule, and revises or removes the rule that placed it wrongly. Its page says why it is
+in each workspace (the rule, the sort's reason, a contact, you) and Fix is one click: a chip per workspace, toggled. Nothing is put to you
+card by card: Zero's Inbox shows the week's new rules in one card until you dismiss it, and every rule is listed in
+Zero's Preferences → Mail & calls, to edit (tested the same way), switch off or remove. Mail only: chat channels
+(LinkedIn, WhatsApp) are placed by the step alone. Zero's own OUT filters stay yours: proposed from Filter out,
+kept with your click.
+
+**Chats** (LinkedIn messages, WhatsApp) are not routed by rules: one conversation with someone runs for years, about
+several projects and your own life. A step reads each new message with what each workspace is about and places it in
+the projects it concerns, or in none. A project sees only its **span**, the messages placed in it, never the whole
+conversation; Zero sees it all. Your Right or Fix on the latest exchange wins, and no filter is learned from a chat.
+
+Code: `swim/mail.py`, `swim/routing.py`, `swim/mailrules.py`, `swim/chats.py`, `swim/calls.py`, `swim/sessions.py`.
+
+**The solicitation policy: what strangers sell you, fended off.** Each workspace keeps a few "looking for" lines
+("a great marketing agency", "new running shoes"), each ending on a day or with a backlog task if you like. Once you
+turn the policy on for a mailbox, Swim sorts each stranger who writes (nobody in People, never written to, no reply of
+yours) once: receipts and people who want what you offer are never touched; mail that answers a line is let in where
+the line is; a newsletter nobody asked for is unsubscribed by its one-click link (after a two-week trial where it is
+only listed); a cold email is marked as spam, never deleted, and only when the mailbox's own contacts say it is a
+stranger. Anything not sure is asked. Everything done is logged with Undo or Keep. It is the one place Swim itself
+organizes your mailbox; agents still never do.
+
+Code: `swim/solicit.py`.
 
 ## People
 

@@ -1,4 +1,4 @@
-"""Mail in the Inbox and its triage."""
+"""Mail in the Inbox."""
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -10,11 +10,6 @@ from .common import fast
 router = APIRouter()
 
 # The workspace's mailboxes in its Inbox (mail.py). Deciding on mail is the owner's: an agent is refused.
-
-class Decision(BaseModel):
-    do: str  # in, skip or spam
-    note: str = ""  # the owner's comment: why, for the next sorts to learn from
-
 
 class Draft(BaseModel):
     text: str = ""
@@ -57,21 +52,10 @@ def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -
 
 
 @router.post("/api/ws/{wid}/mail/check")
-def mail_check(wid: str, request: Request, sort: bool = False, backfill: int = 0):
-    """Fetch now; `sort` sorts too, `backfill` sorts again that many hours back, whatever the playhead."""
+def mail_check(wid: str, request: Request):
+    """Fetch now."""
     _owner(request)
-    return {"started": mail.run(wid, force=sort, backfill=max(0, min(backfill, 24 * 90))), **mail.status(wid)}
-
-
-@router.get("/api/ws/{wid}/mail/triage")
-def mail_queue(wid: str):
-    return {"cards": mail.queue(wid), **mail.status(wid)}
-
-
-@router.post("/api/ws/{wid}/mail/triage/later")
-def mail_later(wid: str, request: Request):
-    _owner(request)
-    return mail.later(wid)
+    return {"started": mail.run(wid), **mail.status(wid)}
 
 
 class Lessons(BaseModel):
@@ -84,15 +68,9 @@ def mail_lessons(wid: str, body: Lessons, request: Request):
     return mail.set_lessons(wid, body.lessons)
 
 
-@router.post("/api/ws/{wid}/mail/triage/{iid}")
-def mail_decide(wid: str, iid: str, body: Decision, request: Request):
-    _owner(request)
-    return mail.decide(wid, iid, body.do, body.note)
-
-
 @router.get("/api/ws/{wid}/mail/message/{mk}")
 def mail_message(wid: str, mk: str):
-    """One message whole, with its HTML: what a triage card shows."""
+    """One message whole, with its HTML."""
     return mail.message(wid, mk)
 
 

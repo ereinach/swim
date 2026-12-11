@@ -172,7 +172,9 @@ async function say(now, branch) {
       go(`#/w/${wid}/t/${t.id}`);
       guardianLook(wid);
     } else if (S.route.page === 'thread') {
-      await api(`/ws/${wid}/threads/${S.route.arg}/messages`, 'POST', { text, files, now: !!now && !!(S.thread && S.thread.id === S.route.arg && S.thread.running) });
+      const own = S.thread && S.thread.id === S.route.arg ? S.thread : null;   /* the answers its cards hold go along (held.js) */
+      await api(`/ws/${wid}/threads/${S.route.arg}/messages`, 'POST', { text: heldWith(own, text), files, now: !!now && !!(own && own.running) });
+      heldClear(own);
       el.value = ''; grow(el); clearFiles(); keepDraft(key, '');
       await thread(false);
       guardianLook(wid);   /* guardian.js */

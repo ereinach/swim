@@ -242,12 +242,12 @@ function projLand() {
   PS.place = here;
   if (!was || was.split('/')[0] !== here.split('/')[0]) projWidth();
   const s = projPlaces()[here], art = projHeld();   /* a thread with an artefact: never closed */
-  if (!s || !s.open) { if (art) return openProjection(art); if (B.open) closeProjector(); return; }
+  if (!s || !s.open) { if (art) return openProjection(art, true); if (B.open) closeProjector(); return; }
   if (s.tab === NONE.id) { if (PROJ_ROLE === 'projector') return projEmpty(); if (B.open) closeProjector(); return; }   /* left empty in its own window */
   const t = shownThread(), p = s.tab ? projFind(t, s.tab) : null;
-  if (p) return openProjection(p);
-  if (DESK) return openBrowser();
-  if (art) return openProjection(art);
+  if (p) return openProjection(p, true);   /* restored, not asked: an agent driving the browser keeps its page */
+  if (DESK) return openBrowser(undefined, true);
+  if (art) return openProjection(art, true);
   if (B.open) closeProjector();
 }
 function showProjector() {
@@ -287,11 +287,18 @@ const browserKey = () => 'browser:' + (S.route.wid || 'zero');
    away, and comes back after. By rule, not by list: a new overlay is covered with nothing to add here. */
 const COVERS = 'dialog.overlay[open], dialog.overlay:popover-open, #projector.home';   /* .home: the browser's home shows (browserhome.js) */
 const covered = () => !!document.querySelector(COVERS);
-function browserShow(url) {
+/* The thread whose agent drives this workspace's browser now ({tid, title}, swim/pilot.py `held`), or null. While there is
+   one, the projector never navigates the pane by itself: a multi-page form an agent fills must not change under it. */
+const browserHeld = () => { const w = typeof ws === 'function' ? ws() : null; return (w && w.browser) || null; };
+/* `auto`: the projector asks by itself (a place's tab restored, a site a reply projected, the pilot's own page shown),
+   not the owner's hands. Held by an agent, it shows the pane as it stands. */
+function browserShow(url, auto) {
   B.wid = S.route.wid || 'zero';
+  const held = browserHeld();
+  if (held && auto) url = '';
   /* asked for a page while the browser's home shows (an empty tab): the home gives way to it */
   if (url && $('#projector').classList.contains('home')) { B.state = { ...B.state, url }; if (typeof homeSync === 'function') homeSync(); }
-  const go = url || (B.state.url ? '' : localStorage.getItem(browserKey()) || '');
+  const go = url || (B.state.url || held ? '' : localStorage.getItem(browserKey()) || '');   /* where it was, unless an agent has it */
   if (covered()) {
     /* The pane loads in the workspace it was last shown for (desktop/main.js): shown first, so the page loads in this
        one's, then put away under what covers it. */
@@ -311,14 +318,14 @@ function browserGo(text) {
   browserShow('');   /* this workspace's pane first: `go` loads in the one shown last */
   DESK.browser.go(url);
 }
-function openBrowser(url) {
+function openBrowser(url, auto) {
   url = url && devFar(url);
-  if (!DESK) { if (url) window.open(url, '_blank', 'noopener'); return; }
-  if (projAway()) return projSend({ browse: url || '' });
+  if (!DESK) { if (url && !auto) window.open(url, '_blank', 'noopener'); return; }
+  if (projAway()) return projSend({ browse: url || '', auto: !!auto });
   B.cur = null; B.noBrowser = false;
   if (B.wid !== (S.route.wid || 'zero')) B.state = {};
   showProjector();
-  browserShow(url);
+  browserShow(url, auto);
   if (!url && !B.state.url && !localStorage.getItem(browserKey())) $('#browserurl').focus();
 }
 /* A workspace's browser, opened from elsewhere (a ring's Join, the floating meeting closed: desktop/mini.js): the page
@@ -340,15 +347,15 @@ function newTab() {
   $('#browserurl').focus();
   $('#browserurl').select();
 }
-function openProjection(p) {
+function openProjection(p, auto) {
   const t = shownThread();
   if (!p || (!t && !p.file)) return;
-  if (p.url && DESK) return openBrowser(p.url);   /* a real browser shows any site; a frame shows only those that allow it */
+  if (p.url && DESK) return openBrowser(p.url, auto);   /* a real browser shows any site; a frame shows only those that allow it */
   const art = p.file && projLocal(p) ? artWith(t, 'file', p.file) : null;   /* opened from a link again, and pinned: its artefact */
   if (art) { art.line = p.line; p = art; }
   if (!projLocal(p)) setClosed(t.id, p.id, false);
   B.fresh.delete(p.id);
-  if (projAway()) return projSend({ project: p.id });
+  if (projAway()) return projSend({ project: p.id, auto: !!auto });
   B.cur = { wid: S.route.wid, tid: t ? t.id : '', p };
   showProjector();
 }
@@ -483,6 +490,7 @@ function projector() {
   const pinned = c ? isArtefact(c.p, t) : !!artWith(t, 'url', browserAt());   /* on the browser: the site on screen */
   const acts = (!t || (c ? c.p.none : !DESK || !browserAt()) ? '' : `<button id="projpin" class="${pinned ? 'on' : ''}" aria-pressed="${pinned}" aria-label="${pinned ? 'Unpin this artefact' : 'Pin as an artefact'}" title="${pinned ? 'An artefact of this thread. Click to unpin it' : `Pin ${c ? '' : 'this site '}as an artefact: a central piece of this thread, always shown beside it`}">${PIC.pin}</button>`)
     + projMarkBtn(c)
+    + (!c && DESK && browserHeld() ? `<a class="projheld" href="#/w/${esc(encodeURIComponent(S.route.wid || 'zero'))}/t/${esc(encodeURIComponent(browserHeld().tid))}" title="An agent is using this browser until its turn ends. What you click or type here changes its page under it">In use by ${esc(browserHeld().title)}</a>` : '')
     + (!c || c.p.file || c.p.none ? '' : `<a href="${esc(projSrc(c))}" target="_blank" rel="noopener" title="Open it on its own">Open</a>`)
     + (typeof annotateActs === 'function' ? annotateActs() : '')   /* Annotate, on the browser (with its Console) or an HTML page (annotate.js) */
     + (PROJ_ROLE === 'projector' ? '<button id="projback" title="Show this projector in the main window again">Bring back</button>'
@@ -503,7 +511,7 @@ function projector() {
   B.drawn = key;
   const box = $('#projview');
   box.innerHTML = ''; box.busy = null;
-  if (!c) { if (DESK) { if (B.wid !== (S.route.wid || 'zero')) B.state = {}; browserShow(''); } return; }   /* back on the browser, where it was: the workspace's own */
+  if (!c) { if (DESK) { if (B.wid !== (S.route.wid || 'zero')) B.state = {}; browserShow('', true); } return; }   /* back on the browser, where it was: the workspace's own */
   if (DESK) DESK.browser.hide();
   const kind = SHOWS.find((k) => k.test(c.p));
   box.dataset.kind = kind.name;
@@ -530,14 +538,14 @@ function projectNew(t) {
   const n = (t.projections || []).length, was = B.count;
   B.count = { tid: t.id, n };
   /* an artefact pinned while the projector was closed (from another screen, or the thread read after arriving) opens it */
-  if (!B.open && !projAway() && PS.place === projPlace() && projHeld()) openProjection(projHeld());
+  if (!B.open && !projAway() && PS.place === projPlace() && projHeld()) openProjection(projHeld(), true);
   if (!(was && was.tid === t.id && n > was.n)) return;
   /* a reply projected something: shown at once, but never over what the owner is working in (a file they opened, a text
      they are editing or annotating: the view says so, `busy`). There its tab comes with a dot, to open when they like. */
   const p = t.projections[n - 1], view = $('#projview');
   if (B.open && B.cur && B.cur.tid === t.id && projLive(t, B.cur.p) === p) return;   /* the text on screen, projected again: it is live already */
   if (B.open && B.cur && (B.cur.p.file || (typeof view.busy === 'function' && view.busy()))) { B.fresh.add(p.id); return; }
-  openProjection(p);
+  openProjection(p, true);
 }
 function initProjector() {
   /* A middle click on a tab closes it, as in a browser. */
@@ -575,7 +583,9 @@ function initProjector() {
   window.addEventListener('storage', (e) => { if (e.key === 'projexposed') { projRail(); if (B.open) projector(); } });
   screensWatch();
   if (!DESK) return;
-  DESK.browser.onWant((url) => url ? openBrowser(url) : newTab());   /* no address: Cmd+T pressed in the browser itself */
+  /* no address: Cmd+T pressed in the browser itself. From the pilot: the page it opened, loaded there already, only shown
+     (loading it again here, late, would take the agent back from where its clicks took it since). */
+  DESK.browser.onWant((url, by) => (by === 'pilot' ? openBrowser(undefined, true) : url ? openBrowser(url) : newTab()));
   DESK.browser.onState((s) => {
     B.state = s;
     const blank = !s.url || s.url === 'about:blank';
@@ -597,7 +607,7 @@ function initProjector() {
     if (now === was) return;
     was = now;
     if (now) DESK.browser.hide();
-    else if (B.open && !B.cur) browserShow('');
+    else if (B.open && !B.cur) browserShow('', true);
   }).observe(document.body, { childList: true });   /* an overlay is a child of the body, opened as it comes, gone with it */
   $('#browserbar').onsubmit = (e) => { e.preventDefault(); browserGo($('#browserurl').value); };
   $('#browserbar').onclick = (e) => { const b = e.target.closest('button[data-b]'); if (b) DESK.browser[b.dataset.b](); };

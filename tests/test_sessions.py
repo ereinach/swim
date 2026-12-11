@@ -1,5 +1,5 @@
-"""Web sessions (LinkedIn read through the desktop app), the router that places their conversations, the
-triage's playhead and the weekly lines in People. The desktop app and the model are faked."""
+"""Web sessions (LinkedIn read through the desktop app), the router that places their conversations and
+the weekly lines in People. The desktop app and the model are faked."""
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -90,66 +90,6 @@ def test_the_waterfall(linked):
     access.grant(acme, "account", [linked["acc"]], True)
     sessions.switch("zero", "linkedin", False)
     assert sessions.boxes(store.workspace(acme)) == {}
-
-
-def test_the_three_passes(linked, monkeypatch):
-    acme, lambi, acc = linked["acme"], linked["lambi"], linked["acc"]
-    for w in (acme, lambi):
-        access.grant(w, "account", [linked["acc"]], True)
-    # 1. a filter of Lambi's lets Eve in there
-    records.create(lambi, "filter", {"title": "Recruiting", "match": "all", "conditions": [{"field": "body", "op": "contains", "value": "recruiting"}]}, by="you")
-    # 2. Ada is linked to Acme only: she goes there; Bob is linked to both: neither, until the step says
-    assert shown(acme) == {"Ada": "contact"}
-    assert shown(lambi) == {"Eve": f"filter:{records.find(lambi, 'filter')[0]['id']}"}
-    # 3. the step places what is ambiguous: Bob (two workspaces), Zed (the owner wrote, linked nowhere)
-    asked = []
-
-    def propose(ws, workspaces, conversations):
-        asked.append(conversations)
-        names = {line.split(" | ")[0]: line for line in conversations.split("\n\n")}
-        bob = next(n for n, line in names.items() if "Bob" in line)
-        zed = next(n for n, line in names.items() if "Zed" in line)
-        return [{"conversation": bob, "workspaces": [acme, lambi], "unsure": False, "question": ""},
-                {"conversation": zed, "workspaces": [], "unsure": True, "question": "Is Zed about Acme?"}]
-    monkeypatch.setattr(routing, "propose", propose)
-    assert routing.place(acc) == 2
-    assert "Ada" not in asked[0] and "Eve" not in asked[0] and "linked to: " in asked[0]
-    assert shown(acme) == {"Ada": "contact", "Bob": "placed:step"}
-    assert shown(lambi)["Bob"] == "placed:step"
-    assert routing.place(acc) == 0  # placed once: nothing new to place
-    assert shown("zero") == {"Zed": "reply"}  # Zero keeps what no other workspace took
-    zed = MSGS[3]["conversation"]
-    assert routing.where(acc, zed)["question"] == "Is Zed about Acme?"
-    # the owner's word wins, and Lambi gets no filter proposed for Bob again
-    bob = MSGS[1]["conversation"]
-    assert routing.fix(acc, bob, [acme])["by"] == "you"
-    assert shown(acme)["Bob"] == "placed:you" and "Bob" not in shown(lambi)
-    assert mail.key(acc, MSGS[1]["id"]) in mail._triage(lambi)["decided"]
-    with pytest.raises(ValueError):
-        routing.fix(acc, bob, ["zero"])
-    # Acme's next triage learns a filter from it, whatever the playhead (besides what stayed out since)
-    store.write_json(mail._dir(acme) / "triage.json", {**mail._triage(acme), "playhead": NOW.isoformat()})
-    assert [m["from"]["name"] for m in mail.candidates(acme)] == ["Bob"]
-
-
-def test_the_triage_has_a_playhead(linked, monkeypatch):
-    acme = linked["acme"]
-    access.grant(acme, "account", [linked["acc"]], True)
-    seen = []
-    monkeypatch.setattr(mail, "propose", lambda ws, about, lessons, c, *a: (seen.append(c) or [], ""))
-    mail.sync(acme)
-    assert [m["from"]["name"] for m in mail.candidates(acme)] == ["Zed", "Eve"]
-    mail.triage(acme)
-    assert mail._triage(acme)["playhead"] == MSGS[2]["date"]
-    assert mail.candidates(acme) == []  # looked at: not again
-    later = [msg("6", "eve", "eve", "Any news?", hours=0.5)]
-    sessions.push("zero", "linkedin", ME, [conv("eve", "eve", hours=0.5, unread=2)], later)
-    mail.sync(acme)
-    assert [mail.body(m) for m in mail.candidates(acme)] == ["Any news?"]  # only what came since
-    since = (NOW - timedelta(hours=48)).isoformat()
-    assert len(mail.candidates(acme, since=since)) == 3  # a backfill goes back
-    mail.triage(acme, since=since)
-    assert mail._triage(acme)["playhead"] >= later[0]["date"]  # never moves back
 
 
 def test_routes(linked):

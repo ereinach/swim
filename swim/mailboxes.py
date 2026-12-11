@@ -133,6 +133,22 @@ def _whole(payload: dict) -> dict:
     return {"html": found.get("text/html", ""), "text": found.get("text/plain", ""), "inline": inline, "files": files}
 
 
+def _one_click(heads: dict) -> bool:
+    """RFC 8058: the sender takes an unsubscribe by one POST (solicit.py)."""
+    return "list-unsubscribe=one-click" in heads.get("list-unsubscribe-post", "").replace(" ", "").lower()
+
+
+def _has(people: list, address: str) -> bool:
+    """Whether a contacts answer holds the address (solicit.py's guard)."""
+    a = address.lower()
+    for p in people:
+        p = p.get("person", p) if isinstance(p, dict) else {}
+        for e in p.get("emailAddresses") or p.get("emailaddresses") or []:
+            if str((e or {}).get("value") or (e or {}).get("address") or "").strip().lower() == a:
+                return True
+    return False
+
+
 class Gmail:
     app = "gmail"
     PAGES = 5  # pages of 500 ids asked for when looking for what is unread
@@ -205,6 +221,19 @@ class Gmail:
     def spam(account: str, ids: list[str]) -> None:
         for mid in ids:
             _run("GMAIL_ADD_LABEL_TO_EMAIL", account, {"message_id": mid, "add_label_ids": ["SPAM"], "remove_label_ids": ["INBOX"]})
+
+    @staticmethod
+    def unspam(account: str, ids: list[str]) -> None:
+        for mid in ids:
+            _run("GMAIL_ADD_LABEL_TO_EMAIL", account, {"message_id": mid, "add_label_ids": ["INBOX"], "remove_label_ids": ["SPAM"]})
+
+    @staticmethod
+    def contact(account: str, address: str) -> bool:
+        """Whether the address is in the owner's Google contacts, "other contacts" included. Raises when they
+        cannot be read (the connection lacks the contacts scope): the caller then marks nothing as spam."""
+        data = _run("GMAIL_SEARCH_PEOPLE", account, {"query": address, "other_contacts": True, "page_size": 30,
+                                                     "person_fields": "emailAddresses"})
+        return _has(_list(data, "results", "people", "otherContacts", "connections"), address)
 
     @staticmethod
     def archive(account: str, ms: list[dict], back: bool = False) -> None:
@@ -287,6 +316,7 @@ class Gmail:
                 "snippet": html.unescape(str((m.get("preview") or {}).get("body") or m.get("snippet") or body[:200])),
                 "body": body[:BODY], "labels": labels,
                 "list": heads.get("list-id", ""), "read": bool(labels) and "UNREAD" not in labels,
+                "unsubscribe": heads.get("list-unsubscribe", ""), "one_click": _one_click(heads),
                 "reply_to": [a.lower() for _, a in getaddresses([heads.get("reply-to", "")]) if a],
                 "attachments": [{"name": str(a.get("filename") or ""), "type": str(a.get("mimeType") or "")}
                                 for a in m.get("attachmentList") or [] if isinstance(a, dict) and a.get("filename")],
@@ -358,6 +388,17 @@ class Outlook:
         Outlook._move(account, ids, "junkemail")
 
     @staticmethod
+    def unspam(account: str, ids: list[str]) -> None:
+        Outlook._move(account, ids, "inbox")
+
+    @staticmethod
+    def contact(account: str, address: str) -> bool:
+        """Whether the address is in the owner's Outlook contacts. Raises when they cannot be read. Not tried on a
+        live account yet: a refusal only means nothing is marked as spam."""
+        data = _run("OUTLOOK_LIST_CONTACTS", account, {"top": 10, "filter": f"emailAddresses/any(e:e/address eq '{address.replace(chr(39), '')}')"})
+        return _has(_list(data, "value", "contacts"), address)
+
+    @staticmethod
     def archive(account: str, ms: list[dict], back: bool = False) -> None:
         """To the Archive folder, the messages Swim holds of the conversation; `back` returns them to the inbox."""
         Outlook._move(account, [m["id"] for m in ms], "inbox" if back else "archive")
@@ -412,6 +453,7 @@ class Outlook:
                 "snippet": str(m.get("bodyPreview") or body[:200]), "body": body[:BODY],
                 "labels": [str(x) for x in m.get("categories") or []] + (["OUTLOOK_OTHER"] if str(m.get("inferenceClassification") or "").lower() == "other" else []),
                 "list": heads.get("list-id", ""), "read": bool(m.get("isRead")),
+                "unsubscribe": heads.get("list-unsubscribe", ""), "one_click": _one_click(heads),
                 "attachments": [{"name": "attachments", "type": ""}] if m.get("hasAttachments") else [],
                 "url": str(m.get("webLink") or "")}
 
@@ -492,7 +534,7 @@ class Session:
     def _refuse(*args, **kwargs):
         raise Error("Only a reply is sent here: do the rest on the service itself.")
 
-    spam = forward = _refuse
+    spam = unspam = forward = contact = _refuse
 
 
 SERVICES = {s.app: s for s in (Gmail, Outlook)}

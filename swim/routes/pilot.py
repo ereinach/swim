@@ -30,6 +30,8 @@ def browser_act(wid: str, command: dict, request: Request):
         return pilot.act(wid, command, tid)
     except pilot.Away as why:
         raise HTTPException(503, str(why)) from None
+    except pilot.Busy as why:
+        raise HTTPException(409, str(why)) from None
 
 
 @router.get("/api/ws/{wid}/browser/activity")

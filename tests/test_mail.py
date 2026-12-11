@@ -1,4 +1,4 @@
-"""Mail: mailboxes in the Inbox, opt-in only, and the daily triage. Composio and the model are faked."""
+"""Mail: mailboxes in the Inbox, opt-in only, and filtering out in Zero. Composio and the model are faked."""
 import os
 from datetime import datetime, timedelta
 
@@ -20,7 +20,7 @@ def gm(mid, sender, subject, hours=1, thread=None, body="Hello", labels=("INBOX"
 MAIL = [
     gm("1", "Ada <ada@client.com>", "Contract"),  # a contact
     gm("2", "Bob <bob@x.org>", "Re: our call", thread="tsent"),  # in a conversation the owner wrote in
-    gm("3", "Bank <alerts@bank.com>", "Your statement"),  # stays out: the triage should pick it
+    gm("3", "Bank <alerts@bank.com>", "Your statement"),  # stays out
     gm("4", "Shop <deals@shop.com>", "50% off"),  # stays out: noise
     gm("5", "Bank <alerts@bank.com>", "Card used", hours=100),  # older than 48 hours
 ]
@@ -110,7 +110,6 @@ def test_zero_does_not_show_what_another_workspace_takes(box, tmp_path):
     records.create(wid, "filter", {"title": "Bank", "conditions": [{"field": "domain", "value": "bank.com"}]})
     assert {r["subject"] for r in mail.inbox(wid)} == {"Your statement", "Card used"}
     assert {r["subject"] for r in mail.inbox("zero")} == {"Contract", "Re: our call", "50% off"}
-    assert mail.status("zero")["waiting"] == 0  # Zero has no triage
 
 
 def test_filter_out_proposes_a_tested_rule_and_the_owner_refines_it(box, monkeypatch):
@@ -163,59 +162,7 @@ def test_a_filter_is_checked_by_the_gate(home):
         records.create("zero", "filter", {"title": "Bad", "conditions": [{"field": "smell", "value": "x"}]})
 
 
-def test_the_triage_runs_at_three_or_on_waking():
-    day = datetime(2026, 11, 12, 2, 0).astimezone()
-    assert mail.due("", day)
-    assert not mail.due(datetime(2026, 11, 11, 3, 30).astimezone().isoformat(), day)  # ran after yesterday's 3:00
-    assert mail.due(datetime(2026, 11, 11, 3, 30).astimezone().isoformat(), day.replace(hour=9))  # asleep at 3:00, awake at 9
-    assert not mail.due(day.replace(hour=3, minute=5).isoformat(), day.replace(hour=9))
-
-
-def test_proposals_are_tested_before_they_are_shown(acme, monkeypatch):
-    mail.sync(acme)
-    assert [m["subject"] for m in mail.candidates(acme)] == ["Your statement", "50% off"]  # the old one is out of the window
-    rounds = []
-
-    def propose(ws, about, lessons, candidates, filters, refused, feedback):
-        rounds.append(feedback)
-        bank = next(line.split(" | ")[0] for line in candidates.splitlines() if "bank.com" in line)
-        if not feedback:  # first a rule that misses its own message, then one that catches everything
-            return [{"messages": [bank], "edit": "", "title": "Bank", "match": "all",
-                     "conditions": [{"field": "subject", "op": "contains", "value": "invoice"}], "why": "Money."}], ""
-        return [{"messages": [bank], "edit": "", "title": "Bank", "match": "all",
-                 "conditions": [{"field": "domain", "op": "is", "value": "bank.com"}], "why": "Money."}], ""
-    monkeypatch.setattr(mail, "propose", propose)
-    assert mail.triage(acme) == 1
-    assert len(rounds) == 2 and "does not catch the message" in rounds[1]
-    card = mail.queue(acme)[0]
-    assert card["rule"]["conditions"] == [{"field": "domain", "op": "is", "value": "bank.com"}]
-    assert card["test"]["ok"] and card["test"]["matches"] == 2  # the statement, and the older card payment
-    assert mail.status(acme)["ask"] is True
-    mail.later(acme)
-    assert mail.status(acme)["ask"] is False and mail.status(acme)["waiting"] == 1
-    got = mail.decide(acme, card["id"], "in")
-    assert got["filter"]["fields"]["origin"][0]["subject"] == "Your statement" and got["waiting"] == 0
-    assert "Your statement" in {r["subject"] for r in mail.inbox(acme)}
-
-
-def test_a_rule_that_catches_what_the_owner_turned_down_fails(box):
-    mail.sync("zero")
-    tri = mail._triage("zero")
-    shop = mail.key("ca_work", "4")
-    tri["decided"][shop] = "spam"
-    mail._save("zero", "triage", tri)
-    bank = mail.key("ca_work", "3")
-    wide = mail.test({"match": "any", "conditions": [{"field": "to", "op": "is", "value": "me@work.com"}]}, [bank], "zero")
-    assert not wide["ok"] and "turned down" in wide["why"]
-    f = records.create("zero", "filter", {"title": "Ada", "conditions": [{"field": "from", "value": "ada@client.com"}]})
-    narrower = mail.test({"match": "all", "conditions": [{"field": "domain", "value": "bank.com"}]}, [bank], "zero", edit=f["id"])
-    assert not narrower["ok"] and "no longer catches" in narrower["why"]
-    both = mail.test({"match": "any", "conditions": [{"field": "from", "value": "ada@client.com"}, {"field": "domain", "value": "bank.com"}]},
-                     [bank], "zero", edit=f["id"])
-    assert both["ok"]
-
-
-def test_the_triage_sorts_by_the_workspace_and_asks_when_it_cannot_tell(box, monkeypatch, tmp_path):
+def test_what_a_workspace_is_about(box, tmp_path):
     assert "all their mail" in mail.about(store.workspace("zero"))
     ws = store.add_workspace(tmp_path / "acme", "Acme")
     store.update_workspace(ws["id"], {"accounts": ["ca_work"]})
@@ -223,62 +170,32 @@ def test_the_triage_sorts_by_the_workspace_and_asks_when_it_cannot_tell(box, mon
     store.update_workspace(side["id"], {"accounts": ["ca_work"], "mail_about": "My household bills"})
     said = mail.about(store.workspace(ws["id"]))
     assert "has not said" in said and "Home: My household bills" in said  # what goes elsewhere
-    mail.sync(ws["id"])
-    seen = []
-
-    def propose(w, about, *a):
-        seen.append(about)
-        return [], "Is Acme the whole company or one client?"
-    monkeypatch.setattr(mail, "propose", propose)
-    assert mail.triage(ws["id"]) == 0
-    assert mail.status(ws["id"])["need"] == "Is Acme the whole company or one client?"
-    store.update_workspace(ws["id"], {"mail_about": "Acme's banking"})  # the owner answered: the question is gone
-    s = mail.status(ws["id"])
-    assert s["need"] == "" and s["about"] == "Acme's banking"
+    store.update_workspace(ws["id"], {"mail_about": "Acme's banking"})
+    assert mail.status(ws["id"])["about"] == "Acme's banking"
     assert "The owner says what mail belongs here: Acme's banking" in mail.about(store.workspace(ws["id"]))
 
 
-def test_comments_teach_the_sort_and_are_compacted(acme, monkeypatch):
-    mail.sync(acme)
-    read = []
-
-    def propose(ws, about, lessons, c, *a):
-        read.append(lessons)
-        return [{"messages": [line.split(" | ")[0]], "edit": "", "title": "One", "match": "all",
-                 "conditions": [{"field": "from", "value": line.split("<")[1].split(">")[0]}], "why": ""} for line in c.splitlines()], ""
-    monkeypatch.setattr(mail, "propose", propose)
-    mail.triage(acme)
-    card = mail.queue(acme)[0]
-    mail.decide(acme, card["id"], "skip", "  never  promotions ")
-    got = mail._lessons(acme)["notes"][0]
-    assert got["text"] == "never promotions" and got["do"] == "skip" and got["sender"]
-    assert "skipped" in mail.teaching(acme) and "never promotions" in mail.teaching(acme)
-    assert not mail.compact(acme)  # one comment: nothing to compact yet
+def test_comments_teach_filtering_out_and_are_compacted(box, monkeypatch):
+    mail.sync("zero")
+    rows = {r["subject"]: r["key"] for r in mail.inbox("zero")}
+    rule = {"title": "Shop", "match": "all", "conditions": [{"field": "from", "op": "is", "value": "deals@shop.com"}], "why": ""}
+    mail.keep_out(rows["50% off"], rule, "  never  promotions ")
+    got = mail._lessons("zero")["notes"][0]
+    assert got["text"] == "never promotions" and got["do"] == "out" and got["sender"]
+    assert "filtered out of Zero" in mail.teaching("zero") and "never promotions" in mail.teaching("zero")
+    assert not mail.compact("zero")  # one comment: nothing to compact yet
 
     class Done:
         compacted = ["Never promotions.", " "]
     seen = {}
     monkeypatch.setattr("swim.steps.run", lambda step, ws, **kw: seen.update(kw) or Done)
-    assert mail.compact(acme, force=True)
+    assert mail.compact("zero", force=True)
     assert "never promotions" in seen["comments"]
-    left = mail._lessons(acme)
+    left = mail._lessons("zero")
     assert left["lessons"] == ["Never promotions."] and left["notes"] == []
-    assert mail.teaching(acme) == "- Never promotions."
-    assert mail.set_lessons(acme, ["A", "", " B "])["lessons"] == ["A", "B"]
-    assert mail.status(acme)["lessons"]["lessons"] == ["A", "B"]
-
-
-def test_spam_is_marked_on_the_service(box, acme, monkeypatch):
-    mail.sync(acme)
-    monkeypatch.setattr(mail, "propose", lambda ws, about, lessons, c, *a: ([{"messages": [c.splitlines()[1].split(" | ")[0]], "edit": "", "title": "Shop",
-                                                                     "match": "all", "conditions": [{"field": "from", "value": "deals@shop.com"}], "why": ""}], ""))
-    mail.triage(acme)
-    card = mail.queue(acme)[0]
-    mail.decide(acme, card["id"], "spam")
-    assert box[-1] == ("/tools/execute/GMAIL_ADD_LABEL_TO_EMAIL",
-                       {"connected_account_id": "ca_work", "user_id": "owner",
-                        "arguments": {"message_id": "4", "add_label_ids": ["SPAM"], "remove_label_ids": ["INBOX"]}})
-    assert mail.key("ca_work", "4") not in {m["key"] for m in mail.candidates(acme)}
+    assert mail.teaching("zero") == "- Never promotions."
+    assert mail.set_lessons("zero", ["A", "", " B "])["lessons"] == ["A", "B"]
+    assert mail.status("zero")["lessons"]["lessons"] == ["A", "B"]
 
 
 def test_mail_api_and_agents_do_not_sort(box):
@@ -295,8 +212,7 @@ def test_mail_api_and_agents_do_not_sort(box):
         assert client.get("/api/ws/zero/mail?panel=gone").json()["panel"] == "primary"  # a panel no longer there
         status = client.get("/api/ws/zero/mail?limit=0").json()
         assert status["conversations"] == [] and status["mailboxes"] == 1
-        assert client.post("/api/ws/zero/mail/triage/nope", json={"do": "in"}, headers=H).status_code == 404
-        r = client.post("/api/ws/zero/mail/triage/later", headers={**H, "X-Swim-Agent": permissions.badge("zero", "t1")})
+        r = client.post("/api/ws/zero/mail/check", headers={**H, "X-Swim-Agent": permissions.badge("zero", "t1")})
         assert r.status_code == 403
 
 

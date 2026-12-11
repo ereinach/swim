@@ -1,14 +1,12 @@
 /* Mail: the workspace's mailboxes in its Inbox, opt-in only (mail.py). An email shows when its sender is in
    People, when it replies to the owner, or when an IN filter lets it in. A conversation opens like a thread.
    What was read on the mailbox shows as read; archiving a conversation archives it on the mailbox too.
-   Once a day the triage finds mail that stayed out and might matter; when the workspace is opened and cards
-   wait, a modal asks the owner to sort them, one card at a time: Filter in (a slider), Skip or Spam.
+   Zero places mail between workspaces and keeps the rules it learns without asking (mailrules.js shows them).
    Zero is the other way round: it shows all the mail no other workspace shows, and Filter out on a conversation
    has a step propose an OUT filter, with what else it would hide; the owner keeps it, or comments to refine it.
    Loaded before core.js, whose helpers ($, esc, api, go, guard, when, base, ws, Life) it uses when it draws. */
 'use strict';
 
-const ML = { wid: '', cards: [], at: 0, open: false };
 const MAIL_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor"/><path d="M2 4.5l6 4.5 6-4.5" fill="none" stroke="currentColor"/></svg>';
 const LINKEDIN_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="none" stroke="currentColor"/><path d="M5 7v4.5M5 4.6v.1M7.5 11.5V7m0 2c0-1.2.8-2 1.8-2s1.7.7 1.7 2v2.5" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>';
 /* One service per row, in one colour (currentColor: the workspace's accent). The marks are Simple Icons' (simpleicons.org,
@@ -39,41 +37,16 @@ function mailRowButton(c) {
     <span class="cond">${c.focus ? esc(c.focus) : c.attachments ? 'Attachment' : ''}</span><span class="time cond">${when(c.date)}</span></button>`;
 }
 
-/* The line at the top of the Inbox: when mail was last fetched, and the cards that wait. */
+/* The line at the top of the Inbox: when mail was last fetched. */
 function mailBar(s) {
   if (!s || !s.mailboxes) return '';
   const state = s.running ? 'Checking mail' : s.error ? `Mail: ${esc(s.error)}` : s.seen ? `Mail checked ${when(s.seen, true)}` : 'Mail not checked yet';
   return `<span class="mu cond">${state}</span>
-    ${s.running ? '' : '<button id="mailcheck" title="Fetch new mail now">Check</button>'}
-    ${s.need && !s.running ? '<button id="mailneed" class="on" title="The sort needs to know what this workspace is about">Sorting needs you</button>' : ''}
-    ${s.waiting ? `<button id="mailsort" class="on">Sort ${s.waiting} new</button>` : s.running || S.route.wid === 'zero' ? '' : '<button id="mailfind" title="Look again through the last 48 hours for mail that might matter, even what the sort already went past">Find more</button>'}`;
+    ${s.running ? '' : '<button id="mailcheck" title="Fetch new mail now">Check</button>'}`;
 }
 function mailBarWire() {
   const wid = S.route.wid;
   if ($('#mailcheck')) $('#mailcheck').onclick = () => guard(async () => { await api(`/ws/${wid}/mail/check`, 'POST'); await inbox(false); });
-  if ($('#mailfind')) $('#mailfind').onclick = () => guard(async () => { await api(`/ws/${wid}/mail/check?sort=true&backfill=48`, 'POST'); await inbox(false); });
-  if ($('#mailsort')) $('#mailsort').onclick = () => guard(() => mailOpen(wid, true));
-  if ($('#mailneed')) $('#mailneed').onclick = () => guard(() => mailAbout(wid));
-}
-
-/* The sort picks only mail about the workspace's subject (mail.about). When it cannot tell what that is, it
-   asks: the owner's answer is what mail belongs here (`mail_about`), and the sort runs again with it. */
-async function mailAbout(wid) {
-  const s = await api(`/ws/${wid}/mail?limit=0`);   /* the status alone */
-  const box = overlay('mailmodal');
-  box.innerHTML = `<form class="mailsheet small mailform" role="dialog" aria-modal="true" aria-labelledby="mailtitle">
-    <h2 id="mailtitle">What mail belongs here?</h2>
-    <p class="note">${esc(s.need || 'Say what this workspace covers, so the nightly sort brings in only mail about it.')}</p>
-    <textarea id="mailabouttext" rows="5" placeholder="Only Acme: its clients, investors, accountant and bank. Not my personal mail.">${esc(s.about || '')}</textarea>
-    <div class="inline"><button class="pill" type="submit">Save and sort again</button><button type="button" id="mailaboutno">Not now</button></div></form>`;
-  const close = () => box.remove();
-  $('#mailaboutno').onclick = close;
-  box.querySelector('form').onsubmit = (e) => { e.preventDefault(); guard(async () => {
-    await api(`/ws/${wid}`, 'PATCH', { mail_about: $('#mailabouttext').value.trim() });
-    await api(`/ws/${wid}/mail/check?sort=true`, 'POST');
-    close(); await inbox(false);
-  }); };
-  $('#mailabouttext').focus();
 }
 
 /* An email's HTML is drawn as Gmail draws it, in a frame of its own: no script runs there (no allow-scripts), its
@@ -322,27 +295,41 @@ function mailDraftWire(c, last) {
   };
 }
 
-/* Where the router placed a conversation of a shared web session (routing.py), with Right and Fix: the owner's
-   word wins, and the nightly sort learns a filter from it. */
+/* Why a conversation is where it is, and Fix in one click (routing.py, chats.py). The first line says what placed it:
+   a rule (its conditions, who made it, a link to edit it), the sort's step with its reason, a contact, the owner. Then
+   one chip per workspace that reads the account, on where the conversation shows: a click on a chip puts it there or
+   takes it out, at once. The owner's word wins, and for mail Zero revises the rule behind it (mailrules.py). */
+const MAIL_PLACED_WHY = { contact: 'someone in it is linked to this workspace', reply: 'you wrote in it', 'placed:you': 'you placed it', 'placed:step': 'the sort placed it', rest: 'no project took it' };
+function mailShownWhy(x, p) {
+  if (x.rule) return `rule: ${ruleWords(x.rule)}${x.rule.by && x.rule.by !== 'you' ? ` <span class="mu">(made by ${esc(x.rule.by)})</span>` : ''} · <a href="${settingsTab('mail')}" class="mu">Edit rules</a>`;
+  if (x.why === 'placed:step' && p.why) return `the sort placed it: ${esc(p.why)}`;
+  return esc(MAIL_PLACED_WHY[x.why] || x.why);
+}
 function mailPlaced(c) {
   const p = c.placed;
   if (!p || !p.choices.length) return '';
+  const at = p.chat ? p.to : (p.at || p.to);
   const names = (ids) => ids.map((id) => (p.choices.find((x) => x.id === id) || { name: id }).name).join(', ');
-  const said = p.by === 'you' ? `You placed it in ${names(p.to) || 'none of your workspaces'}.`
-    : p.by === 'step' ? `The sort placed it in ${names(p.to) || 'none of your workspaces'}.` : '';
-  return `<div class="mailplaced"><div>${p.question ? `<b>Where does this go?</b> ${esc(p.question)}` : esc(said) || 'Shown by a contact or a filter.'}</div>
-    <div class="inline">${p.by === 'step' && !p.question ? '<button class="pill" data-placed="right">Right</button>' : ''}<button data-placed="fix">${p.question ? 'Say where' : 'Fix'}</button></div>
-    <form class="mailplace" hidden>${p.choices.map((x) => `<label class="check"><input type="checkbox" value="${esc(x.id)}" ${p.to.includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}
-      <div class="inline"><button class="pill" type="submit">Save</button><span class="mu">None ticked keeps it in Zero only.</span></div></form></div>`;
+  const it = `the latest exchange (${p.messages} message${p.messages === 1 ? '' : 's'})`;  // a chat: placed message by message (chats.py)
+  const chat = p.by === 'you' ? `You placed ${it} in ${names(p.to) || 'none of your projects'}.`
+    : p.by === 'step' ? `The sort placed ${it} in ${names(p.to) || 'none of your projects'}${p.why ? `: ${p.why}` : ''}.` : 'Not placed in a project.';
+  const lines = p.chat ? `<div>${esc(chat)}</div>`
+    : (p.shown || []).map((x) => `<div><b>${esc(x.name)}</b> · ${mailShownWhy(x, p)}</div>`).join('') || '<div>Shown in no workspace.</div>';
+  return `<div class="mailplaced">${p.question ? `<div><b>Where does this go?</b> ${esc(p.question)}</div>` : ''}${lines}
+    <div class="inline mailchips"><span class="mu">${p.chat ? 'This exchange goes in' : 'Goes in'}</span>${p.choices.map((x) => `<button class="pill ${at.includes(x.id) ? 'on' : ''}" data-place="${esc(x.id)}" aria-pressed="${at.includes(x.id)}" title="${at.includes(x.id) ? 'Take it out of' : 'Put it in'} ${esc(x.name)}">${esc(x.name)}</button>`).join('')}
+      ${p.by === 'step' && !p.question ? '<button data-placed="right" title="The sort was right: keep it there">Right</button>' : ''}<span class="mu">${at.length ? '' : 'In no project: Zero keeps it.'}</span></div></div>`;
 }
 function mailPlacedWire(c) {
   const box = $('#main .mailplaced');
   if (!box) return;
-  const form = box.querySelector('form');
-  const send = (to) => guard(async () => { await api(`/ws/${S.route.wid}/routing`, 'POST', { account: c.placed.account, conversation: c.placed.conversation, to }); await mail(true); });
-  box.querySelector('[data-placed=right]')?.addEventListener('click', () => send(c.placed.to));
-  box.querySelector('[data-placed=fix]').onclick = () => { form.hidden = !form.hidden; };
-  form.onsubmit = (e) => { e.preventDefault(); send([...form.querySelectorAll('input:checked')].map((x) => x.value)); };
+  const p = c.placed, at = p.chat ? p.to : (p.at || p.to);
+  const send = (to) => guard(async () => {
+    await api(`/ws/${S.route.wid}/routing`, 'POST', { account: p.account, conversation: p.conversation, to });
+    if (S.route.wid !== 'zero' && !to.includes(S.route.wid)) { go(base()); return; }  // taken out of the workspace on screen
+    await mail(true);
+  });
+  box.querySelector('[data-placed=right]')?.addEventListener('click', () => send(p.to));
+  box.querySelectorAll('[data-place]').forEach((b) => { b.onclick = () => send(at.includes(b.dataset.place) ? at.filter((w) => w !== b.dataset.place) : [...at, b.dataset.place]); });
 }
 
 /* A conversation, opened like a thread. The box below starts a thread with the agent about it. */
@@ -445,7 +432,6 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   const row = b.parentElement.querySelector('.mailrow');
   const box = overlay('mailmodal');
-  ML.open = true;
   box.innerHTML = `<div class="mailsheet" role="dialog" aria-modal="true" aria-labelledby="mailouttitle">
     <div class="mailtop"><h2 id="mailouttitle" style="margin:0">Filter out</h2><button class="icon" id="mailx" aria-label="Close">×</button></div>
     <div class="mu">${esc(row?.querySelector('.nm')?.textContent || '')}: ${esc(row?.querySelector('.title')?.textContent || '')}</div>
@@ -454,43 +440,14 @@ document.addEventListener('click', (e) => {
   mailOut(box.querySelector('.mailoutbox'), b.dataset.mailout, mailClose);
 });
 
+function mailClose() {
+  $('#mailmodal')?.remove();
+  if (S.route.page === 'inbox') inbox(false);
+}
+
 /* A thread started about an email archives the email with it, on the mailbox too: say when the mailbox refused. */
 function mailArchived(t) {
   if (t && t.mail_error) alert(`The thread is archived, but not the email: ${t.mail_error}`);
-}
-
-/* ------------------------------------------------------------- the triage */
-
-/* When a workspace is opened and cards wait (and the owner did not say Later), ask. */
-async function mailAsk() {
-  const wid = S.route.wid;
-  if (!wid || S.route.page === 'admin' || ML.wid === wid) return;
-  ML.wid = wid;
-  const s = await api(`/ws/${wid}/mail/triage`).catch(() => null);
-  if (s && s.ask && S.route.wid === wid) mailOpen(wid, false, s);
-}
-
-async function mailOpen(wid, start, got) {
-  const s = got || await api(`/ws/${wid}/mail/triage`);
-  ML.cards = s.cards; ML.at = 0; ML.wid = wid;
-  if (!ML.cards.length) return;
-  const box = overlay('mailmodal');
-  ML.open = true;
-  if (start) return mailCard();
-  const n = ML.cards.reduce((a, c) => a + c.messages.length, 0);
-  box.innerHTML = `<div class="mailsheet small" role="dialog" aria-modal="true" aria-labelledby="mailtitle">
-    <h2 id="mailtitle">We need to categorize new messages</h2>
-    <p class="note">${n} message${n === 1 ? '' : 's'} from the last 48 hours stayed out of your Inbox and might matter. For each, say whether mail like it should come in from now on.</p>
-    <div class="inline"><button class="pill" id="mailstart">Start</button><button id="maillater" title="Ask again after the next sort, at 3:00, with what it finds added">Tomorrow</button></div></div>`;
-  $('#mailstart').onclick = () => mailCard();
-  $('#maillater').onclick = () => guard(async () => { await api(`/ws/${wid}/mail/triage/later`, 'POST'); mailClose(); });
-  $('#mailstart').focus();
-}
-
-function mailClose() {
-  ML.open = false;
-  $('#mailmodal')?.remove();
-  if (S.route.page === 'inbox') inbox(false);
 }
 
 const MAIL_OPS = { is: 'is', contains: 'contains', ends_with: 'ends with' };
@@ -505,99 +462,6 @@ function ruleCond(c) {
 }
 const ruleWords = (r) => r.conditions.map(ruleCond).join(r.match === 'any' ? ' <b>or</b> ' : ' <b>and</b> ');
 
-/* Under the buttons: the filter's name, its rule, what it was before when it changes one, why, and what it catches. */
-function mailRule(card) {
-  const r = card.rule, m = card.copies[0], t = card.test || {};
-  if (!r) return `<dl class="mailrule">
-    <dt>Rule</dt><dd>Allow emails from <code>${esc(m.from.address)}</code></dd>
-    <dt></dt><dd class="mu">No narrower rule passed its test${t.why ? `: ${esc(t.why)}` : ''}.</dd></dl>`;
-  const also = (t.also || []).map((x) => `<li>${esc(x.from)}: ${esc(x.subject)}</li>`).join('');
-  const n = t.matches || 0;
-  return `<dl class="mailrule">
-    <dt>Filter name</dt><dd><b>${esc(r.title)}</b>${r.edit ? ` <span class="mu">changes the filter “${esc((r.was || {}).title || r.edit)}”</span>` : ''}</dd>
-    <dt>Rule</dt><dd>Allow emails ${ruleWords(r)}</dd>
-    ${r.was ? `<dt>Was</dt><dd class="mu">Allow emails ${ruleWords(r.was)}</dd>` : ''}
-    ${r.why ? `<dt>Why</dt><dd>${esc(r.why)}</dd>` : ''}
-    <dt>Catches</dt><dd>${n} message${n === 1 ? '' : 's'} of the mail Swim holds${also ? ', among them:' : ''}${also ? `<ul>${also}</ul>` : ''}</dd></dl>`;
-}
-
-/* Filter in is a slider: drag the knob to the end (or focus it and press End) so it is never a slip of the mouse. */
-function mailSlide() {
-  const s = $('#mailslide');
-  if (!s) return;
-  const paint = () => {   /* the track fills behind the knob, and the words fade as it passes them */
-    s.parentElement.style.setProperty('--at', `calc(${s.value / 100} * (100% - 36px) + 18px)`);
-    s.previousElementSibling.style.opacity = Math.max(0, 1 - s.value / 50);
-  };
-  const back = () => { if (+s.value < 96) { s.value = 0; paint(); } };
-  s.oninput = paint;
-  s.onchange = () => { if (+s.value >= 96) mailDecide('in'); };
-  s.onpointerdown = (e) => {   /* only the knob moves it: a click further along the track does nothing */
-    const r = s.getBoundingClientRect(), knob = r.left + (r.width - 36) * s.value / 100;
-    if (e.clientX > knob + 40) e.preventDefault();
-  };
-  s.onpointerup = back; s.onblur = back;
-  paint();
-}
-
-function mailCard() {
-  const box = $('#mailmodal');
-  if (!box) return;
-  const card = ML.cards[ML.at];
-  if (!card) return mailClose();
-  const m = card.copies[0], more = card.copies.slice(1);
-  box.innerHTML = `<div class="mailsheet" role="dialog" aria-modal="true" aria-label="Sort new mail">
-    <div class="mailtop"><span class="mu cond">${ML.at + 1} of ${ML.cards.length}</span><button class="icon" id="mailx" aria-label="Close">×</button></div>
-    <div class="mailacts">
-      <label class="mailslide" title="Slide to the end to filter in"><span>Filter in</span>
-        <input type="range" id="mailslide" min="0" max="100" value="0" step="1" aria-label="Slide to filter in" data-mail="in"></label>
-      <button data-mail="skip" title="←">Skip</button><button data-mail="spam" class="adv" title="S">Spam</button>
-      <span class="mu cond">Skip leaves it out of sight. Spam also marks it as spam in ${mailService(m)}.</span>
-    </div>
-    <input class="mailnote" id="mailnote" placeholder="Why? (optional) The next sorts learn from it: “only their invoices”, “never newsletters”" aria-label="Comment for the sort to learn from" value="${esc(ML.note || '')}">
-    ${mailRule(card)}
-    <div class="mailview">
-      <div class="mailsubj">${esc(m.subject || '(no subject)')}</div>
-      ${mailMessage(m, true)}
-      ${more.length ? `<div class="mu cond">And ${more.length} more like it: ${more.map((x) => esc(x.subject)).join(' · ')}</div>` : ''}
-    </div></div>`;
-  $('#mailx').onclick = mailClose;
-  api(`/ws/${ML.wid}/mail/message/${encodeURIComponent(m.key)}`).then((w) => {   /* the message as Gmail shows it */
-    const el = box.querySelector(`.mailview .mailmsg[data-mk="${CSS.escape(m.key)}"]`);
-    if (!el || ML.cards[ML.at] !== card) return;
-    el.outerHTML = mailMessage({ ...w, key: m.key }, true);
-    mailWire(box.querySelector('.mailview'), [{ ...w, key: m.key }]);
-  }).catch(() => {});
-  box.querySelectorAll('button[data-mail]').forEach((b) => { b.onclick = () => mailDecide(b.dataset.mail); });
-  $('#mailnote').oninput = () => { ML.note = $('#mailnote').value; };
-  mailSlide();
-}
-
-async function mailDecide(what) {
-  const card = ML.cards[ML.at];
-  if (!card || ML.busy) return;
-  ML.busy = true;
-  document.querySelectorAll('#mailmodal [data-mail]').forEach((b) => { b.disabled = true; });
-  try {
-    await api(`/ws/${ML.wid}/mail/triage/${card.id}`, 'POST', { do: what, note: (ML.note || '').trim() });
-    ML.note = '';
-    const left = new Set((await api(`/ws/${ML.wid}/mail/triage`)).cards.map((c) => c.id));   /* a new filter may have let other cards in */
-    ML.cards = ML.cards.filter((c, i) => i > ML.at && left.has(c.id));
-    ML.at = 0;
-    mailCard();
-  } catch (err) { alert(err.message); mailCard(); } finally { ML.busy = false; }
-}
-
-window.addEventListener('keydown', (e) => {
-  if (!ML.open || !$('#mailmodal')) return;
-  if (e.key === 'Escape') { e.preventDefault(); return mailClose(); }
-  if (!$('#mailmodal [data-mail]') || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target && e.target.id === 'mailslide') return;   /* the slider's own keys move it */
-  if (e.target && e.target.id === 'mailnote') return;    /* typing a comment */
-  const what = { ArrowLeft: 'skip', s: 'spam', S: 'spam' }[e.key];
-  if (what) { e.preventDefault(); mailDecide(what); }
-});
-
 /* In Preferences: the IN filters, each with its rule, why, where it came from, and a way to remove it. */
 async function mailFilters(wid) {
   const box = $('#wfilters');
@@ -607,15 +471,15 @@ async function mailFilters(wid) {
   box.hidden = false;
   const about = wid === 'zero' ? '' : `<h2>What mail belongs here</h2>
     <textarea class="field" id="wmailabout" style="min-height:90px" placeholder="Only Acme: its clients, investors, accountant and bank. Not my personal mail.">${esc(s.about || '')}</textarea>
-    <div class="note">The nightly sort brings in only mail about this, and asks when it cannot tell. A mailbox ticked in several workspaces is sorted for each one by what it says here.</div>`;
-  const learned = `<h2${about ? ' style="padding-top:20px"' : ''}>What the sort learned</h2>
-    <textarea class="field" id="wmaillessons" style="min-height:90px" placeholder="Nothing yet. Add a comment when you sort a card.">${esc(((s.lessons || {}).lessons || []).join('\n'))}</textarea>
-    <div class="note">One lesson per line, compacted from your comments on cards${(s.lessons || {}).notes && s.lessons.notes.length ? `, with ${s.lessons.notes.length} comment${s.lessons.notes.length === 1 ? '' : 's'} not folded in yet: ${s.lessons.notes.slice(-3).map((n) => esc(`“${n.text}”`)).join(' · ')}` : ''}. Every sort reads them. Edit or remove any line.</div>
+    <div class="note">A mailbox ticked in several workspaces is sorted between them by Zero, by what each one says here. The rules it keeps are in Zero's Preferences.</div>`;
+  const learned = wid !== 'zero' ? '<h2 style="padding-top:20px">Mail filters</h2>' : `<h2>What filtering out learned</h2>
+    <textarea class="field" id="wmaillessons" style="min-height:90px" placeholder="Nothing yet. Add a comment when you filter mail out.">${esc(((s.lessons || {}).lessons || []).join('\n'))}</textarea>
+    <div class="note">One lesson per line, compacted from your comments when you filter mail out${(s.lessons || {}).notes && s.lessons.notes.length ? `, with ${s.lessons.notes.length} comment${s.lessons.notes.length === 1 ? '' : 's'} not folded in yet: ${s.lessons.notes.slice(-3).map((n) => esc(`“${n.text}”`)).join(' · ')}` : ''}. Every proposal reads them. Edit or remove any line.</div>
     <h2 style="padding-top:20px">Mail filters</h2>`;
   box.innerHTML = `${about}${learned}<div>${list.map((r) => { const f = r.fields; return `<div class="line" style="align-items:flex-start;padding:8px 0">
       <span class="on">${esc(f.title)}</span><span class="mu" style="flex-grow:3;white-space:normal">${f.out ? 'Keeps out mail ' : ''}${ruleWords(f)}${f.why ? `<br>${esc(f.why)}` : ''}${f.origin.length ? `<br>From: ${f.origin.slice(0, 3).map((o) => esc(`${o.sender}, ${o.subject}`)).join(' · ')}${f.origin.length > 3 ? ` and ${f.origin.length - 3} more` : ''}` : ''}</span>
       <button class="fix adv" data-rmfilter="${esc(r.id)}">Remove</button></div>`; }).join('') || '<div class="mu">No filter yet.</div>'}</div>
-    <div class="note">${wid === 'zero' ? 'Zero shows all the mail of the mailboxes ticked above that no other workspace shows, but for what these filters keep out. Filter out, on any conversation, proposes one.' : `The mailboxes ticked above show in the Inbox only what you let in: mail from people in People, replies to your own mail, and mail these filters catch. Every night at 3:00, or as soon as the computer wakes after that, Swim looks through the mail that came since its last look for what might matter, and asks you about it.`}</div>`;
+    <div class="note">${wid === 'zero' ? 'Zero shows all the mail of the mailboxes ticked above that no other workspace shows, but for what these filters keep out. Filter out, on any conversation, proposes one.' : `The mailboxes ticked above show in the Inbox only what you let in: mail from people in People, replies to your own mail, and mail these filters catch. Zero also places here what belongs here of a mailbox other workspaces read, and keeps a filter for it without asking.`}</div>`;
   if ($('#wmaillessons')) $('#wmaillessons').onchange = () => guard(async () => { await api(`/ws/${wid}/mail/lessons`, 'PUT', { lessons: $('#wmaillessons').value.split('\n') }); });
   if ($('#wmailabout')) $('#wmailabout').onchange = () => guard(async () => { await api(`/ws/${wid}`, 'PATCH', { mail_about: $('#wmailabout').value.trim() }); });
   box.querySelectorAll('[data-rmfilter]').forEach((b) => { b.onclick = () => guard(async () => {

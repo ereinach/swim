@@ -53,7 +53,6 @@ async function render() {
   catch (err) { delete WHERE[seatId()]; $('#main').innerHTML = `<div class="page"><div class="mu">${esc(err.message)}</div></div>`; }
   healthFocus(); healthLine(true);
   projArrive(); projector(); dock(); dockAdd(); chat(true);   /* the projector as this place left it (projector.js) */
-  mailAsk().catch(() => {});   /* cards of the mail triage wait: ask (mail.js) */
   const at = SCROLL[location.hash], main = $('#main');   /* a thread opens at its end, unless it was left scrolled up */
   main.scrollTo(0, typeof at === 'number' ? at : S.route.page === 'thread' ? main.scrollHeight : 0);
   S.shown = location.hash;

@@ -53,21 +53,6 @@
 .mailsheet h2 { margin: 0; font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
 .mailtop { display: flex; align-items: center; justify-content: space-between; margin-bottom: -12px; }
 .mailtop .icon { width: 32px; height: 32px; font-size: 20px; color: var(--mu); }
-.mailacts { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
-.mailacts > button { min-height: 36px; padding: 0 16px; border-radius: 999px; background: var(--tint); }
-.mailacts > .cond { flex: 1 1 200px; }
-.mailslide { position: relative; display: inline-flex; align-items: center; width: 168px; height: 36px; border-radius: 999px;
-  background: linear-gradient(to right, var(--fill) var(--at, 0%), var(--tint) var(--at, 0%)); }
-.mailslide > span { position: absolute; inset: 0 14px 0 44px; display: flex; align-items: center; justify-content: center;
-  font-weight: 500; color: var(--soft); pointer-events: none; }
-.mailslide > span::after { content: '→'; margin-left: 6px; }
-.mailslide input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; cursor: grab; -webkit-appearance: none; appearance: none; }
-.mailslide input:active { cursor: grabbing; }
-.mailslide input:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; border-radius: 999px; }
-.mailslide input::-webkit-slider-runnable-track { height: 36px; background: transparent; }
-.mailslide input::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: 3px; border-radius: 50%; background: var(--fill); box-shadow: 0 0 0 3px var(--tint); }
-.mailslide input::-moz-range-track { height: 36px; background: transparent; }
-.mailslide input::-moz-range-thumb { width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--fill); }
 .mailrule { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--tint); font-size: 13px; color: var(--soft); }
 .mailrule dt { color: var(--mu); }
 .mailrule dd { margin: 0; min-width: 0; }
@@ -88,8 +73,9 @@
 
 /* Where the router placed a shared conversation, with Right and Fix (mailPlaced) */
 .mailplaced { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; padding: 12px 14px; border-radius: 10px; background: var(--tint); }
-.mailplaced .mailplace { display: flex; flex-direction: column; gap: 6px; }
-.mailplaced .check { display: flex; gap: 8px; align-items: center; }
+.mailplaced .mailchips { flex-wrap: wrap; gap: 6px; align-items: center; }
+.mailplaced .mailchips .pill { min-height: 28px; padding: 0 12px; background: transparent; color: var(--mu); box-shadow: inset 0 0 0 1px var(--line); }
+.mailplaced .mailchips .pill.on { background: var(--fill); color: var(--onfill); box-shadow: none; }
 
 /* Filter out, in Zero: the proposed rule, what else it hides, a comment to refine it */
 .mailout { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 12px 14px; border-radius: 10px; background: var(--tint); }

@@ -268,11 +268,15 @@ function bindAgents(w, zero, c) {
 /* ------------------------------------------------------------ mail & calls */
 function mailTab() {
   return `<section class="stack" id="wfilters" hidden></section>
+    <section class="stack" id="wrules" hidden></section>
     <section class="stack" id="wroutes" hidden></section>
+    <section class="stack" id="wsolicit" hidden></section>
     <div class="note" id="wmailnone">Nothing here yet. Mail shows once a mailbox is ticked under Access and fetched; call routes are kept in Zero.</div>`;
 }
 function bindMail(w) {
-  const shown = () => { if ($('#wmailnone')) $('#wmailnone').hidden = !$('#wfilters').hidden || !$('#wroutes').hidden; };
+  const shown = () => { if ($('#wmailnone')) $('#wmailnone').hidden = !$('#wfilters').hidden || !$('#wroutes').hidden || !$('#wsolicit').hidden || !$('#wrules').hidden; };
   mailFilters(w.id).catch(() => {}).then(shown);   /* mail.js */
   callRoutes(w.id).catch(() => {}).then(shown);   /* calls.js */
+  solicitPrefs(w.id).catch(() => {}).then(shown);   /* solicit.js */
+  mailRules(w.id).catch(() => {}).then(shown);   /* mailrules.js */
 }

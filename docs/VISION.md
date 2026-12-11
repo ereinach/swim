@@ -186,15 +186,14 @@ Concepts: [Inbox](CONCEPTS.md#inbox-mail-calls-and-messages), [People](CONCEPTS.
 - Zero is the other way round: it handles all the mail and messages no other workspace took, so nothing
   is lost, and it filters out rather than in. On any conversation in Zero, Filter out has a step propose
   an OUT filter, which Swim tests and shows with the other conversations it would hide; the owner keeps
-  it, or comments for the step to refine it. Zero has no nightly triage.
+  it, or comments for the step to refine it.
 - Filters are programmatic: conditions on the sender, recipients, subject, body, labels or mailing list,
   each with why it matters and the messages it was made from. Swim applies them, never a model.
-- The **triage** runs every night at 3:00, or as soon as the computer wakes after that. It looks at the
-  last 48 hours of mail that stayed out and picks what the owner might need, preferring too many to
-  too few. For each, it proposes a filter, or a change to one that exists, and Swim tests it on the
-  mail it holds before showing it. The owner goes through the picks one card at a time: Filter in, Skip,
-  or Spam, which also marks it as spam on the service. A modal asks when the workspace is opened;
-  "Tomorrow" puts it off to the next triage, which adds what it finds. Built in `swim/mail.py`.
+- **Zero is the mailman.** A mailbox several workspaces read is placed by rules first, then by a step for what
+  no rule places. From each placement Zero makes the rule that would have placed it, tests it on the mail it
+  holds, and keeps it without asking when it passes. The owner's Right or Fix wins, and revises or removes the
+  rule that was wrong. No cards to sort: a weekly card lists the new rules, each with Edit and Remove. Built in
+  `swim/mailrules.py`.
 
 ## Panels
 
