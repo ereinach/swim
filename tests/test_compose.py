@@ -138,3 +138,36 @@ def test_later_for_a_new_email_and_a_linkedin_reply(home, monkeypatch):  # noqa:
     assert not went and not outbox and compose.due("zero") == 0
     assert compose.due("zero", datetime.now().astimezone() + timedelta(hours=2)) == 2
     assert went[0][-1] == "Hi" and outbox[0][-1] == "Yo"
+
+
+def test_edits_in_a_card_are_kept_on_the_message_and_told_to_the_agent(home, monkeypatch):  # noqa: F811
+    """Two cards, both edited, only the first saved as a draft: the second keeps its edits too, and the agent hears both."""
+    monkeypatch.setitem(mail.SERVICES, "gmail", type("Box", (), {"draft": staticmethod(lambda *a: None), "compose": staticmethod(lambda *a: None)}))
+    monkeypatch.setattr(compose, "mailboxes", lambda wid: [{"id": "ca_1", "app": "gmail", "name": "me@example.com", "alias": "work"}])
+    t = store.create_thread("zero", "Two emails")
+    t = agent._finish("zero", t["id"], BLOCK + "\n\n" + BLOCK.replace("Salut JS", "Bonjour Ana"))
+    m = t["messages"][-1]
+    assert len(m["emails"]) == 2
+    with TestClient(app()) as c:
+        at = f"/api/ws/zero/threads/{t['id']}/emails"
+        agent_h = {**H, "X-Swim-Agent": permissions.badge("zero", t["id"])}
+        assert c.post(at, json={"message": m["id"], "item": 1, "do": "edit", "body": "x"}, headers=agent_h).status_code == 403
+        r = c.post(at, json={"message": m["id"], "item": 0, "do": "draft", "body": "Salut JS, une question."}, headers=H)
+        assert r.status_code == 200, r.text
+        r = c.post(at, json={"message": m["id"], "item": 1, "do": "edit", "subject": "La grille", "body": "Bonjour Ana, merci."}, headers=H)
+        assert r.status_code == 200, r.text
+    mine = lambda: next(x for x in store.get_thread("zero", t["id"])["messages"] if x["id"] == m["id"])["emails"]  # noqa: E731
+    e0, e1 = mine()
+    assert e0["body"] == "Salut JS, une question." and e0["drafted"] and e0["edited"]
+    assert e1["body"] == "Bonjour Ana, merci." and e1["subject"] == "La grille" and e1["edited"] and not e1.get("drafted")
+    assert e1["written"]["body"] == "Bonjour Ana,\n\nDeux questions."  # the agent's text, for Undo
+    t = store.get_thread("zero", t["id"])
+    said = compose.told(t)
+    assert "Salut JS, une question." in said and "Bonjour Ana, merci." in said and "subject: La grille" in said
+    assert "saved as a draft" in said and "neither sent nor saved" in said
+    store.save_thread(t)
+    assert compose.told(store.get_thread("zero", t["id"])) == ""  # told once per change
+    with TestClient(app()) as c:  # Undo: back to the agent's text, nothing more to tell
+        assert c.post(f"/api/ws/zero/threads/{t['id']}/emails", json={"message": m["id"], "item": 1, "do": "undo"}, headers=H).status_code == 200
+    e1 = mine()[1]
+    assert e1["body"] == "Bonjour Ana,\n\nDeux questions." and e1["subject"] == "MRC : grille tarifaire" and "edited" not in e1 and "written" not in e1

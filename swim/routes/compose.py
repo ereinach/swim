@@ -15,7 +15,7 @@ router = APIRouter()
 class Go(BaseModel):
     message: int
     item: int = 0
-    do: Literal["draft", "send", "later", "unlater"]
+    do: Literal["draft", "send", "later", "unlater", "edit", "undo"]
     at: str = ""
     account: str = ""
     to: list[str] | str | None = None
@@ -33,7 +33,8 @@ def mailboxes(wid: str):
 
 @router.post("/api/ws/{wid}/threads/{tid}/emails")
 def email_go(wid: str, tid: str, body: Go, request: Request):
-    """Save an email of a reply as a draft in its mailbox, or send it: the owner's click, never an agent's."""
+    """Save an email of a reply as a draft in its mailbox, or send it: the owner's click, never an agent's. `edit` keeps
+    what the owner typed in the card on the message, `undo` puts back the agent's text: nothing goes."""
     if getattr(request.state, "agent", None):
         raise HTTPException(403, "only the owner sends an email or saves its draft")
     fields = {k: v for k, v in body.model_dump().items() if k in ("to", "cc", "bcc", "subject", "body") and v is not None}

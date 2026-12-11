@@ -1,7 +1,8 @@
 'use strict';
 /* An email an agent wrote in its reply (an `email` block, swim/compose.py): a card the owner edits in place,
-   then saves as a draft in the mailbox or sends. What they type is kept in the browser until it goes, so a
-   refresh of the thread or a reload keeps it; once it has gone, the card shows it as it went. */
+   then saves as a draft in the mailbox or sends. What they type is saved on the message as they type it (`emSave`,
+   a moment after the last key, and when the card loses focus), so the agent reads it on its next turn; meanwhile the
+   browser holds it, so a refresh of the thread or a reload keeps it. Once it has gone, the card shows it as it went. */
 const EMB = {};   /* each workspace's mailboxes, asked once: [{id, app, name, alias}] */
 const emKey = (t, m, k) => `em:${t.id}:${m.id}:${k}`;
 const emEdit = (key) => JSON.parse(localStorage.getItem(key) || 'null');
@@ -42,20 +43,20 @@ function emailCard(t, m, e, k) {
     const name = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp' }[e.channel] || e.channel;
     const st = e.sent ? `In the outbox since ${esc(hour(e.sent))}: the desktop app sends it at its next look.` : e.drafted ? `Kept as the conversation's draft at ${esc(hour(e.drafted))}.` : '';
     return `<div class="block email ${e.sent ? 'asked' : ''}" role="group" aria-label="A ${esc(name)} message ${esc(m.who)} wrote" data-block="${esc(bkey(t, m))}" data-em="${k}" data-ekey="${esc(key)}">
-      <div class="lab">${esc(name)} message${e.with ? ` to ${esc(e.with)}` : ''}${ed ? ' · edited' : ''}</div>
+      <div class="lab">${esc(name)} message${e.with ? ` to ${esc(e.with)}` : ''}${ed || e.edited ? ' · edited' : ''}</div>
       <textarea data-ef="body" rows="${Math.min(30, lines + 1)}" ${off} aria-label="The message's text">${esc(v('body'))}</textarea>
       <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">Save as draft</button><button type="button" class="pill yes" data-emgo="send">Send</button>`}
-        ${ed && !e.sent ? '<button type="button" class="pill" data-emundo>Undo my changes</button>' : ''}<span class="mu emstate">${st}</span></div></div>`;
+        ${(ed || e.edited) && !e.sent ? '<button type="button" class="pill" data-emundo>Undo my changes</button>' : ''}<span class="mu emstate">${st}</span></div></div>`;
   }
   return `<div class="block email ${e.sent ? 'asked' : ''}" role="group" aria-label="An email ${esc(m.who)} wrote" data-block="${esc(bkey(t, m))}" data-em="${k}" data-ekey="${esc(key)}">
-    <div class="lab">Email${ed ? ' · edited' : ''}</div>
+    <div class="lab">Email${ed || e.edited ? ' · edited' : ''}</div>
     <label class="emrow"><span>From</span><select data-ef="account" ${off}>${emBoxes(null, e, ed)}</select></label>
     ${row('to', 'To')}${row('cc', 'Cc')}${e.bcc && e.bcc.length || (ed && ed.bcc) ? row('bcc', 'Bcc') : ''}
     <label class="emrow"><span>Subject</span><input data-ef="subject" value="${esc(v('subject'))}" ${off}></label>
     ${e.sent ? '' : emBar()}
     <div class="emed" data-ef="body" role="textbox" aria-multiline="true" ${e.sent ? '' : 'contenteditable="true"'} aria-label="The email's text">${emHtml(v('body'))}</div>
     <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">${e.drafted ? 'Save the draft again' : 'Save as draft'}</button><button type="button" class="pill yes" data-emgo="send">Send</button><button type="button" class="pill" data-emlater>${e.scheduled ? 'Change the time' : 'Later…'}</button>${e.scheduled ? '<button type="button" class="pill" data-emgo="unlater">Cancel the send</button>' : ''}`}
-      ${ed && !e.sent ? '<button type="button" class="pill" data-emundo title="Back to the text as it was written">Undo my changes</button>' : ''}<span class="mu emstate">${state}</span></div></div>`;
+      ${(ed || e.edited) && !e.sent ? '<button type="button" class="pill" data-emundo title="Back to the text as it was written">Undo my changes</button>' : ''}<span class="mu emstate">${state}</span></div></div>`;
 }
 /* The style bar: each button writes a little Markdown around the selection (swim/richtext.py makes it HTML when the mail goes). */
 const EMBAR = [['bold', '<b>B</b>', 'Bold (Ctrl+B)'], ['italic', '<i>I</i>', 'Italic (Ctrl+I)'], ['link', 'Link', 'Link (Ctrl+K)'], ['ul', '• List', 'Bulleted list'], ['ol', '1. List', 'Numbered list']];
@@ -129,13 +130,37 @@ function emLater(send, suggested) {
 }
 const emCard = (el) => el.closest('.block.email');
 const emFields = (card) => Object.fromEntries([...card.querySelectorAll('[data-ef]')].map((x) => [x.dataset.ef, x.matches('.emed') ? emMd(x) : x.value]));
-/* what the owner types is kept as they type it */
+/* What the owner types is kept as they type it: in the browser at once, on the message a moment after the last key
+   (or when the card loses focus). The browser's copy goes once the message holds the same, so the card then draws
+   from the message; a key typed while it was saving keeps it, and is saved next. */
+const EMWAIT = {};   /* each card's save to come: {timer, path, message, item} */
+function emSave(key) {
+  const w = EMWAIT[key];
+  if (!w) return;
+  clearTimeout(w.timer); delete EMWAIT[key];
+  const f = emEdit(key);
+  if (!f) return;
+  api(w.path + '/emails', 'POST', { message: w.message, item: w.item, do: 'edit', ...f }).then(() => {
+    if (localStorage.getItem(key) === JSON.stringify(f)) localStorage.removeItem(key);
+  }).catch(() => {});   /* gone meanwhile, or refused: the browser keeps it, as before */
+}
+function emSoon(card, now) {
+  const key = card.dataset.ekey, w = EMWAIT[key] || (EMWAIT[key] = { path: bpath(), message: +card.dataset.block.split(':').pop(), item: +card.dataset.em });
+  clearTimeout(w.timer);
+  if (now) return emSave(key);
+  w.timer = setTimeout(() => emSave(key), 800);
+}
 document.addEventListener('input', (e) => {
   const card = e.target.closest('.block.email [data-ef]') && emCard(e.target);
   if (!card) return;
   localStorage.setItem(card.dataset.ekey, JSON.stringify(emFields(card)));
+  emSoon(card);
   const lab = card.querySelector('.lab');
-  if (lab && !lab.textContent.includes('edited')) lab.textContent = 'Email · edited';
+  if (lab && !lab.textContent.includes('edited')) lab.textContent = lab.textContent + ' · edited';
+});
+document.addEventListener('focusout', (e) => {
+  const card = e.target.closest && e.target.closest('.block.email');
+  if (card && EMWAIT[card.dataset.ekey] && !card.contains(e.relatedTarget)) emSoon(card, true);
 });
 document.addEventListener('keydown', (e) => {
   const ta = e.target.matches && e.target.matches('.block.email .emed') && e.target;
@@ -155,7 +180,11 @@ document.addEventListener('click', (e) => {
     await api(bpath() + '/emails', 'POST', { message: m.id, item: +card.dataset.em, do: 'later', at, ...emFields(card) });
     localStorage.removeItem(card.dataset.ekey); S.last = ''; await thread(false);
   }, em.scheduled || em.later || ''); }
-  if (x.matches('[data-emundo]')) { localStorage.removeItem(card.dataset.ekey); S.last = ''; return guard(() => thread(false)); }
+  if (EMWAIT[card.dataset.ekey]) { clearTimeout(EMWAIT[card.dataset.ekey].timer); delete EMWAIT[card.dataset.ekey]; }   /* what it does takes the fields itself */
+  if (x.matches('[data-emundo]')) return guard(async () => {
+    localStorage.removeItem(card.dataset.ekey);
+    try { await api(bpath() + '/emails', 'POST', { message: m.id, item: +card.dataset.em, do: 'undo' }); } finally { S.last = ''; await thread(false); }
+  });
   const send = x.dataset.emgo === 'send', how = x.dataset.emgo;
   /* Send counts down 10 seconds on the button itself: it goes out of this computer, and a click on it again cancels */
   if (send) {

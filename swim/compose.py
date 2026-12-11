@@ -16,6 +16,10 @@ It is kept on the message (`emails`), and drawn as a card the owner edits in pla
 there the owner saves it as a draft in the mailbox, or sends it. Only the owner does: the route refuses an
 agent. What went out is kept on the card, as it went.
 
+What the owner types in a card is saved on the message as they type (`edit`), not only when it goes: the text the
+agent wrote is kept beside it (`written`, for Undo), with when it changed (`edited`). The agent is told the text as
+the owner left it at the start of its next turn (`told`), once per change.
+
 Standard library only, but for the mailboxes, which mail.py reaches.
 """
 from __future__ import annotations
@@ -29,6 +33,7 @@ from . import composio, mail, store
 
 EMAIL_RE = re.compile(r"```(?:email|message)[ \t]*\n(.*?)```", re.S)  # a `message` is a reply on LinkedIn
 HEADS = ("to", "cc", "bcc", "subject", "from", "reply", "later")
+FIELDS = ("to", "cc", "bcc", "subject", "body")  # what the owner may change in a card
 BODY_MAX = 50_000
 
 
@@ -117,16 +122,16 @@ def go(wid: str, tid: str, message: int, item: int, do: str, fields: dict, accou
     """Save the email as a draft in its mailbox (`draft`) or send it (`send`), as the owner left it. Returns the thread.
 
     A reply (`reply` on the block) goes into its conversation; a new email starts one."""
-    if do not in ("draft", "send", "later", "unlater"):
-        raise ValueError("Say draft, send or later.")
+    if do not in ("draft", "send", "later", "unlater", "edit", "undo"):
+        raise ValueError("Say draft, send, later, edit or undo.")
     if do == "later" and (_when(at) is None or _when(at) <= datetime.now(_when(at).tzinfo)):
         raise ValueError("Pick a time in the future.")
     e = {**_find(store.get_thread(wid, tid), message, item)["emails"][item]}
     if e.get("sent"):
         raise ValueError("This email has gone already.")
-    e |= {k: addresses(fields[k]) for k in ("to", "cc", "bcc") if k in fields}
-    e |= {k: str(fields[k]) for k in ("subject", "body") if k in fields}
-    e["subject"], e["body"] = " ".join(e["subject"].split())[:300], e["body"][:BODY_MAX]
+    e = _changed(e, e.get("written") or {} if do == "undo" else fields)
+    if do in ("edit", "undo"):  # what the owner typed, kept on the message as they type it: nothing goes
+        return _done(wid, tid, message, item, e, "edit", account if do == "edit" else "")
     if do == "unlater":
         _queue(wid, tid, message, item, None)
         return _done(wid, tid, message, item, {k: v for k, v in e.items() if k != "scheduled"}, "edit", e.get("account", ""))
@@ -154,6 +159,42 @@ def go(wid: str, tid: str, message: int, item: int, do: str, fields: dict, accou
         svc = mail.SERVICES[app]
         (svc.draft if do == "draft" else svc.compose)(account, bare(e["to"]), bare(e["cc"]), bare(e["bcc"]), e["subject"], e["body"])
     return _done(wid, tid, message, item, e, do, account)
+
+
+def _changed(e: dict, fields: dict) -> dict:
+    """The email with the owner's fields put in. The agent's own text is kept the first time it changes (`written`),
+    with when it changed last (`edited`); back to the agent's text, both go."""
+    before = {k: e.get(k) for k in FIELDS}
+    e |= {k: addresses(fields[k]) for k in ("to", "cc", "bcc") if k in fields}
+    e |= {k: str(fields[k]) for k in ("subject", "body") if k in fields}
+    e["subject"], e["body"] = " ".join(str(e.get("subject") or "").split())[:300], str(e.get("body") or "")[:BODY_MAX]
+    now = {k: e.get(k) for k in FIELDS}
+    if now == (e.get("written") or before):
+        for k in ("written", "edited", "told"):
+            e.pop(k, None)
+    elif now != before:
+        e.setdefault("written", before)
+        e["edited"] = store.now()
+        e.pop("told", None)  # changed again: the agent hears of it again
+    return e
+
+
+def told(t: dict) -> str:
+    """The emails of the thread the owner changed since the agent last heard of them, as the owner left them, for the
+    agent's next turn; each is marked told (call it under the store's lock, and save the thread)."""
+    out = []
+    for m in t["messages"]:
+        for k, e in enumerate(m.get("emails") or []):
+            if not e.get("edited") or e.get("told"):
+                continue
+            e["told"] = True
+            state = "it was sent" if e.get("sent") else "it is saved as a draft in the mailbox" if e.get("drafted") else \
+                    "it is set to go later" if e.get("scheduled") else "it waits on its card, neither sent nor saved"
+            heads = "" if e.get("channel") else "".join(f"{h}: {', '.join(e[h]) if isinstance(e[h], list) else e[h]}\n"
+                                                         for h in ("to", "cc", "bcc", "subject") if e.get(h))
+            out.append(f"(From Swim: the owner changed email {k + 1} of your reply of {m['time'][:16].replace('T', ' ')}; {state}."
+                       f" This is its text now: build on it, not on what you wrote.)\n```text\n{heads}{chr(10) if heads else ''}{e['body']}\n```")
+    return "\n\n".join(out)
 
 
 def write(wid: str, do: str, fields: dict, account: str = "", at: str = "") -> dict:

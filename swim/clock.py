@@ -19,6 +19,7 @@ One clock per `SWIM_HOME`, held by a lock file, so a second server never fires t
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -93,6 +94,7 @@ def _tick(wid: str, now: datetime, port: int) -> int:
     compose.due(wid, now)  # the emails the owner set for later
     with store.lock:
         ledger, todo, dated = _ledger(wid), [], []
+        before = json.dumps(ledger, sort_keys=True)
         for r in records.find(wid, "event"):
             if r["fields"]["rrule"]:
                 dated.append(r)
@@ -120,7 +122,8 @@ def _tick(wid: str, now: datetime, port: int) -> int:
             r = series.occur(wid, s["id"], occs[-1], by=WHO)  # the date becomes a record of its own
             _record(ledger, r["id"], at, now, r["fields"]["owner"])
             todo.append(r)
-        store.write_json(_ledger_path(wid), ledger)
+        if json.dumps(ledger, sort_keys=True) != before:  # written only when it changed: each write makes every open page refresh
+            store.write_json(_ledger_path(wid), ledger)
     for r in todo:
         _fire(wid, r, port)
     return len(todo)

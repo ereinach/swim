@@ -534,11 +534,12 @@ def start(wid: str, tid: str, port: int) -> dict:
         kept = habits.reminders(wid, tid, t)  # what the owner's habits asked it to keep in mind
         late = guardian.for_agent(wid)  # the owner is past their time here: what they said must be done before they leave
         goals = day.for_agent(wid)  # Zero's Main: the owner's goals for today and where they stood on the hour
+        edits = compose.told(t)  # the emails of its replies the owner changed since: the agent builds on their text
         squeeze = any(m.get("compact") for m in pending)  # a manual compaction: Claude Code's /compact, alone in the prompt
         moved = [SWITCHED.format(runner=runner.NAME, ref=f"swim:thread/{wid}/{tid}")] if switched else []
         (runs / f"{stem}.in").write_text(
             "\n".join(m["text"] for m in pending if m.get("compact")) if squeeze else
-            "\n\n".join([*moved, *(_said(wid, m, cwd) for m in pending), *([kept] if kept else []),
+            "\n\n".join([*moved, *([edits] if edits else []), *(_said(wid, m, cwd) for m in pending), *([kept] if kept else []),
                           *([AGAIN] if again else []), *([late] if late else []), *([goals] if goals else [])]), encoding="utf-8")
         add_dirs = []
         if t.get("branch"):  # the knowledge base and the history are outside the worktree
