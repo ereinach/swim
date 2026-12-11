@@ -18,3 +18,15 @@
 .block.email .emed { margin: 12px 0; min-height: 6em; font-size: 15px; line-height: 1.55; outline: none; overflow-wrap: anywhere; }
 .block.email .emed ul, .block.email .emed ol { margin: 0; padding-left: 24px; }
 .block.email .emed a { color: var(--ac); text-decoration: underline; }
+.block.email .emimg { margin: 6px 0; }
+.block.email .emimg img { display: block; max-width: 100%; max-height: 420px; border-radius: 8px; border: .5px solid var(--line); }
+.block.email .ematt { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.block.email .emchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: .5px solid var(--line); border-radius: 999px; font-size: 13px; }
+.block.email .emchip a { color: var(--fg); text-decoration: none; }
+.block.email .emchip a:hover { text-decoration: underline; }
+.block.email .emchip .mu { font-size: 12px; }
+.block.email .emchip button { border: 0; background: transparent; color: var(--mu); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 6px; }
+.block.email .emwarn { color: var(--adv); font-size: 13px; margin: 0 0 8px; }
+.block.email .emwarn:empty { display: none; }
+.mailform .nmfiles { padding: 0; border: 0; background: none; margin: 8px 0 0; }
+.mailform .nmfiles .ematt:empty { display: none; }

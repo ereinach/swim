@@ -2,7 +2,9 @@
 /* An email an agent wrote in its reply (an `email` block, swim/compose.py): a card the owner edits in place,
    then saves as a draft in the mailbox or sends. What they type is saved on the message as they type it (`emSave`,
    a moment after the last key, and when the card loses focus), so the agent reads it on its next turn; meanwhile the
-   browser holds it, so a refresh of the thread or a reload keeps it. Once it has gone, the card shows it as it went. */
+   browser holds it, so a refresh of the thread or a reload keeps it. Once it has gone, the card shows it as it went.
+   Its files: the attachments, listed under the text, each taken off with its ×; an image the text shows on its own line
+   (`![alt](ref)`), drawn at its place. Both are read from the workspace by their ref (`emFile`). */
 const EMB = {};   /* each workspace's mailboxes, asked once: [{id, app, name, alias}] */
 const emKey = (t, m, k) => `em:${t.id}:${m.id}:${k}`;
 const emEdit = (key) => JSON.parse(localStorage.getItem(key) || 'null');
@@ -31,6 +33,22 @@ function emLoad() {
     });
   }).catch(() => { delete EMB[wid]; });
 }
+const emSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const emFile = (ref) => `/api/ws/${S.route.wid}/emails/file?ref=${encodeURIComponent(ref)}`;
+const EMIMG = /^\s*!\[([^\]\n]*)\]\(([^)\n]+)\)\s*$/;
+/* The text says a file goes with it, and none does: a word to the owner before it goes. */
+const EMSAYS = /pi[eè]ces?[ -]jointes?|ci-joint|ci-dessous|en annexe|attached|attachment|enclosed|see below/i;
+const emNoFile = (body, files) => EMSAYS.test(body) && !files.length && !String(body).split('\n').some((l) => EMIMG.test(l));
+const emWarn = (body, files) => emNoFile(body, files) ? 'The text speaks of a file, and none goes with it.' : '';
+/* The files the card carries: the email's own, less those the owner took off (kept in the browser as refs until saved). */
+const emAttach = (e, ed) => (e.attach || []).filter((f) => !(ed && Array.isArray(ed.attach)) || ed.attach.includes(f.ref));
+function emFiles(e, ed) {
+  const files = emAttach(e, ed);
+  if (!files.length && !(e.missing || []).length) return '';
+  const chips = files.map((f) => `<span class="emchip" data-ref="${esc(f.ref)}"><a href="${esc(emFile(f.ref))}" target="_blank" rel="noopener">${esc(f.name)}</a><span class="mu">${esc(emSize(f.size || 0))}</span>${e.sent ? '' : `<button type="button" data-emrm aria-label="Take ${esc(f.name)} off" title="Take it off">×</button>`}</span>`).join('');
+  return `<div class="ematt" data-ef="attach" data-refs="${esc(JSON.stringify(files.map((f) => f.ref)))}" aria-label="Attachments">${chips}</div>
+    ${(e.missing || []).length && !e.sent ? `<div class="emwarn" role="status">Not found, so not attached: ${(e.missing).map(esc).join(', ')}</div>` : ''}`;
+}
 function emailCard(t, m, e, k) {
   emLoad();
   const key = emKey(t, m, k), ed = e.sent ? null : emEdit(key), v = (f) => (ed && ed[f] != null ? ed[f] : Array.isArray(e[f]) ? e[f].join(', ') : e[f] || '');
@@ -55,6 +73,7 @@ function emailCard(t, m, e, k) {
     <label class="emrow"><span>Subject</span><input data-ef="subject" value="${esc(v('subject'))}" ${off}></label>
     ${e.sent ? '' : emBar()}
     <div class="emed" data-ef="body" role="textbox" aria-multiline="true" ${e.sent ? '' : 'contenteditable="true"'} aria-label="The email's text">${emHtml(v('body'))}</div>
+    ${emFiles(e, ed)}<div class="emwarn emsays" role="status">${e.sent ? '' : esc(emWarn(v('body'), emAttach(e, ed)))}</div>
     <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">${e.drafted ? 'Save the draft again' : 'Save as draft'}</button><button type="button" class="pill yes" data-emgo="send">Send</button><button type="button" class="pill" data-emlater>${e.scheduled ? 'Change the time' : 'Later…'}</button>${e.scheduled ? '<button type="button" class="pill" data-emgo="unlater">Cancel the send</button>' : ''}`}
       ${(ed || e.edited) && !e.sent ? '<button type="button" class="pill" data-emundo title="Back to the text as it was written">Undo my changes</button>' : ''}<span class="mu emstate">${state}</span></div></div>`;
 }
@@ -66,6 +85,12 @@ function emHtml(md) {
   const inl = (t) => esc(t).replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[^\w*])\*([^*\s][^*\n]*)\*(?![\w*])/g, '$1<i>$2</i>');
   const out = []; let list = '';
   for (const l of String(md).split('\n')) {
+    const im = EMIMG.exec(l);
+    if (im) {   /* an image on its own line: drawn, and kept as one piece the text cannot type into */
+      if (list) { out.push(`</${list}>`); list = ''; }
+      out.push(`<div class="emimg" contenteditable="false" data-src="${esc(im[2].trim())}" data-alt="${esc(im[1])}"><img src="${esc(emFile(im[2].trim()))}" alt="${esc(im[1])}"></div>`);
+      continue;
+    }
     const m = /^([-*]|\d+\.) (.*)/.exec(l), k = m ? (/\d/.test(m[1]) ? 'ol' : 'ul') : '';
     if (list && list !== k) { out.push(`</${list}>`); list = ''; }
     if (k) { if (!list) { list = k; out.push(`<${k}>`); } out.push(`<li>${inl(m[2])}</li>`); } else out.push(l.trim() ? `<div>${inl(l)}</div>` : '<div><br></div>');
@@ -88,7 +113,8 @@ function emMd(root) {
   const lines = []; let run = '';
   const end = () => { if (run) lines.push(run); run = ''; };
   for (const c of root.childNodes) {
-    if (c.nodeType === 1 && (c.tagName === 'UL' || c.tagName === 'OL')) { end(); [...c.children].forEach((li, i) => lines.push(`${c.tagName === 'UL' ? '-' : `${i + 1}.`} ${inl(li)}`)); }
+    if (c.nodeType === 1 && c.classList.contains('emimg')) { end(); lines.push(`![${c.dataset.alt || ''}](${c.dataset.src})`); }
+    else if (c.nodeType === 1 && (c.tagName === 'UL' || c.tagName === 'OL')) { end(); [...c.children].forEach((li, i) => lines.push(`${c.tagName === 'UL' ? '-' : `${i + 1}.`} ${inl(li)}`)); }
     else if (c.nodeType === 1 && /^(DIV|P)$/.test(c.tagName)) { end(); lines.push(...inl(c).split('\n')); }
     else run += c.nodeType === 3 ? c.textContent : c.tagName === 'BR' ? '' : inl({ childNodes: [c] });
   }
@@ -129,7 +155,7 @@ function emLater(send, suggested) {
   input.focus();
 }
 const emCard = (el) => el.closest('.block.email');
-const emFields = (card) => Object.fromEntries([...card.querySelectorAll('[data-ef]')].map((x) => [x.dataset.ef, x.matches('.emed') ? emMd(x) : x.value]));
+const emFields = (card) => Object.fromEntries([...card.querySelectorAll('[data-ef]')].map((x) => [x.dataset.ef, x.matches('.emed') ? emMd(x) : x.matches('.ematt') ? JSON.parse(x.dataset.refs) : x.value]));
 /* What the owner types is kept as they type it: in the browser at once, on the message a moment after the last key
    (or when the card loses focus). The browser's copy goes once the message holds the same, so the card then draws
    from the message; a key typed while it was saving keeps it, and is saved next. */
@@ -153,8 +179,11 @@ function emSoon(card, now) {
 document.addEventListener('input', (e) => {
   const card = e.target.closest('.block.email [data-ef]') && emCard(e.target);
   if (!card) return;
-  localStorage.setItem(card.dataset.ekey, JSON.stringify(emFields(card)));
+  const f = emFields(card);
+  localStorage.setItem(card.dataset.ekey, JSON.stringify(f));
   emSoon(card);
+  const says = card.querySelector('.emsays');
+  if (says) says.textContent = emWarn(f.body || '', f.attach || []);
   const lab = card.querySelector('.lab');
   if (lab && !lab.textContent.includes('edited')) lab.textContent = lab.textContent + ' · edited';
 });
@@ -170,6 +199,14 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('change', (e) => { if (e.target.matches('.block.email select[data-ef]')) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
 document.addEventListener('click', (e) => {
+  const rm = e.target.closest('.block.email [data-emrm]');
+  if (rm) {   /* a file taken off: the list keeps the others, saved as any edit */
+    const box = rm.closest('.ematt'), chip = rm.closest('.emchip');
+    box.dataset.refs = JSON.stringify(JSON.parse(box.dataset.refs).filter((r) => r !== chip.dataset.ref));
+    chip.remove();
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
   const f = e.target.closest('[data-emfmt]');
   if (f) { const ed = emCard(f).querySelector('.emed'); if (ed && ed.isContentEditable) { emFormat(ed, f.dataset.emfmt); ed.dispatchEvent(new Event('input', { bubbles: true })); } return; }
   const x = e.target.closest('[data-emgo], [data-emundo], [data-emlater]');

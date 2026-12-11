@@ -97,31 +97,54 @@ def state(request: Request):
     return Response(body, media_type="application/json")
 
 
+KEPT = 5.0  # seconds a part of the state is given again while nothing was announced for it
+_ws_kept: dict[str, tuple[tuple, float, dict]] = {}  # workspace -> (pulse.mark, when it was made, its entry)
+_all_kept: dict[bool, tuple[int, float, dict]] = {}  # local or not -> (pulse.rest, when it was made, what no workspace holds)
+
+
 def _state(local: bool):
-    out = []
+    """Made from parts, each kept until something is announced for it: an agent at work in one project writes its
+    thread many times a second, and every window then asks again; only that project's entry is made again."""
+    now, out = time.monotonic(), []
     for ws in store.workspaces():
-        every = store.thread_heads(ws["id"])  # no messages: the rail only counts
-        threads = [t for t in every if not t["archived"] and not t.get("quick")]
-        out.append({**ws, "unread": sum(1 for t in threads if t["unread"]),
-                    "unread_mail": _quiet(lambda w: mail.unread_count(w, wait=False), ws["id"]),
-                    "focus": focus.count(ws["id"], every, wait=False),
-                    "working": sum(1 for t in threads if agent.running(t)),
-                    "busy": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
-                    "runs": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
-                    "browser": pilot.held(ws["id"]),  # the thread driving its browser: the projector leaves it be
-                    "asking": sum(1 for t in threads if permissions.pending(t)),
-                    "asked": [a["id"] for t in threads for a in permissions.pending(t)],  # chime.js: a new one rings
-                    "shortcuts": terminal.shortcuts(ws), "terminals": terminal.listing(ws["id"]),
-                    "own_keys": settings.workspace_keys(ws["id"]), "models": settings.model_sources(ws),
-                    "git": store.git_info(ws["path"])})
-    return fast({"workspaces": out, "permission_modes": store.PERMISSION_MODES, "colours": store.BANK, "auth": auth.state(),
+        mark, kept = pulse.mark(ws["id"]), _ws_kept.get(ws["id"])
+        if not (kept and kept[0] == mark and now - kept[1] < KEPT):
+            kept = _ws_kept[ws["id"]] = (mark, now, _entry(ws))
+        out.append({**ws, **kept[2]})
+    rest, kept = pulse.rest(), _all_kept.get(local)
+    if not (kept and kept[0] == rest and now - kept[1] < KEPT):
+        kept = _all_kept[local] = (rest, now, _all(local))
+    return fast({"workspaces": out, **kept[2], "usage": usage.usage()})
+
+
+def _entry(ws: dict) -> dict:
+    """What the rail shows of one workspace, beside what workspace.json says."""
+    every = store.thread_heads(ws["id"])  # no messages: the rail only counts
+    threads = [t for t in every if not t["archived"] and not t.get("quick")]
+    return {"unread": sum(1 for t in threads if t["unread"]),
+            "unread_mail": _quiet(lambda w: mail.unread_count(w, wait=False), ws["id"]),
+            "focus": focus.count(ws["id"], every, wait=False),
+            "working": sum(1 for t in threads if agent.running(t)),
+            "busy": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
+            "runs": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
+            "browser": pilot.held(ws["id"]),  # the thread driving its browser: the projector leaves it be
+            "asking": sum(1 for t in threads if permissions.pending(t)),
+            "asked": [a["id"] for t in threads for a in permissions.pending(t)],  # chime.js: a new one rings
+            "shortcuts": terminal.shortcuts(ws), "terminals": terminal.listing(ws["id"]),
+            "own_keys": settings.workspace_keys(ws["id"]), "models": settings.model_sources(ws),
+            "git": store.git_info(ws["path"])}
+
+
+def _all(local: bool) -> dict:
+    """What no workspace holds: the settings, who may use what, the agents. No thread's turn changes it."""
+    return {"permission_modes": store.PERMISSION_MODES, "colours": store.BANK, "auth": auth.state(),
             "tools": {"known": permissions.known(), "global": permissions.global_prefs()},
             "settings": {**settings.public(), "accounts": access.accounts(), "catalog": catalog.public(), "browsers": cookiesync.profiles()},
             "access": access.table(),
-            "models": settings.model_sources(), "usage": usage.usage(), "runners": runners.listing(),
+            "models": settings.model_sources(), "runners": runners.listing(),
             "general": {"agents": agents.listing("zero"), "skills": agents.library("zero")},
             "apps": apps.installed() if local else [],  # "Open in" opens on the server: only for the page on it
-            "host": {"local": local, "platform": sys.platform}, "dev": DEV, "web": web_version() if DEV else 0})
+            "host": {"local": local, "platform": sys.platform}, "dev": DEV, "web": web_version() if DEV else 0}
 
 
 # The global admin defines them; a workspace is given them tick by tick (routes/access.py).

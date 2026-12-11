@@ -26,10 +26,11 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   announces every file Swim writes (`pulse.changed`, with its workspace and thread); the page listens on `GET /api/events`
   (server-sent events, `routes/pulse.py`) and refreshes then (`web/pulse.js`, which runs `tick` of `app.js`, one at a time). It says
   which threads changed: a thread on screen is read again only when it did, or something else in its workspace. A conversation is
-  drawn piece by piece (`piecesDraw` in `web/thread.js`): only the message that changed is replaced. A
+  drawn piece by piece (`piecesDraw` in `web/thread.js`): only the message that changed is replaced, never one the owner is typing in: it waits until they leave it (`piecesLeft`). A
   change made without `write_json` that a page must show at once calls `pulse.changed` itself; the rest (git touched from
   outside, a terminal ending by itself) shows at the page's full refresh every 10 seconds. A page's reads must never write
-  on every call: each refresh would call the next. Standard library only.
+  on every call: each refresh would call the next. `/api/state` is made from parts kept until the pulse names them (`pulse.mark`:
+  a workspace's entry; `pulse.rest`: what no thread's turn changes), so an agent at work costs one entry, not all. Standard library only.
 - `swim/branchoff.py`: Cmd+Shift (Ctrl+Shift elsewhere) in a thread's composer, "Start in a new thread": the message starts a
   sub-thread (`POST …/threads/<tid>/branch`) that carries the conversation over: a copy of it (the fork) under 8 % of the
   context window and at rest, else a brief compacted by one step, put in the new agent's prompt (`carried`; it waits, `carrying`,
@@ -475,6 +476,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   the message (`emails`). `web/compose.js` draws it as a card edited in place (edits kept in the browser until it goes); the
   owner saves it as a draft in a mailbox or sends it (`POST …/emails`, never an agent), through mail.py's services
   (`compose`, `draft`; a `reply:` goes into its conversation).
+  Files go along (`attach:` paths, `![alt](path)` lines in the body for images shown in place), read from the workspace's
+  uploads and knowledge base only (`compose.resolve`, kept by ref, `files`); such an email goes as one MIME message built
+  by `swim/mime.py` (standard library) through the mailbox's own API by Composio's proxy (`out` on each service of mailboxes.py),
+  the card listing the attachments, drawing the images and warning when the text speaks of a file and none goes. A reply
+  with files goes into its conversation (`mail.send` with `files`: Gmail answers the Message-ID and names the thread in a
+  multipart upload; Outlook makes Graph's reply-all draft). Outlook's draft is made first, a file too large for its 4 MB
+  message put on it after (under 3 MB in one call, from 3 MB by an upload session, `_attach`), then sent. The owner's own
+  new email (Cmd+M, `web/newmail.js`) takes files too, uploaded from the sheet and sent by their `uploads/` ref.
 - `swim/shop.py`, `web/shop.js`: `product` blocks, things to buy an agent found, one block each, grouped by the title after the
   block's name. The agent writes the facts as it read them (price, size, link, rating, delivery, `seen`: when and where the price
   was read, never live); Swim works out the rest in Python (the amount and currency, the size in grams, millilitres or units, the

@@ -101,7 +101,7 @@ Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`.
 | `approve` | A plan to approve before a large piece of work starts |
 | `checks` | The tests and builds the agent ran, passed or failed, with Fix it |
 | `later` | Ideas for later, added to the backlog with a click |
-| `email`, `message` | A mail or a LinkedIn reply, edited in place, sent or drafted by you |
+| `email`, `message` | A mail or a LinkedIn reply, edited in place, sent or drafted by you; a mail may carry files and show images in its text |
 | `post` | A text for you to publish (a LinkedIn post, a tweet), edited in place and copied |
 | `connect` | An outside service the agent needs, connected right there |
 | `report`, `contribute` | A bug or an idea for Swim's makers, sent as an issue; a change to Swim made in its own workspace, opened as a pull request on its public repository. Both scrubbed of what looks private, both sent by your click |

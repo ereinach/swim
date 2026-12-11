@@ -11,13 +11,20 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import json
+import mimetypes
 import re
+import secrets
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from email.utils import getaddresses, parseaddr
+from email.utils import formataddr, getaddresses, parseaddr
+from pathlib import Path
 
-from . import composio, richtext, sessions, store
+from . import composio, mime, richtext, sessions, store
 
+GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
+GMAIL_UP = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
+GRAPH = "https://graph.microsoft.com/v1.0/me"
 PAGE = 25  # messages asked for in one call; halved while Composio finds the answer too large
 BODY = 20000  # characters of a body kept
 
@@ -40,6 +47,37 @@ def _run(slug: str, account: str, arguments: dict) -> dict:
     if not got.get("successful", True):
         raise Error(f"{slug} failed: {got.get('error') or 'no reason given'}")
     return got.get("data") or {}
+
+
+MIME_MAX = 25 * 1024 * 1024  # a whole message, files in: Gmail's own limit (Outlook takes 4 MB this way)
+
+
+def _proxy(account: str, method: str, url: str, raw: bytes, content_type: str) -> dict:
+    """One call to the service's own API, signed in as the account by Composio (its proxy), the body sent as bytes."""
+    return _said(composio._call("POST", "/tools/execute/proxy", {
+        "endpoint": url, "method": method, "connected_account_id": account, "user_id": composio.user(),
+        "binary_body": {"base64": base64.b64encode(raw).decode(), "content_type": content_type}}))
+
+
+def _json(account: str, method: str, url: str, body: dict | None = None) -> dict:
+    """The same, the body as JSON (Microsoft Graph's calls)."""
+    return _said(composio._call("POST", "/tools/execute/proxy", {
+        "endpoint": url, "method": method, "connected_account_id": account, "user_id": composio.user()} | ({"body": body} if body is not None else {})))
+
+
+def _said(got: dict) -> dict:
+    status = int(got.get("status") or 0)
+    if not 200 <= status < 300:
+        err = (got.get("data") or {}).get("error") if isinstance(got.get("data"), dict) else None
+        why = (err.get("message") if isinstance(err, dict) else err) or got.get("error") or f"status {status}"
+        raise Error(f"The mailbox refused the email: {why}")
+    return got.get("data") or {}
+
+
+def _get(account: str, url: str) -> dict:
+    got = composio._call("POST", "/tools/execute/proxy", {"endpoint": url, "method": "GET", "connected_account_id": account,
+                                                          "user_id": composio.user()})
+    return (got.get("data") or {}) if 200 <= int(got.get("status") or 0) < 300 else {}
 
 
 def _paged(page) -> list[dict]:
@@ -292,6 +330,47 @@ class Gmail:
         _run("GMAIL_CREATE_EMAIL_DRAFT", account, Gmail._new(to, cc, bcc, subject, body))
 
     @staticmethod
+    def sender(account: str) -> tuple[str, str]:
+        """The From line and the signature (HTML) of the mailbox's default address, as Gmail's own tools add them."""
+        try:
+            me = next((x for x in _get(account, f"{GMAIL}/settings/sendAs").get("sendAs") or [] if x.get("isDefault")), {})
+        except composio.Error:
+            me = {}
+        return formataddr((str(me.get("displayName") or ""), str(me.get("sendAsEmail") or ""))) if me.get("sendAsEmail") else "", \
+            str(me.get("signature") or "")
+
+    @staticmethod
+    def out(account: str, m: dict, draft: bool, reply: dict | None = None) -> None:
+        """An email with files (`m`: to, cc, bcc, subject, body, images, attached), as one whole message (mime.py), sent
+        or left in the drafts through Gmail's upload address, which takes it as it is. A `reply` (the conversation's last
+        message) goes into its conversation: its Message-ID answered (In-Reply-To, References), its subject kept, and
+        the thread named beside the message (Gmail's multipart upload), as Gmail asks to thread one."""
+        sender, signature = Gmail.sender(account)
+        subject, heads = m["subject"], {}
+        if reply:
+            got = _get(account, f"{GMAIL}/messages/{reply['id']}?format=metadata&metadataHeaders=Message-ID"
+                                "&metadataHeaders=References&metadataHeaders=Subject")
+            hs = {str(h.get("name", "")).lower(): str(h.get("value") or "") for h in (got.get("payload") or {}).get("headers") or []}
+            if hs.get("message-id"):
+                heads = {"In-Reply-To": hs["message-id"], "References": f"{hs.get('references', '')} {hs['message-id']}".strip()}
+            was = hs.get("subject") or reply.get("subject") or ""
+            subject = was if re.match(r"(?i)re\s*:", was) else f"Re: {was}" if was else subject
+        raw = mime.build(sender, m["to"], m["cc"], m["bcc"], subject, m["body"], m["images"], m["attached"], signature, heads)
+        if len(raw) > MIME_MAX:
+            raise Error(f"With its files this email weighs {len(raw) // (1024 * 1024)} MB, more than the 25 MB a mailbox "
+                        "takes: leave out a file, or share it by a link.")
+        where = f"{GMAIL_UP}/{'drafts' if draft else 'messages/send'}"
+        if not reply:
+            _proxy(account, "POST", f"{where}?uploadType=media", raw, "message/rfc822")
+            return
+        meta = {"threadId": reply["thread"]}
+        cut = "swim" + secrets.token_hex(12)
+        body = (f"--{cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+                f"{json.dumps({'message': meta} if draft else meta)}\r\n--{cut}\r\nContent-Type: message/rfc822\r\n\r\n").encode() \
+            + raw + f"\r\n--{cut}--".encode()
+        _proxy(account, "POST", f"{where}?uploadType=multipart", body, f"multipart/related; boundary={cut}")
+
+    @staticmethod
     def forward(account: str, m: dict, to: list[str], cc: list[str], text: str) -> None:
         _run("GMAIL_FORWARD_MESSAGE", account, {"message_id": m["id"], "recipients": to, "cc": cc, "additional_text": text})
 
@@ -431,6 +510,79 @@ class Outlook:
         if not mid:
             raise Error("Outlook made the draft but gave no id to send it by: it waits in the drafts.")
         _run("OUTLOOK_SEND_DRAFT", account, {"message_id": mid})
+
+    @staticmethod
+    def sender(account: str) -> tuple[str, str]:
+        """Outlook fills in the From line itself; its signature lives in the mail app, out of the API's reach."""
+        return "", ""
+
+    ATTACH_MAX = 25 * 1024 * 1024  # Exchange Online sends 35 MB by default, base64 included: 25 MiB of files before it
+    MIME_ROOM = 3 * 1024 * 1024  # a whole message Graph takes as base64 text, up to 4 MB once encoded
+    SMALL = 3 * 1024 * 1024  # under 3 MB a file is added in one call; from 3 MB, by an upload session (Graph)
+    CHUNK = 320 * 1024 * 10  # bytes per PUT of an upload session: under Graph's 4 MB, a multiple of 320 KiB
+
+    @staticmethod
+    def out(account: str, m: dict, draft: bool, reply: dict | None = None) -> None:
+        """An email with files (`m`: to, cc, bcc, subject, body, images, attached), made a draft, its files put on it,
+        then sent unless `draft`. A new one is a whole message (mime.py) with its images and the attachments that fit
+        in Graph's 4 MB; a `reply` is Graph's reply-all draft (`createReplyAll`), its images attached. The rest of the
+        files go onto the draft one by one (`_attach`): nothing is sent until they all are. Not tried on a live account yet."""
+        images, attached = dict(m["images"]), list(m["attached"])
+        if sum(f.stat().st_size for f in [*images.values(), *attached]) > Outlook.ATTACH_MAX:
+            raise Error(f"The files come to more than Outlook sends ({Outlook.ATTACH_MAX // (1024 * 1024)} MB): leave one out, or share it by a link.")
+        if reply:
+            who = lambda xs: [{"emailAddress": {"address": a}} for _, a in getaddresses([", ".join(xs)]) if a]  # noqa: E731
+            text = mime.IMAGE.sub(lambda x: f"[Image: {x[1] or Path(x[2]).name}]", m["body"])
+            got = _json(account, "POST", f"{GRAPH}/messages/{reply['id']}/createReplyAll",
+                        {"comment": text, "message": {"toRecipients": who(m["to"]), "ccRecipients": who(m["cc"] + m["bcc"])}})
+            later = [*images.values(), *attached]
+        else:
+            inside, later = list(attached), []
+            while True:
+                raw = mime.build("", m["to"], m["cc"], m["bcc"], m["subject"], m["body"], images, inside, "")
+                if len(raw) <= Outlook.MIME_ROOM or not inside:
+                    break
+                big = max(inside, key=lambda f: f.stat().st_size)
+                inside.remove(big)
+                later.append(big)
+            if len(raw) > Outlook.MIME_ROOM:
+                raise Error("The images in the text weigh more than Outlook takes in a message (4 MB): attach them instead.")
+            got = _proxy(account, "POST", f"{GRAPH}/messages", base64.b64encode(raw), "text/plain")
+        mid = str(got.get("id") or "")
+        if not mid:
+            raise Error("Outlook gave no id for the draft: look in its drafts.")
+        for f in later:
+            try:
+                Outlook._attach(account, mid, f)
+            except (Error, composio.Error, OSError) as exc:
+                raise Error(f"{f.name} could not be put on the Outlook draft ({exc}): the draft waits in the drafts without it.") from None
+        if not draft:
+            _json(account, "POST", f"{GRAPH}/messages/{mid}/send")
+
+    @staticmethod
+    def _attach(account: str, mid: str, f: Path) -> None:
+        """One file put on a draft. Under 3 MB, in one call; from 3 MB, by an upload session (Graph's way for large files):
+        opened through Composio, then the bytes PUT in order to the session's own address, which holds its token."""
+        size, kind = f.stat().st_size, mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        if size < Outlook.SMALL:
+            _json(account, "POST", f"{GRAPH}/messages/{mid}/attachments", {"@odata.type": "#microsoft.graph.fileAttachment",
+                  "name": f.name, "contentType": kind, "contentBytes": base64.b64encode(f.read_bytes()).decode()})
+            return
+        got = _json(account, "POST", f"{GRAPH}/messages/{mid}/attachments/createUploadSession",
+                    {"AttachmentItem": {"attachmentType": "file", "name": f.name, "size": size, "contentType": kind}})
+        url = str(got.get("uploadUrl") or "")
+        if not url.startswith("https://"):
+            raise Error("Outlook gave no address to upload the file to.")
+        with f.open("rb") as fh:
+            start = 0
+            while start < size:
+                piece = fh.read(Outlook.CHUNK)
+                end = start + len(piece) - 1
+                req = urllib.request.Request(url, data=piece, method="PUT", headers={
+                    "Content-Type": "application/octet-stream", "Content-Length": str(len(piece)), "Content-Range": f"bytes {start}-{end}/{size}"})
+                with urllib.request.urlopen(req, timeout=composio.TIMEOUT * 3) as res:
+                    res.read()
+                start = end + 1
 
     @staticmethod
     def forward(account: str, m: dict, to: list[str], cc: list[str], text: str) -> None:

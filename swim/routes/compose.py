@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .. import compose
@@ -23,6 +24,7 @@ class Go(BaseModel):
     bcc: list[str] | str | None = None
     subject: str | None = None
     body: str | None = None
+    attach: list[str] | None = None  # the refs of the files the owner kept on the card
 
 
 @router.get("/api/ws/{wid}/mailboxes")
@@ -37,8 +39,20 @@ def email_go(wid: str, tid: str, body: Go, request: Request):
     what the owner typed in the card on the message, `undo` puts back the agent's text: nothing goes."""
     if getattr(request.state, "agent", None):
         raise HTTPException(403, "only the owner sends an email or saves its draft")
-    fields = {k: v for k, v in body.model_dump().items() if k in ("to", "cc", "bcc", "subject", "body") and v is not None}
+    fields = {k: v for k, v in body.model_dump().items() if k in compose.FIELDS and v is not None}
     return full(compose.go(wid, tid, body.message, body.item, body.do, fields, body.account, body.at))
+
+
+@router.get("/api/ws/{wid}/emails/file")
+def email_file(wid: str, ref: str):
+    """A file an email card carries (an image of its body, an attachment), from the uploads or the knowledge base only.
+    Opened in the browser it runs nothing, as an upload."""
+    try:
+        p = compose.path_of(wid, ref)
+    except KeyError:
+        raise HTTPException(404, "no such file") from None
+    safe = {} if p.suffix.lower() == ".pdf" else {"Content-Security-Policy": "sandbox"}
+    return FileResponse(p, filename=p.name, content_disposition_type="inline", headers=safe | {"X-Content-Type-Options": "nosniff"})
 
 
 class Write(BaseModel):
@@ -50,6 +64,7 @@ class Write(BaseModel):
     bcc: list[str] | str | None = None
     subject: str = ""
     body: str = ""
+    attach: list[str] = []  # files the owner added to the sheet, uploaded first: `uploads/<id>/<name>`
 
 
 @router.post("/api/ws/{wid}/emails")

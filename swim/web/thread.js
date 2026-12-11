@@ -76,13 +76,31 @@ function threadParts(t) {
   return { msgs, pieces, plan };
 }
 /* Draw the conversation piece by piece: only a piece whose HTML changed is replaced. A reply being written does not
-   draw again the messages above it, and what the owner selected or opened there stays. What was drawn is kept on the box. */
+   draw again the messages above it, and what the owner selected or opened there stays. What was drawn is kept on the box.
+   Never under the cursor: a piece the owner is typing in (a card's field, an answer) waits, its new HTML kept as `wait`,
+   and is drawn when they leave it (`piecesLeft`). An action of theirs (S.last = '') draws everything at once. */
+const PIECES = new Set();   /* the boxes drawn in pieces, for piecesLeft */
+const piecesTyping = (x) => {
+  const el = document.activeElement;
+  return !!el && el !== document.body && x.nodes.some((n) => n.contains && n.contains(el))
+    && (el.isContentEditable || el.matches('textarea, select, input:not([type=button], [type=submit], [type=checkbox], [type=radio], [type=reset])'));
+};
+function piecesPut(box, x, html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const nodes = [...tpl.content.childNodes], at = x.nodes.find((n) => n.parentNode === box) || null;
+  box.insertBefore(tpl.content, at);
+  x.nodes.forEach((n) => n.remove());
+  Object.assign(x, { html, nodes, wait: null });
+}
 function piecesDraw(box, pieces) {
   const old = box.pieces || [], tpl = document.createElement('template');
   if (!box.pieces) box.textContent = '';
+  PIECES.add(box);
   box.pieces = pieces.map((html, i) => {
     const was = old[i];
-    if (was && was.html === html) return was;
+    if (was && was.html === html) { was.wait = null; return was; }
+    if (was && piecesTyping(was)) { was.wait = html; return was; }   /* drawn once the owner leaves it */
     tpl.innerHTML = html;
     const nodes = [...tpl.content.childNodes];
     let next = null;   /* the first node still there after this piece's place: the new one goes before it */
@@ -93,11 +111,25 @@ function piecesDraw(box, pieces) {
   });
   old.slice(pieces.length).forEach((x) => x.nodes.forEach((n) => n.remove()));
 }
+/* The owner left a field: a piece that waited for them is drawn now, the page kept where it was. */
+function piecesLeft() {
+  for (const box of [...PIECES]) {
+    if (!box.isConnected) { PIECES.delete(box); continue; }
+    for (const x of box.pieces || []) {
+      if (!x.wait || piecesTyping(x)) continue;
+      const main = box.closest('#main') || document.scrollingElement, top = main.scrollTop;
+      piecesPut(box, x, x.wait);
+      if (typeof surfaceFill === 'function') x.nodes.forEach((n) => n.querySelectorAll && n.querySelectorAll('[data-surface]:empty').forEach(surfaceFill));
+      main.scrollTop = top;
+    }
+  }
+}
+document.addEventListener('focusout', () => setTimeout(piecesLeft, 0));   /* once the focus has landed: still in the piece, it waits */
 /* What is on screen already says this: a card changed in place, or typed in. The next refresh draws nothing again. */
 function threadDrawn(t) {
   const p = threadParts(t), kept = $('#msgs') && $('#msgs').pieces;
   S.last = p.msgs + p.plan;
-  if (kept && kept.length === p.pieces.length) kept.forEach((x, i) => { x.html = p.pieces[i]; });
+  if (kept && kept.length === p.pieces.length) kept.forEach((x, i) => { x.html = p.pieces[i]; x.wait = null; });
 }
 /* The floating bar of any conversation (an agent's thread, a mail conversation): once its title has scrolled away, a
    small bar holds the top of it. `list` starts it with the thread list's toggle (shown while the list is closed),

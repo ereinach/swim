@@ -15,9 +15,9 @@ def _inline(s: str) -> str:
     return re.sub(r"(?<![\w*])\*([^*\s][^*\n]*)\*(?![\w*])", r"<i>\1</i>", s)
 
 
-def rich(body: str) -> tuple[str, bool]:
-    """The body to send and whether it is HTML."""
-    if not _MARKS.search(body):
+def rich(body: str, always: bool = False) -> tuple[str, bool]:
+    """The body to send and whether it is HTML; `always`, HTML even with no mark (a mail with images, mime.py)."""
+    if not always and not _MARKS.search(body):
         return body, False
     out, items, kind = [], [], ""
 

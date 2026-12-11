@@ -87,7 +87,8 @@ def test_a_launch_starts_its_steps_in_order(home):
     first = terminal.launch("zero", cut["command"])
     assert (first["launch"], first["command"]) == ("Start", "sleep 0.3; echo ready > one.txt")
     assert terminal.launch("zero", cut["command"])["id"] == first["id"]  # clicked twice: it is on its way
-    _until(lambda: (root / "three.txt").read_text() if (root / "three.txt").exists() else "")
+    written = lambda name: (root / name).exists() and (root / name).read_text()
+    _until(lambda: written("three.txt") and written("two.txt"))  # steps two and three start together
     assert (root / "two.txt").read_text() == "ready\n"  # the second step waited for the first
     assert (root / "three.txt").read_text().strip() == str(root)
     terms = {t["command"]: t for t in terminal.listing("zero")}

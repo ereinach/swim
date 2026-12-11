@@ -944,9 +944,10 @@ def file(wid: str, mk: str, n: int) -> tuple[bytes, str]:
     return path.read_bytes(), f["type"] or "application/octet-stream"
 
 
-def send(wid: str, ck: str, do: str, to: list[str], cc: list[str], text: str) -> dict:
+def send(wid: str, ck: str, do: str, to: list[str], cc: list[str], text: str, files: dict | None = None, draft: bool = False) -> dict:
     """Reply (`reply`), reply to all (`all`) or forward (`forward`) the conversation's last message, from its
-    mailbox. Only on the owner's click: the route refuses an agent."""
+    mailbox. Only on the owner's click: the route refuses an agent. A reply with `files` (an email card's: subject,
+    images, attached) goes as the service's whole message into the conversation (`out`), sent or, `draft`, left there."""
     to, cc = [a.strip() for a in to if a.strip()], [a.strip() for a in cc if a.strip()]
     if do not in ("reply", "all", "forward"):
         raise Error("Say reply, all or forward.")
@@ -959,7 +960,12 @@ def send(wid: str, ck: str, do: str, to: list[str], cc: list[str], text: str) ->
     if last["account"] not in mine:
         raise Error("This mailbox is no longer ticked in the workspace's Preferences.")
     svc = SERVICES[mine[last["account"]]]
-    (svc.forward if do == "forward" else svc.reply)(last["account"], last, to, cc, text)
+    if files and (do == "forward" or not hasattr(svc, "out")):
+        raise Error("Only a reply by mail carries files here.")
+    if files:
+        svc.out(last["account"], {"to": to, "cc": cc, "bcc": [], "body": text, **files}, draft, reply=last)
+    else:
+        (svc.forward if do == "forward" else svc.reply)(last["account"], last, to, cc, text)
     (_dir(wid) / "threads" / f"{ck}.json").unlink(missing_ok=True)  # fetched again: the reply shows in the conversation
     return {"sent": True}
 

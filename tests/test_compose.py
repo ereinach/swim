@@ -171,3 +171,175 @@ def test_edits_in_a_card_are_kept_on_the_message_and_told_to_the_agent(home, mon
         assert c.post(f"/api/ws/zero/threads/{t['id']}/emails", json={"message": m["id"], "item": 1, "do": "undo"}, headers=H).status_code == 200
     e1 = mine()[1]
     assert e1["body"] == "Bonjour Ana,\n\nDeux questions." and e1["subject"] == "MRC : grille tarifaire" and "edited" not in e1 and "written" not in e1
+
+
+def test_an_email_carries_attachments_and_images_in_its_body(home, monkeypatch):  # noqa: F811
+    """`attach:` and `![alt](path)` name files of the uploads or the knowledge base: the card keeps them by where they are,
+    says the ones found nowhere, and the mail goes as one MIME message, the image a cid: part, the PDF attached."""
+    import email
+    from email import policy
+
+    pdf = store.save_upload("zero", "devis.pdf", b"%PDF-1.4 devis")
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+    (store.state_dir("zero") / "knowledge").mkdir(exist_ok=True)
+    (store.state_dir("zero") / "knowledge" / "grille.png").write_bytes(png)
+    block = (f"```email\nto: js@example.com\nsubject: Le devis\nattach: {store.upload_path('zero', pdf['id'])}, /etc/passwd\n\n"
+             "Salut JS, voir la pièce jointe et la grille ci-dessous.\n\n![La grille](grille.png)\n\nÀ bientôt\n```")
+    from swim import mailboxes
+    went = []
+    monkeypatch.setattr(mailboxes.Gmail, "sender", staticmethod(lambda acc: ("Moi <me@example.com>", "<b>Moi</b><br>Swim")))
+    monkeypatch.setattr(mailboxes, "_proxy", lambda acc, method, url, raw, kind: went.append((url, acc, raw, kind)) or {})
+    monkeypatch.setattr(compose, "mailboxes", lambda wid: [{"id": "ca_1", "app": "gmail", "name": "me@example.com", "alias": "work"}])
+    t = store.create_thread("zero", "Send the quote")
+    t = agent._finish("zero", t["id"], block)
+    m = t["messages"][-1]
+    e = m["emails"][0]
+    ref = f"uploads/{pdf['id']}/devis.pdf"
+    assert e["attach"] == [{"ref": ref, "name": "devis.pdf", "size": 14, "type": "application/pdf"}]
+    assert e["missing"] == ["/etc/passwd"]  # outside the uploads and the knowledge base: never read
+    assert "![La grille](knowledge/grille.png)" in e["body"]
+    assert compose.resolve("zero", "uploads/../../../../etc/passwd") is None
+    with TestClient(app()) as c:
+        at = f"/api/ws/zero/threads/{t['id']}/emails"
+        assert c.get(f"/api/ws/zero/emails/file?ref={ref}", headers=H).content == b"%PDF-1.4 devis"
+        assert c.get("/api/ws/zero/emails/file?ref=../../etc/passwd", headers=H).status_code == 404
+        r = c.post(at, json={"message": m["id"], "do": "draft"}, headers=H)
+        assert r.status_code == 200, r.text
+        url, acc, raw, kind = went[-1]
+        assert (url.endswith("/drafts?uploadType=media"), acc, kind) == (True, "ca_1", "message/rfc822")
+        msg = email.message_from_bytes(raw, policy=policy.default)
+        assert msg["To"] == "js@example.com" and msg["Subject"] == "Le devis" and msg["From"] == "Moi <me@example.com>"
+        assert [p.get_filename() for p in msg.iter_attachments()] == ["devis.pdf"]
+        html_part, text_part = msg.get_body(("html",)), msg.get_body(("plain",))
+        image = next(p for p in msg.walk() if p.get_content_type() == "image/png")
+        assert f'src="cid:{image["Content-ID"][1:-1]}"' in html_part.get_content() and image.get_content() == png
+        assert "[Image: La grille]" in text_part.get_content() and "Swim" in text_part.get_content()
+        # the owner takes the PDF off: it goes without it; Undo puts it back
+        r = c.post(at, json={"message": m["id"], "do": "edit", "attach": []}, headers=H)
+        assert "attach" not in next(x for x in r.json()["messages"] if x["id"] == m["id"])["emails"][0]
+        r = c.post(at, json={"message": m["id"], "do": "undo"}, headers=H)
+        assert next(x for x in r.json()["messages"] if x["id"] == m["id"])["emails"][0]["attach"][0]["ref"] == ref
+
+
+
+def _conversation(monkeypatch, app_="gmail"):
+    """One conversation of a ticked mailbox, its last message `m1` from Jean, for a reply to go into."""
+    last = {"id": "m1", "account": "ca_1", "app": app_, "thread": "th1", "subject": "Le devis", "date": "2026-12-10T10:00:00",
+            "from": {"name": "Jean", "address": "js@example.com"}}
+    monkeypatch.setattr(mail, "_box", lambda wid: {"accounts": {}, "messages": {"m1": last}})
+    monkeypatch.setattr(mail, "boxes", lambda ws: {"ca_1": app_})
+    monkeypatch.setattr(compose, "mailboxes", lambda wid: [{"id": "ca_1", "app": app_, "name": "me@example.com", "alias": ""}])
+    return mail._conv(last)
+
+
+def test_a_reply_with_files_goes_into_its_gmail_conversation(home, monkeypatch):  # noqa: F811
+    """A reply's files go as one message in the thread: it answers the last Message-ID, keeps the subject, and names the
+    thread beside the message (Gmail's multipart upload). Sent, or left as a draft in that conversation."""
+    import email
+    import json as json_
+    from email import policy
+
+    from swim import mailboxes
+    ck = _conversation(monkeypatch)
+    pdf = store.save_upload("zero", "devis.pdf", b"%PDF-1.4 devis")
+    went = []
+    monkeypatch.setattr(mailboxes.Gmail, "sender", staticmethod(lambda acc: ("", "")))
+    monkeypatch.setattr(mailboxes, "_get", lambda acc, url: {"payload": {"headers": [
+        {"name": "Message-ID", "value": "<abc@mail.example>"}, {"name": "References", "value": "<zero@mail.example>"},
+        {"name": "Subject", "value": "Le devis"}]}} if "/messages/m1?" in url else {})
+    monkeypatch.setattr(mailboxes, "_proxy", lambda acc, method, url, raw, kind: went.append((url, raw, kind)) or {})
+    t = agent._finish("zero", store.create_thread("zero", "Reply")["id"],
+                      f"```email\nto: js@example.com\nreply: {ck}\nattach: uploads/{pdf['id']}\n\nLe voici.\n```")
+    m = t["messages"][-1]
+    with TestClient(app()) as c:
+        r = c.post(f"/api/ws/zero/threads/{t['id']}/emails", json={"message": m["id"], "do": "send"}, headers=H)
+        assert r.status_code == 200, r.text
+    url, raw, kind = went[-1]
+    assert url.endswith("/messages/send?uploadType=multipart") and kind.startswith("multipart/related; boundary=")
+    cut = kind.split("boundary=")[1].encode()
+    meta, message = raw.split(b"--" + cut)[1:3]
+    assert json_.loads(meta.split(b"\r\n\r\n", 1)[1]) == {"threadId": "th1"}
+    msg = email.message_from_bytes(message.split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n", 1)[0], policy=policy.default)
+    assert msg["In-Reply-To"] == "<abc@mail.example>" and msg["References"] == "<zero@mail.example> <abc@mail.example>"
+    assert msg["Subject"] == "Re: Le devis" and [x.get_filename() for x in msg.iter_attachments()] == ["devis.pdf"]
+    # a draft of it: left in that conversation
+    mailboxes.Gmail.out("ca_1", {"to": ["js@example.com"], "cc": [], "bcc": [], "subject": "", "body": "x", "images": {},
+                                 "attached": [store.upload_path("zero", pdf["id"])]}, True, reply={"id": "m1", "thread": "th1"})
+    url, raw, kind = went[-1]
+    assert url.endswith("/drafts?uploadType=multipart") and b'{"message": {"threadId": "th1"}}' in raw
+
+
+def test_the_owner_attaches_files_to_a_new_email_of_their_own(home, monkeypatch):  # noqa: F811
+    """Cmd+M: files uploaded from the sheet go by their ref; one that is not an upload or a file of the knowledge base is refused."""
+    went = []
+    box = type("Box", (), {"out": staticmethod(lambda acc, m, draft, reply=None: went.append((acc, m, draft)))})
+    monkeypatch.setitem(mail.SERVICES, "gmail", box)
+    monkeypatch.setattr(compose, "mailboxes", lambda wid: [{"id": "ca_1", "app": "gmail", "name": "me@example.com", "alias": ""}])
+    up = store.save_upload("zero", "plan.pdf", b"%PDF plan")
+    ref = f"uploads/{up['id']}/plan.pdf"
+    with TestClient(app()) as c:
+        r = c.post("/api/ws/zero/emails", json={"do": "draft", "to": "a@example.com", "subject": "Plan", "body": "Ci-joint.", "attach": [ref]}, headers=H)
+        assert r.status_code == 200, r.text
+        acc, m, draft = went[-1]
+        assert acc == "ca_1" and draft and [f.name for f in m["attached"]] == ["plan.pdf"] and m["subject"] == "Plan"
+        r = c.post("/api/ws/zero/emails", json={"do": "send", "to": "a@example.com", "attach": ["../../../etc/passwd"]}, headers=H)
+        assert r.status_code == 400 and len(went) == 1
+
+
+def test_outlook_puts_files_on_the_draft_then_sends_it(home, monkeypatch, tmp_path):  # noqa: F811
+    """Outlook: a file that fits goes in the message, one too large for it is added to the draft (under 3 MB in one call,
+    from 3 MB by an upload session, its bytes PUT in pieces), then the draft is sent. A reply is Graph's reply-all draft."""
+    import base64
+    import email
+    from email import policy
+
+    import pytest
+
+    from swim import mailboxes
+    calls, puts = [], []
+    monkeypatch.setattr(mailboxes, "_proxy", lambda acc, method, url, raw, kind: calls.append(("mime", url, raw)) or {"id": "d1"})
+
+    def graph(acc, method, url, body=None):
+        calls.append((method, url.split("/v1.0/me")[1], body))
+        return {"uploadUrl": "https://outlook.office.com/up?authtoken=x"} if url.endswith("createUploadSession") else {"id": "r1"}
+
+    class Res:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def read(self):
+            return b""
+
+    monkeypatch.setattr(mailboxes, "_json", graph)
+    monkeypatch.setattr(mailboxes.urllib.request, "urlopen", lambda req, timeout=0: puts.append(req) or Res())
+    small, mid, big = tmp_path / "note.txt", tmp_path / "photo.jpg", tmp_path / "plans.pdf"
+    small.write_bytes(b"hello")
+    mid.write_bytes(b"j" * (2 * 1024 * 1024))
+    big.write_bytes(b"x" * (mailboxes.Outlook.SMALL + 5 * 1024 * 1024))
+    m = {"to": ["a@example.com"], "cc": [], "bcc": [], "subject": "S", "body": "Body", "images": {}, "attached": [small, mid, big]}
+    mailboxes.Outlook.out("ca_9", m, False)
+    raw = base64.b64decode(calls[0][2])
+    names = [x.get_filename() for x in email.message_from_bytes(raw, policy=policy.default).iter_attachments()]
+    assert calls[0][1].endswith("/v1.0/me/messages") and names == ["note.txt", "photo.jpg"] and len(raw) <= mailboxes.Outlook.MIME_ROOM
+    assert calls[1] == ("POST", "/messages/d1/attachments/createUploadSession", {"AttachmentItem": {
+        "attachmentType": "file", "name": "plans.pdf", "size": big.stat().st_size, "contentType": "application/pdf"}})
+    size = big.stat().st_size
+    assert len(puts) == -(-size // mailboxes.Outlook.CHUNK) and all(r.get_method() == "PUT" and "Authorization" not in r.headers for r in puts)
+    assert puts[0].get_header("Content-range") == f"bytes 0-{mailboxes.Outlook.CHUNK - 1}/{size}"
+    assert puts[-1].get_header("Content-range").endswith(f"-{size - 1}/{size}") and sum(len(r.data) for r in puts) == size
+    assert calls[-1] == ("POST", "/messages/d1/send", None)  # sent once every file is on it
+    # a reply: the reply-all draft, its files added one by one, left as a draft
+    calls.clear()
+    mailboxes.Outlook.out("ca_9", m | {"attached": [small]}, True, reply={"id": "m1"})
+    assert calls[0][:2] == ("POST", "/messages/m1/createReplyAll") and calls[0][2]["comment"] == "Body"
+    assert calls[0][2]["message"]["toRecipients"] == [{"emailAddress": {"address": "a@example.com"}}]
+    assert calls[1][1] == "/messages/r1/attachments" and calls[1][2]["name"] == "note.txt" and len(calls) == 2  # not sent
+    # an upload refused: said, and nothing sent
+    calls.clear()
+    monkeypatch.setattr(mailboxes.urllib.request, "urlopen", lambda req, timeout=0: (_ for _ in ()).throw(OSError("refused")))
+    with pytest.raises(mailboxes.Error, match="plans.pdf could not be put on the Outlook draft"):
+        mailboxes.Outlook.out("ca_9", m | {"attached": [big]}, False)
+    assert not any(c[1] == "/messages/d1/send" for c in calls)

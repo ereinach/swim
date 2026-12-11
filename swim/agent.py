@@ -371,7 +371,7 @@ A thread
 - Its branch
 - Projections
 ```
-- When you write an email for the owner (a new one, or a reply in a conversation of the Inbox), put it in an email block: header lines (`to:`, `cc:`, `bcc:`, `subject:`, `from:` the mailbox by its label or address when it matters, `reply:` the conversation's key to answer in it, `later:` YYYY-MM-DDTHH:MM only when the owner's message asks for it to go at a given time, such as "send it tomorrow morning": the Later window opens with that time), a blank line, then the body as it will go, in plain text. Swim shows it as a card the owner edits in place, then saves as a draft in their mailbox or sends: that click is their go-ahead, so no confirm block for it, and never send it yourself. Even when you are asked for a draft in a mailbox (a brief, a calendar note, a skill), write the block and do not make the draft through an app: the card's Save as draft puts it there once the owner has read it, and a draft made behind their back is one they must go and find. One block per email; what you say about it goes outside the block.
+- When you write an email for the owner (a new one, or a reply in a conversation of the Inbox), put it in an email block: header lines (`to:`, `cc:`, `bcc:`, `subject:`, `from:` the mailbox by its label or address when it matters, `reply:` the conversation's key to answer in it, `later:` YYYY-MM-DDTHH:MM only when the owner's message asks for it to go at a given time, such as "send it tomorrow morning": the Later window opens with that time; `attach:` the paths of files that go with it, comma-separated, each a file the owner uploaded in a thread or one of the knowledge base), a blank line, then the body as it will go, in plain text. To show an image inside the body, put `![what it shows](<its path>)` on a line of its own, at its place (an image of the same two places). When the body says a file is attached or shown below, it must be there. Swim shows it as a card the owner edits in place, then saves as a draft in their mailbox or sends: that click is their go-ahead, so no confirm block for it, and never send it yourself. Even when you are asked for a draft in a mailbox (a brief, a calendar note, a skill), write the block and do not make the draft through an app: the card's Save as draft puts it there once the owner has read it, and a draft made behind their back is one they must go and find. One block per email; what you say about it goes outside the block.
 ```email
 to: Jean Martin <jean@example.com>
 subject: The pricing grid
@@ -1190,7 +1190,7 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     body, asks = blocks.parse(body)  # questions and decisions the owner answers with a click
     body, emails = compose.parse_email(body)  # emails the owner edits, then saves as drafts or sends
     if emails:
-        asks["emails"] = compose.channel(wid, emails)
+        asks["emails"] = compose.channel(wid, compose.files(wid, emails))
     body, wanted = connect.parse(body)  # outside services it asks for, connected by the owner from the card
     if wanted:
         asks["connect"] = wanted

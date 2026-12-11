@@ -14,20 +14,37 @@ GATHER = 0.1  # seconds a change waits for the ones that follow it, sent togethe
 _lock = threading.Lock()
 _listeners: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = []
 seq = 0  # how many changes were announced: an answer made since the last one may be given again (routes/workspaces.state)
+_marks: dict[str, int] = {}  # a workspace ("" when it could not be said) -> seq at its last change
+_rest = 0  # seq at the last change that was not a thread's
 
 
 def changed(wid: str = "", thread: str = "") -> None:
     """Something a page shows changed: in this workspace ("" when it cannot be said), on this thread if on one.
     Called from any thread; costs nothing when no page listens."""
-    global seq
+    global seq, _rest
     with _lock:
         seq += 1
+        _marks[wid] = seq
+        if not thread:
+            _rest = seq
         listeners = list(_listeners)
     for loop, queue in listeners:
         try:
             loop.call_soon_threadsafe(queue.put_nowait, (wid, thread))
         except RuntimeError:
             pass  # its loop has closed: the server is stopping
+
+
+def mark(wid: str) -> tuple[int, int, int]:
+    """What a kept answer about one workspace is good until: it changes when something changed there, in Zero (which
+    holds what every workspace reads: mail, people, settings) or somewhere that could not be said."""
+    return _marks.get(wid, 0), _marks.get("zero", 0), _marks.get("", 0)
+
+
+def rest() -> int:
+    """It changes when anything but a thread changed, anywhere: what no thread's turn touches (settings, access,
+    agents) is kept until then."""
+    return _rest
 
 
 async def listen(beat: float = BEAT, gather: float = GATHER):
