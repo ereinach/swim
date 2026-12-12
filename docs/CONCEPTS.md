@@ -44,6 +44,14 @@ Code: `swim/store.py`, `swim/setup.py`.
 handles what belongs to no project (your mail that no workspace takes, your calls, your day), reads every other
 workspace, and starts threads in them. It routes work; it does not do a project's work itself.
 
+**Projects.** A workspace is a hard perimeter: its own access, its own mail and calls, its own number on the rail. Work
+that needs none of that (a side of a business, a code project, an idea you come back to months later) is a **project**
+inside a workspace, Zero or any other: the same folder with the same `.swim/` (threads, knowledge, history, its own
+agent), listed on that workspace's home, with no number on the rail and no settings of its own. While it is in a
+workspace its agents reach what that workspace reaches (accounts, People, keys) and run with its preferences. It has no
+inbox: the mail stays the workspace's. A project **graduates** to a workspace, and a workspace becomes a project of
+another, in a click from its Preferences → Danger zone: one line of its `workspace.json` changes (`under`), nothing moves.
+
 *Example: from the quick bar (Option+Space) you say "the Kestrel pricing page has a typo in the Pro tier". Zero starts
 a thread in Kestrel; Kestrel's own agent fixes it on its own branch; you follow it from Zero or from Kestrel.*
 

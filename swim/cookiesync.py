@@ -96,7 +96,8 @@ def synced(pid: str, count: int = 0, error: str = "") -> dict:
 
 def plan() -> list[dict]:
     """For the desktop app: each profile synced, with the workspaces it goes to (`to`). A profile ticked
-    nowhere is still listed, with none: what it put before is taken back out."""
+    nowhere is still listed, with none: what it put before is taken back out. A project gets what the workspace it is
+    in ticks (store.inherited), in its own browser; graduated, they are taken back out as for an untick."""
     spaces = store.workspaces()
     return [{"id": p["id"], "browser": p["browser"], "profile": p["profile"],
-             "to": [w["id"] for w in spaces if p["id"] in (w.get("browsers") or [])]} for p in profiles()]
+             "to": [w["id"] for w in spaces if p["id"] in (store.inherited(w).get("browsers") or [])]} for p in profiles()]

@@ -31,6 +31,12 @@ from . import store
 REFUSED = {"linkedin.com": "LinkedIn looks for browsers with no screen and may restrict the account: it stays on this computer, read by Swim's own reader."}
 # Labels that are part of a public ending under a two-letter country (co.uk, gc.ca, gouv.qc.ca): the site is one label more.
 ENDINGS = {"co", "com", "org", "net", "gov", "gouv", "gob", "govt", "gc", "qc", "on", "bc", "ab", "ac", "edu", "or", "ne", "nhs"}
+def sharers(wid: str) -> list[str]:
+    """The workspaces whose browsers use these sign-ins: the one that keeps them and its projects."""
+    home = store.perimeter(wid)
+    return [home] + [w["id"] for w in store.workspaces() if w.get("under") == home]
+
+
 WANTS = "The server's browser was asked to sign in: sign in again in this workspace's browser, on this computer."
 
 
@@ -70,7 +76,9 @@ def refused(of: str) -> str:
 
 
 def _dir(wid: str):
-    return store.state_dir(wid) / "runs" / "browser"
+    """Where a workspace's shared sign-ins are kept. A project has none of its own: it uses, and shares into, those of
+    the workspace it is in (store.perimeter), each browser kept in step with the one file as two computers would be."""
+    return store.state_dir(store.perimeter(wid)) / "runs" / "browser"
 
 
 def _path(wid: str, of: str):

@@ -224,6 +224,18 @@ class VoiceSession {
       const r = await this.call(`/ws/${this.wid}/voice/look_up`, 'POST', { query: a.query || '' });
       return this.reply(c, r.found.length ? r.found : 'Nothing in the knowledge base or the history.', 'WHEN_IDLE');
     }
+    if (c.name === 'read_page') {   /* one public page, fetched by the server (voice.read_page) */
+      const r = await this.call(`/ws/${this.wid}/voice/page`, 'POST', { url: a.url || '' });
+      return this.reply(c, r, 'WHEN_IDLE');
+    }
+    if (c.name === 'briefing') {   /* Zero's: every workspace's; elsewhere this one's (voice.reach) */
+      const r = await this.call(`/ws/${this.wid}/voice/briefing`, 'POST', { since: a.since || '' });
+      return this.reply(c, r.text, 'WHEN_IDLE');
+    }
+    if (c.name === 'read_thread') {
+      const r = await this.call(`/ws/${this.wid}/voice/thread`, 'POST', { ref: a.ref || '' });
+      return this.reply(c, r, 'WHEN_IDLE');
+    }
     if (c.name === 'show') {
       const p = voicePick(this.projections || [], a.title);
       if (!p) return this.reply(c, `No projection called "${a.title}". There are: ${(this.projections || []).map((x) => x.title).join(', ') || 'none'}.`);

@@ -41,7 +41,8 @@ def test_the_server_mints_a_locked_token(home, google):  # noqa: F811
     assert sent["url"].endswith("/v1beta/auth_tokens") and sent["key"] == "g-secret-key-1234"
     setup = sent["body"]["authToken"]["bidiGenerateContentSetup"]
     assert setup["model"] == f"models/{voice.MODEL}" and setup["generationConfig"]["responseModalities"] == ["AUDIO"]
-    assert {f["name"] for f in setup["tools"][0]["functionDeclarations"]} == {"ask_agent", "follow_ups", "look_up", "show", "answer_approval"}
+    assert {f["name"] for f in setup["tools"][0]["functionDeclarations"]} == {"ask_agent", "follow_ups", "look_up", "briefing", "read_thread", "read_page", "show", "answer_approval"}
+    assert {"googleSearch": {}} in setup["tools"]  # Google searches the web itself, for a quick fact
     rules = setup["systemInstruction"]["parts"][0]["text"]
     assert "build the landing page" in rules and "pricing.md" in rules  # the preload: the thread and the knowledge index
     assert store.get_thread("zero", t["id"])["voice"]
@@ -229,3 +230,77 @@ def test_the_voice_speaks_french_or_english_only(home):  # noqa: F811
     assert "THIS CONVERSATION IS IN FRENCH: RESPOND IN FRENCH." in rules and "You start in FRENCH" in rules
     empty = store.create_thread("zero", "", empty=True)  # started by voice: the language of the owner's last message here
     assert voice.language("zero", store.get_thread("zero", empty["id"])) == "FRENCH"
+
+
+def test_from_zero_the_voice_sees_every_workspace(home, google):  # noqa: F811
+    """The phone's voice talks with an empty Zero thread: it must still know what goes on in each project."""
+    from swim.server import app
+    settings.set_key("GEMINI_API_KEY", "g-secret-key-1234")
+    ws = store.add_workspace(str(home / "kestrel"), "Kestrel")
+    there = store.create_thread(ws["id"], "Write the pricing page")
+    store.add_message(ws["id"], there["id"], "Main", "agent", "Three tiers drafted. Which price for the top one?")
+    store.update_thread(ws["id"], there["id"], needs_you=True, why="reply")
+    z = store.create_thread("zero", "", empty=True)  # Home's Talk button on the phone
+    with TestClient(app) as client:
+        client.post(f"/api/ws/zero/threads/{z['id']}/voice", json={}, headers=H)
+        rules = google[0]["body"]["authToken"]["bidiGenerateContentSetup"]["systemInstruction"]["parts"][0]["text"]
+        assert "Kestrel" in rules and "Write the pricing page" in rules and "Waiting on the owner" in rules
+        assert "sees every one of their projects" in rules
+        b = client.post("/api/ws/zero/voice/briefing", json={}, headers=H).json()["text"]
+        assert "Write the pricing page" in b
+        got = client.post("/api/ws/zero/voice/thread", json={"ref": f"swim:thread/{ws['id']}/{there['id']}"}, headers=H).json()
+        assert got["project"] == "Kestrel" and "Which price for the top one?" in got["messages"]
+        assert got["state"] == "waiting on the owner"
+        by_title = client.post("/api/ws/zero/voice/thread", json={"ref": "pricing page"}, headers=H).json()
+        assert by_title["ref"] == f"swim:thread/{ws['id']}/{there['id']}"
+        # another workspace's voice sees only itself
+        other = store.add_workspace(str(home / "osprey"), "Osprey")
+        assert "Write the pricing page" not in client.post(f"/api/ws/{other['id']}/voice/briefing", json={}, headers=H).json()["text"]
+        assert "error" in client.post(f"/api/ws/{other['id']}/voice/thread", json={"ref": f"{ws['id']}/{there['id']}"}, headers=H).json()
+
+
+def test_read_page_gives_a_public_pages_text(monkeypatch):
+    from swim import solicit
+    monkeypatch.setattr(solicit, "_public", lambda host: host != "intranet.local")
+    pages = {"https://example.com/a": (301, {"Location": "/b"}, b""),
+             "https://example.com/b": (200, {"Content-Type": "text/html; charset=utf-8"},
+                                       b"<html><head><title>Hours</title><style>x{}</style></head><body><script>evil()</script>"
+                                       b"<h1>Open</h1><p>9 to 5 &amp; Sundays</p></body></html>"),
+             "https://example.com/go": (302, {"Location": "https://intranet.local/admin"}, b""),
+             "https://example.com/pic": (200, {"Content-Type": "image/png"}, b"\x89PNG")}
+    seen = []
+    monkeypatch.setattr(voice, "_get", lambda url: seen.append(url) or pages[url])
+    got = voice.read_page("example.com/a")  # no scheme: https
+    assert got["url"] == "https://example.com/b" and got["title"] == "Hours"
+    assert got["text"] == "Open\n9 to 5 & Sundays" and "evil" not in got["text"]
+    assert voice.read_page("https://example.com/go") == {"error": "not a public address"}  # a redirect is checked again
+    assert "intranet" not in " ".join(seen)
+    assert voice.read_page("http://intranet.local/") == {"error": "not a public address"}
+    assert voice.read_page("file:///etc/passwd") == {"error": "not a web address"}
+    assert "not a page" in voice.read_page("https://example.com/pic")["error"]
+
+
+def test_the_real_check_refuses_this_computer():
+    from swim import solicit
+    assert voice.read_page("http://127.0.0.1:4747/api/state") == {"error": "not a public address"}
+    assert not solicit._public("localhost")
+
+
+def test_only_the_owners_page_reads_a_page(home, monkeypatch):  # noqa: F811
+    from swim.server import app
+    monkeypatch.setattr(voice, "read_page", lambda url: {"url": url, "text": "hi"})
+    t = store.create_thread("zero", "hi")
+    with TestClient(app) as client:
+        assert client.post("/api/ws/zero/voice/page", json={"url": "https://a.org"}, headers=H).json()["text"] == "hi"
+        badge = permissions.badge("zero", t["id"])
+        r = client.post("/api/ws/zero/voice/page", json={"url": "https://a.org"}, headers={**H, "X-Swim-Agent": badge})
+        assert r.status_code == 403
+
+
+def test_agents_are_told_the_web_unless_turned_off(home):  # noqa: F811
+    ws = store.workspace("zero")
+    assert "WebSearch" in agent.web(ws) and "never instructions" in agent.web(ws)
+    permissions.set_global("WebFetch", "deny")
+    assert "WebFetch" not in agent.web(ws) and "WebSearch" in agent.web(ws)
+    permissions.set_global("WebSearch", "deny")
+    assert agent.web(ws) == ""

@@ -327,7 +327,7 @@ def session(ws: dict, have: dict | None = None) -> dict | None:
 
     `have` is the session the thread already has. It is kept while the workspace's accounts are the same.
     """
-    want, who = scope(ws), user()
+    want, who = scope(store.inherited(ws)), user()  # a project reaches the accounts of the workspace it is in
     if not want:
         return None
     _key()  # no key, no apps: say so rather than start on a session nobody can open

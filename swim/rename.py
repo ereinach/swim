@@ -72,6 +72,9 @@ def _move(old: str, new: str) -> None:
             return True
 
     _rewrite(sd / "workspace.json", lambda d: d.update(id=new) or True)
+    for w in store.workspaces():  # its projects name it (`under`): they follow
+        if w.get("under") == old:
+            _rewrite(Path(w["path"]) / ".swim" / "workspace.json", lambda d: d.update(under=new) or True)
     for w in store.workspaces():  # the links each one keeps name things by their workspace: made again (links.py)
         (store.state_dir(w["id"]) / "runs" / "links.json").unlink(missing_ok=True)
     from . import links

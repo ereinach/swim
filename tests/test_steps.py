@@ -136,8 +136,11 @@ def test_a_failed_call_says_why_and_is_not_tried_again(home, claude):
     assert len(_seen(claude)) == 1
 
 
-def test_without_claude_code_a_step_says_so(home):
+def test_without_claude_code_a_step_says_so(home, monkeypatch):
     from dspy.utils.exceptions import LMError
+    import shutil
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name in ("claude", "codex") else which(name, *a, **k))
     with pytest.raises(LMError, match="not installed"):
         steps.run(_step(), store.workspace("zero"), discussion="Hello.")
 

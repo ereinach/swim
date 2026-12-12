@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, guardian, habits, history, mail, noctambulist, permissions, projector, records, replan, reports, store, terminal, tidy
+from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, guardian, habits, history, mail, noctambulist, permissions, projector, records, replan, reports, rewind, store, terminal, tidy
 from .common import PORT, Text, fast
 
 router = APIRouter()
@@ -284,6 +284,36 @@ def unqueue(wid: str, tid: str, i: int):
         store.save_thread(t)
     text = " ".join([*("!!" + c for c in m.get("commands", [])), m.get("text", "")]).strip()
     return {"text": text, "thread": full(t)}
+
+
+@router.post("/api/ws/{wid}/threads/{tid}/messages/{i}/delete")
+def delete_message(wid: str, tid: str, i: int, request: Request):
+    """The last message the owner sent, deleted: it leaves with the reply to it, the conversation back to before it
+    (rewind.py). A turn still working on it is stopped first."""
+    _owner(request)
+    got = rewind.take_back(wid, tid, i, PORT)
+    return {"text": got["text"], "thread": full(got["thread"])}
+
+
+def _owner(request: Request) -> None:
+    if getattr(request.state, "agent", None):
+        raise HTTPException(403, "only the owner takes back, edits or forks a message")
+
+
+@router.put("/api/ws/{wid}/threads/{tid}/messages/{i}")
+def edit_message(wid: str, tid: str, i: int, body: Text, request: Request):
+    """The owner's last message, changed and sent again: the reply to it goes, the conversation back to before it."""
+    _owner(request)
+    return full(rewind.take_back(wid, tid, i, PORT, body.text)["thread"])
+
+
+@router.post("/api/ws/{wid}/threads/{tid}/messages/{i}/fork")
+def fork_message(wid: str, tid: str, i: int, body: Text, request: Request):
+    """Any message the owner wrote, as it is or changed, starts a sub-thread that knows the conversation before it."""
+    _owner(request)
+    t = rewind.fork(wid, tid, i, PORT, body.text or None)
+    habits.happened(wid, "thread.started", t["messages"][0]["text"], t["id"])
+    return full(t)
 
 
 def _queued(t: dict, i: int) -> dict:

@@ -38,7 +38,7 @@ function deps(r) {
   return wait + (n && f.status !== 'done' ? `<span class="cond" title="${n === 1 ? 'One item waits' : `${n} items wait`} on it">Unlocks ${n}</span>` : '');
 }
 /* the next time on the calendar an item was put, as its row shows it */
-function calChip(r) {
+function tkCalChip(r) {
   const mine = TK.events.filter((e) => e.fields.task === r.id && !e.fields.done).map((e) => e.fields.start).sort();
   return mine.length && r.fields.status !== 'done' ? `<span class="cond" title="On the calendar">${esc(alertWhen(mine[0]))}</span>` : '';
 }
@@ -70,7 +70,7 @@ function taskRow(r, depth) {
   if (hideDone() && f.status === 'done' && !kids.some((k) => k.fields.status !== 'done')) return '';
   return `<div class="bk ${f.status}${TK.sel.has(r.id) ? ' sel' : ''}" data-id="${r.id}" draggable="true" style="padding-left:${14 + depth * 26}px">${mark(r)}
       <button class="tt" data-go="${base()}/tasks/${r.id}">${esc(f.title)}</button>
-      ${f.status === 'block' ? '<span class="cond why">Blocked</span>' : ''}${deps(r)}${calChip(r)}${dueChip(f)}
+      ${f.status === 'block' ? '<span class="cond why">Blocked</span>' : ''}${deps(r)}${tkCalChip(r)}${dueChip(f)}
       ${t ? `<button class="cond" data-go="${base()}/t/${t.id}" title="${esc(t.title)}">${t.running ? `${agentName()} is on it` : 'Thread'}</button>`
         : f.origin && TK.threads[f.origin] ? `<button class="cond" data-go="${base()}/t/${f.origin}" title="Came up in: ${esc(TK.threads[f.origin].title)}">From a thread</button>` : ''}
       <span class="out">${!t && f.status !== 'done' ? `<button data-start="${r.id}" title="Start a thread on it">Start a thread</button><button data-sched="${r.id}" title="Put it on the calendar">Schedule</button>` : ''}${more(r)}</span>
@@ -221,7 +221,7 @@ async function move(ids, parent, at) {
 }
 /* Merge them into one of their kind: its title stays, their titles and notes go to its note, what they waited on,
    what waits on them, their children, their thread and their dates become its own, and they go. */
-async function merge(ids, into) {
+async function tkMerge(ids, into) {
   const t = byId(into), f = t.fields, them = ids.map(byId);
   if (!confirm(`Merge ${them.length === 1 ? `"${them[0].fields.title}"` : `${them.length} items`} into "${f.title}"? ${them.length === 1 ? 'Its' : 'Their'} notes go into its note.`)) return;
   const note = [f.note, ...them.map((r) => `## ${r.fields.title}${r.fields.note ? `\n\n${r.fields.note}` : ''}`)].filter(Boolean).join('\n\n');
@@ -291,7 +291,7 @@ document.addEventListener('drop', (e) => {
   e.preventDefault();
   const t = at.row.dataset.id && byId(at.row.dataset.id);
   guard(async () => {
-    if (at.how === 'merge') await merge(d.ids, t.id);
+    if (at.how === 'merge') await tkMerge(d.ids, t.id);
     else if (at.how === 'loose') await move(d.ids, null, null);
     else if (at.how === 'into') await move(d.ids, t.id, null);
     else {

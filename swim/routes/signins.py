@@ -58,7 +58,8 @@ def signins_stop(wid: str, site: str, request: Request):
     _ws(wid)
     if not signins.stop(wid, site):
         raise HTTPException(404, "not shared")
-    headless.forget(wid)
+    for w in signins.sharers(wid):  # its projects' browsers use the same sign-ins
+        headless.forget(w)
     return {"ok": True}
 
 
@@ -89,5 +90,6 @@ def signins_put(wid: str, site: str, body: State, request: Request):
     except ValueError as why:
         raise HTTPException(404, str(why)) from None
     if got["rev"] != was:
-        headless.forget(wid)  # the server's browser starts again from the new sign-in
+        for w in signins.sharers(wid):  # the server's browser starts again from the new sign-in, its projects' too
+            headless.forget(w)
     return got

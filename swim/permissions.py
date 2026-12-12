@@ -83,6 +83,7 @@ def set_global(tool: str, pref: str | None) -> dict:
 
 def set_workspace(wid: str, tool: str, pref: str | None) -> dict:
     """Set a workspace preference, or go back to the global one with None. Zero's are the global ones."""
+    wid = store.perimeter(wid)  # a project's are those of the workspace it is in
     if wid == "zero":
         return set_global(tool, pref)
     with store.lock:
@@ -91,7 +92,8 @@ def set_workspace(wid: str, tool: str, pref: str | None) -> dict:
 
 
 def resolve(ws: dict, tool: str) -> str:
-    own = {} if ws.get("id") == "zero" else ws.get("tools") or {}
+    ws = store.inherited(ws)  # a project's are those of the workspace it is in
+    own = {} if "zero" in (ws.get("id"), ws.get("under")) else ws.get("tools") or {}
     return own.get(tool) or global_prefs().get(tool) or "ask"
 
 

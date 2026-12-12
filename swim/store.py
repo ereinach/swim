@@ -216,9 +216,22 @@ def _workspaces() -> tuple[bytes, dict[str, bytes]]:
         out.append({**meta, "id": entry["id"], "path": entry["path"], "rename": entry.get("rename", "")})  # rename.py
         if entry["id"] == "zero":
             out[-1]["name"] = ZERO_NAME
-    out.sort(key=lambda w: w["id"] != "zero")
-    for i, w in enumerate(out):
+    # Zero, the workspaces, then the projects (`under`, the workspace one lives in): a project takes no number of the
+    # rail but its workspace's and a letter, "0a", "0b"… under 00, "3a" under 03. One whose workspace is gone (removed,
+    # its folder away) or is itself a project counts as a workspace again, until put somewhere.
+    homes = {w["id"] for w in out if not w.get("under")}
+    for w in out:
+        if w.get("under") and (w["under"] not in homes or w["id"] == "zero"):
+            del w["under"]
+    out.sort(key=lambda w: (w["id"] != "zero", bool(w.get("under"))))
+    spaces, nth = [w for w in out if not w.get("under")], {}
+    for i, w in enumerate(spaces):
         w["num"] = f"{i:02d}"
+    of = {w["id"]: i for i, w in enumerate(spaces)}
+    for w in out[len(spaces):]:
+        i = nth[w["under"]] = nth.get(w["under"], -1) + 1
+        w["num"] = f"{of[w['under']]}" + (chr(ord("a") + i) if i < 26 else "+")
+    for w in out:
         w["agent_name"] = ZERO_NAME if w["id"] == "zero" else (w.get("agent_name") or "").strip() or default_agent_name(w["name"])
     blob = pickle.dumps(out, pickle.HIGHEST_PROTOCOL)
     each = {w["id"]: pickle.dumps(w, pickle.HIGHEST_PROTOCOL) for w in out}
@@ -254,6 +267,7 @@ def agent_name(wid: str) -> str:
 def general(wid: str) -> set[str] | None:
     """The general specialists and skills a workspace has ticked in its Preferences, "agent:<id>" and
     "skill:<id>". None is a match for Zero, which has them all. Off in a workspace until ticked there."""
+    wid = perimeter(wid)  # a project has what the workspace it is in has
     return None if wid == "zero" else set(workspace(wid).get("general") or [])
 
 
@@ -266,12 +280,57 @@ def tick_general(wid: str, item: str) -> None:
 
 def people_on(wid: str) -> bool:
     """Whether a workspace's agents reach the address book. Off until ticked in its Preferences."""
+    wid = perimeter(wid)
     return wid == "zero" or workspace(wid).get("people") is True
 
 
 def part_on(wid: str, part: str) -> bool:
     """Whether a part of a workspace (PARTS) is on: on until switched off in its Preferences, always in Zero."""
+    wid = perimeter(wid)
     return wid == "zero" or part not in (workspace(wid).get("off") or [])
+
+
+INHERITED = ("accounts", "connections", "keys", "browsers", "tools", "general", "people", "off",
+             "permission_mode", "runner", "model", "model_source")  # what a project takes from the workspace it is in
+
+
+def perimeter(wid: str) -> str:
+    """The workspace whose access and settings count for this one: itself, or for a project the workspace it is in."""
+    try:
+        return workspace(wid).get("under") or wid
+    except KeyError:
+        return wid
+
+
+def inherited(ws: dict) -> dict:
+    """A workspace as its agents run with it. A project has no settings of its own: while it is in a workspace it takes
+    everything from it (access, tool preferences, model, runner, parts), whatever its own file still says from before;
+    graduated, its own count again. Only an agent's run reads this: the mail, the calendar and the routines read a
+    workspace's own lists, so a project never becomes a second reader of Zero's mailboxes."""
+    up = ws.get("under")
+    if not up:
+        return ws
+    try:
+        parent = workspace(up)
+    except KeyError:
+        return ws
+    out = {**ws, **{k: parent.get(k) for k in INHERITED if k in parent}}
+    for k in INHERITED:
+        if k not in parent:
+            out.pop(k, None)
+    if up == "zero":  # Zero's own are the global ones (Settings): "" follows them
+        out.update({"permission_mode": "", "runner": "", "model": "", "model_source": ""})
+    return out
+
+
+def is_project(wid: str) -> bool:
+    """Whether it is a project (`under` in workspace.json, the workspace it lives in): the same folder and `.swim/` as a
+    workspace, with no place on the rail and no settings of its own. Its workspace lists it; graduating it takes the
+    line out, nothing moves."""
+    try:
+        return bool(workspace(wid).get("under"))
+    except KeyError:
+        return False
 
 
 def state_dir(wid: str) -> Path:
@@ -338,7 +397,7 @@ def remove_workspace(wid: str) -> None:
 
 def update_workspace(wid: str, changes: dict) -> dict:
     allowed = {"name", "permission_mode", "runner", "model", "model_source", "resources", "shortcuts", "tools", "keys", "connections",
-               "accounts", "browsers", "panels", "off", "general", "people", "mail_about", "guardian", "calendars", "accountability", "agent_name", "buildhost"}
+               "accounts", "browsers", "panels", "off", "general", "people", "mail_about", "guardian", "calendars", "accountability", "agent_name", "buildhost", "under"}
     if wid == "zero" and changes.get("agent_name") not in (None, "", ZERO_NAME):
         raise ValueError("Zero's agent is always Zero")
     if changes.get("agent_name") is not None:
@@ -351,6 +410,7 @@ def update_workspace(wid: str, changes: dict) -> dict:
     with lock:
         path = state_dir(wid) / "workspace.json"
         meta = read_json(path)
+        was = meta.get("under") or ""
         meta.update({k: v for k, v in changes.items() if k in allowed and v is not None})
         if wid == "zero":
             meta["name"] = ZERO_NAME
@@ -360,6 +420,21 @@ def update_workspace(wid: str, changes: dict) -> dict:
             raise ValueError("unknown permission mode")
         if meta.get("runner") not in (None, "", "claude", "codex"):  # "" follows Zero's (runners.RUNNERS)
             raise ValueError("unknown runner")
+        up = meta.get("under") or ""
+        if up and up != was:  # moved into a workspace: any one, but never a project into a project
+            every = {w["id"]: w for w in workspaces()}
+            if wid == "zero":
+                raise ValueError("Zero is never a project")
+            if up == wid or up not in every:
+                raise ValueError("a project lives in one of the workspaces")
+            if every[up].get("under"):
+                raise ValueError(f"{every[up]['name']} is a project itself: a project lives in a workspace")
+            if any(w.get("under") == wid for w in every.values()):
+                raise ValueError("this workspace has projects of its own: graduate or move them first")
+        if not up:
+            meta.pop("under", None)  # graduated: a workspace again, as it was on disk all along
+        elif meta.get("accounts"):  # a project has no communication of its own
+            raise ValueError("a project has no accounts of its own: untick them in its Preferences → Access first, or keep it a workspace")
         if set(meta.get("panels", [])) - set(PANELS):
             raise ValueError("unknown panel")
         if set(meta.get("off", [])) - set(PARTS):
@@ -424,14 +499,27 @@ def save_thread(t: dict) -> None:
     write_json(_thread_path(t["workspace"], t["id"]), t)
 
 
+def _written(p: Path) -> int:
+    try:
+        return os.stat(p).st_mtime_ns
+    except FileNotFoundError:
+        return 0
+
+
+def _newest(found: list[tuple[int, dict]]) -> list[dict]:
+    """Threads newest first. `updated` counts whole seconds: two threads written in the same second are put in the order
+    their files were written (to the nanosecond), never in the order the disk happens to list them."""
+    found.sort(key=lambda x: (x[1]["updated"], x[0]), reverse=True)
+    return [t for _, t in found]
+
+
 def list_threads(wid: str) -> list[dict]:
     out = []
     for p in (state_dir(wid) / "threads").glob("*.json"):
         t = read_json(p)
         if t:
-            out.append(t)
-    out.sort(key=lambda t: t["updated"], reverse=True)
-    return out
+            out.append((_written(p), t))
+    return _newest(out)
 
 
 _HEADS: dict[str, tuple] = {}
@@ -452,7 +540,7 @@ def thread_heads(wid: str) -> list[dict]:
         stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
         hit = _HEADS.get(key)
         if hit and hit[0] == stamp:
-            out.append(pickle.loads(hit[1]))
+            out.append((st.st_mtime_ns, pickle.loads(hit[1])))
             continue
         t = read_json(p)
         if not t:
@@ -463,9 +551,8 @@ def thread_heads(wid: str) -> list[dict]:
         head = {**t, "messages": last, "count": len(messages)}
         if time.time_ns() - st.st_mtime_ns > RACY:  # as read_json: not kept when just written
             _HEADS[key] = (stamp, pickle.dumps(head, pickle.HIGHEST_PROTOCOL))
-        out.append(head)
-    out.sort(key=lambda t: t["updated"], reverse=True)
-    return out
+        out.append((st.st_mtime_ns, head))
+    return _newest(out)
 
 
 def create_thread(wid: str, text: str, parent: str | None = None, files: list[dict] | None = None,

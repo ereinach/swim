@@ -35,6 +35,13 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   sub-thread (`POST …/threads/<tid>/branch`) that carries the conversation over: a copy of it (the fork) under 8 % of the
   context window and at rest, else a brief compacted by one step, put in the new agent's prompt (`carried`; it waits, `carrying`,
   until written). Cmd alone, "Send immediately" (`web/dock.js`).
+- `swim/rewind.py`, `web/rewind.js`: rewind, the icons on a message the owner wrote. Delete and Edit, on the last one they sent
+  (`take_back`: the message and the reply to it leave, or the message is sent again as changed; the session goes back to before it
+  as regenerate does, from the reply's `turn`; a turn still working on it is stopped first). Fork, on any of them (`fork`): the
+  message, as it is or changed, starts a sub-thread on a copy of the session cut before it (`--fork-session` with
+  `--resume-session-at`, `at` on `forked`), or on a brief of the messages before it where no copy can be made (Codex, an old
+  reply); the thread it comes from stays. Files are never taken back: the agent is told (`EDITED`, `DELETED`, `FORKED`, the
+  `note` of `again`). The owner's only (`…/messages/<i>` PUT, `/delete`, `/fork` in `routes/threads.py`).
 - `web/across.js`: Zero delegates, one thread, two views. The owner talks to Zero (the phone, the quick bar, Zero's threads);
   work that belongs to a project is its own agent's, so Zero's agent starts a thread there (`origin` on it, `started` on
   Zero's, `agent.projects`: it routes, it does not relay). That thread is kept once, in its project, with its branch, its
@@ -217,6 +224,22 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   kept in Zero's `runs/directory/`, never committed). Also each person's mail conversations, one line each.
 - `swim/portrait.py`: what we know about a person, a few lines a step writes from their notes, interactions
   and mail; and the line a thread leaves in the timeline of the people it was about, when History writes it.
+- `web/projects.js`: projects. A workspace is a hard perimeter (access, mail, a number on the rail); a project is a workspace
+  that lives in another (`under: "<workspace id>"` in its workspace.json, `store.is_project`; any workspace, Zero too, never a
+  project in a project, and a workspace that has projects cannot become one): the same folder, threads, knowledge and agent,
+  numbered after its workspace (`0a`, `0b` under 00, `3a` under 03), off the rail (its workspace's entry counts what its
+  projects hold, `railEntry`, and is lit while one is on screen), listed on its workspace's home (`projectsDraw`, from `open`
+  and `latest` of its /api/state entry). Graduate, and "Make it a project there" with the workspace picked, are in the
+  Danger zone (`projectSection`), the owner's only. A project has no settings of its own: while it is in a workspace
+  its agents run with that workspace's access, keys, tool preferences, model, runner, parts, specialists and People
+  (`store.inherited`, `store.perimeter`; read by `settings.effective`, `settings.runner`, `composio.session`,
+  `permissions.resolve`, `store.general`, `people_on`, `part_on`), its own file left as it was for the day it graduates; its
+  Preferences are the Danger zone alone and the Access grid has no column for it (`access.grant` refuses; the move is
+  refused while it has accounts ticked). Its browser stays its own profile but is signed in as its workspace's: the
+  synced profiles its workspace ticks go to it too (`cookiesync.plan`), and shared sign-ins are its workspace's files
+  (`signins._dir`, `sharers`). Only an agent's run inherits: mail, calendars and the routines read a workspace's
+  own lists, so a project is never a second reader of its workspace's mailboxes. A project whose workspace is gone counts
+  as a workspace again (`store._workspaces`); a slug renamed is followed (rename.py). Everywhere else a project counts as a workspace.
 - Parts: Knowledge, Agents (the specialists) and Principles are on in a workspace until switched off in its Preferences →
   General (`off` in workspace.json, `store.PARTS`, `store.part_on`; Zero keeps all three). Off, its tab is hidden (`partOn` in
   `web/core.js`, the router sends its address Home), `agent.system_prompt` leaves its section out (Agents off: the skills
@@ -585,7 +608,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/voice.py`: voice, talking with a thread out loud (`docs/VOICE.md`). Gemini Live is the ears and the mouth: the page
   opens the session over a WebSocket (`web/voice.js`) with a short-lived token the server mints (standard library HTTPS,
   `GEMINI_API_KEY` from the keys), its setup locked; the thread's agent is the brain. The voice model's tools (`ask_agent`, a
-  message marked `voice`; `follow_ups`; `look_up`; `show`; `answer_approval`) go through `routes/voice.py`. It calls the agent by
+  message marked `voice`; `follow_ups`; `look_up`; `briefing` and `read_thread`, what goes on in every workspace from Zero, its own elsewhere, `voice.reach`, the briefing also in its instructions; `read_page`, one public page fetched by the server, a public host only, each redirect checked; `show`; `answer_approval`), beside Gemini's own Google Search (`googleSearch` in the setup) for a quick fact go through `routes/voice.py`. It calls the agent by
   its name (`agent.who`), never Main. What comes back while the owner talks of something else (the agent's reply, a thread it
   started in another project, `voice.follow`) waits in the page's follow-up queue and is given at a lull (`voiceNext`); what was told is kept on the thread (`voice.told`), so
   a new session opens with what came back while the owner was away. In a voice thread (`voice`)
@@ -596,6 +619,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   (`permissions.badge`, the `X-Swim-Agent` header) and is let into its own workspace's routes only;
   Zero's agent may also read the others and start threads in them. A call with no badge is the owner's.
   A route that takes longer than `SLOW` (200 ms) leaves one line in the server's log, `Slow: GET /api/… took 512 ms`.
+  `kill -USR1 <the server's pid>` writes what each of its threads is doing to the same log (`faulthandler`, not on Windows).
 - `swim/routes/`: the JSON API, one module per part (`threads.py`, `knowledge.py`, `people.py`…), each with its
   `router`, listed in `routes/__init__.py`. `common.py` holds what several share. A new part gets its own module.
 - `swim/web/`: the web app, plain HTML, CSS and JavaScript with no build step. One file per part, loaded in order by

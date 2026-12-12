@@ -113,6 +113,10 @@ def main() -> None:
     if where not in ("127.0.0.1", "localhost", "::1"):
         print("Reachable from the network: a browser there signs in once with the link `swim token` prints.", file=sys.stderr)
         remote.token()
+    import faulthandler
+    import signal
+    if hasattr(signal, "SIGUSR1"):  # `kill -USR1 <pid>`: what every thread of the server is doing, in its log; a server
+        faulthandler.register(signal.SIGUSR1, all_threads=True)  # that drags is read this way, with no tool to install
     # proxy_headers off: uvicorn would take the caller from X-Forwarded-For, and a request through Tailscale Serve
     # would no longer show that it came from this machine, which remote.owner needs to trust its login.
     uvicorn.run(server.app, host=where, port=server.PORT, log_level="warning", proxy_headers=False,

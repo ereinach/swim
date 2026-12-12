@@ -29,7 +29,7 @@ function wrote(t, m, i) {
 function message(t, m, i, last) {
   if (m.call) return callChat(t, m, last);
   if (m.role === 'user') return `<div class="msg you ${last}">${cmdTags(m.commands, m.off)}${m.text ? `<div class="body">${md(m.text)}</div>` : ''}${attached(m.files)}
-    <div class="who mu">${esc(acrossWho(t, m, acrossSeat(t), zeroName()))} · ${hour(m.time)}</div></div>`;
+    <div class="who mu">${typeof youActs === 'function' ? youActs(t, m, i) : ''}${esc(acrossWho(t, m, acrossSeat(t), zeroName()))} · ${hour(m.time)}${m.edited ? ' · edited' : ''}</div></div>`;   /* rewind.js: fork, edit, delete */
   return `<div class="msg agent ${isMain(t, m.who) ? 'main' : ''} ${last}" style="--rail:${rail(m.who, isMain(t, m.who))}">
     <div class="who">${Life.face(m.who, { size: 20 })}<b>${esc(m.who)}</b>${wrote(t, m, i)}<span class="mu">${hour(m.time)}</span></div>
     <div class="body">${md(m.text)}</div>${blockCard(t, m, i)}${projected(t, m)}${consultedBlock(m)}${(m.learned || []).length && t.agent_id ? `<div class="learned cond">${esc(m.who)} updated <a href="${base()}/agents/${esc(t.agent_id)}" title="See what it changed, or undo it">${esc(m.learned.slice(0, 4).join(', '))}${m.learned.length > 4 ? ` and ${m.learned.length - 4} more` : ''}</a></div>` : ''}</div>`;

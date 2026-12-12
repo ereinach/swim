@@ -8,7 +8,7 @@
    Loaded after admin.js, whose helpers (appIcon, appName, webState, connWhere, keyRow…) it uses. */
 
 /* The columns: every workspace, Zero first, or the one workspace. */
-const accessSpaces = (w) => w.id === 'zero' ? [...S.workspaces].sort((a, b) => (b.id === 'zero') - (a.id === 'zero')) : [w];
+const accessSpaces = (w) => w.id === 'zero' ? S.workspaces.filter((x) => !x.under).sort((a, b) => (b.id === 'zero') - (a.id === 'zero')) : [w];
 const accessOf = (kind, id) => (S.access[kind + 's'] || {})[id] || { on: [], locked: {} };
 /* One tick: a thing in a workspace, or several (the accounts of one identity), ticked together. It changes the
    ones that may change there; it is ticked when they all are, and half-ticked (data-some) when some are. */

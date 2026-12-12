@@ -24,3 +24,17 @@ test('sections: a family goes whole to the most pressing section of its members'
   const [work, rest] = T.familySections(every, [(x) => x.run, () => true]);
   assert.deepStrictEqual([ids(work), ids(rest)], [['p c:1'], ['x']]);
 });
+test('Home list: a thread or a mail of today is under Today, an older one under Earlier', () => {
+  const stubs = `const isToday = (iso) => new Date(iso).toDateString() === new Date().toDateString();
+    const esc = (s) => String(s), when = () => '', threadAt = (t) => t.id, archLine = (t, r) => r, agentName = () => 'Main';
+    const ctxBadge = () => '', countBadge = () => '', projBadge = () => '', artBadge = () => '', threadLook = () => 'open';
+    const whyIcon = () => '', mailRow = (c) => '<i>' + c.key + '</i>', Life = { icon: () => '' };`;
+  const inboxRows = new Function(`${stubs} ${pick('threadFamilies')}; ${pick('familySections')}; ${pick('inboxRows')}; return inboxRows;`)();
+  const now = new Date().toISOString(), old = '2020-01-01T10:00:00Z';
+  const th = (id, updated) => ({ id, updated, title: id, from: 'Main', preview: '' });
+  const html = inboxRows([th('fresh', now), th('stale', old)], [{ key: 'newmail', date: now }, { key: 'oldmail', date: old }]);
+  const today = html.slice(html.indexOf('>Today<'), html.indexOf('>Earlier<')), earlier = html.slice(html.indexOf('>Earlier<'));
+  assert.ok(today.includes('data-go="fresh"') && today.includes('newmail'), 'today\'s thread and mail under Today');
+  assert.ok(earlier.includes('data-go="stale"') && earlier.includes('oldmail'), 'older ones under Earlier');
+  assert.ok(!today.includes('stale') && !earlier.includes('fresh'));
+});

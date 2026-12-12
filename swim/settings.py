@@ -292,17 +292,19 @@ def public() -> dict:
 
 def runner(ws: dict) -> str:
     """What this workspace's agents run on (runners.RUNNERS): its own pick, else Zero's; Zero's is the global one."""
+    ws = store.inherited(ws)
     own = "" if ws["id"] == "zero" else ws.get("runner") or ""
     return own or preferences().get("runner") or "claude"
 
 
 def effective(ws: dict) -> dict:
     """What an agent of this workspace runs with: global settings, fine-tuned by the workspace."""
+    ws = store.inherited(ws)  # a project runs with what the workspace it is in has
     prefs, shared = preferences(), _read_keys(_global_secrets())
-    env = {n: shared[n] for n in ws.get("keys", []) if n in shared and n not in PRIVATE}
-    own = _read_keys(_workspace_secrets(ws["id"]))
+    env = {n: shared[n] for n in ws.get("keys") or [] if n in shared and n not in PRIVATE}
+    own = _read_keys(_workspace_secrets(ws.get("under") or ws["id"]))
     env.update(own)  # the workspace's own keys win
-    mcp, on = {}, set(ws.get("connections", []))
+    mcp, on = {}, set(ws.get("connections") or [])
     for c in connections():
         if c["id"] not in on:
             continue

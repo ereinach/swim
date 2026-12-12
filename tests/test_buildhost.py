@@ -130,5 +130,5 @@ def test_routes_are_the_owners_and_an_unset_machine_says_so(tmp_path, monkeypatc
         assert "my-mac" in buildhost.prompt("zero")
         assert c.put("/api/ws/zero/buildhost", headers=h, json={"host": "", "user": ""}).json()["host"] == ""
         assert buildhost.prompt("zero") == ""
-        tid = c.post("/api/ws/zero/threads", headers=h, json={"text": "x"}).json()["id"]
+        tid = store.create_thread("zero", "x")["id"]  # not posted: the route would start a real agent, left running after the test
         assert c.post("/api/ws/zero/build", headers=h, json={"command": "cargo build", "thread": tid}).status_code == 503

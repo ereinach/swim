@@ -14,6 +14,17 @@
 /* The owner's message heads each exchange; agent replies sit under it, each agent on its own rail. */
 .msg.you { align-self: flex-end; max-width: 86%; padding: 12px 18px; border-radius: 16px 16px 4px 16px; background: var(--tint); }
 .msg.you .who { padding-top: 6px; font-size: 12px; text-align: right; }
+/* rewind.js: the icons on a message of the owner's (fork; edit and delete on the last), and the message opened as a text to change */
+.msg.you .rw { display: inline-flex; gap: 1px; margin-right: 8px; vertical-align: middle; opacity: 0; transition: opacity .12s; }
+.msg.you:hover .rw, .msg.you:focus-within .rw { opacity: 1; }
+@media (hover: none) { .msg.you .rw { opacity: .7; } }
+.msg.you .rw button { display: flex; align-items: center; justify-content: center; width: 24px; min-height: 24px; padding: 0; border-radius: 6px; color: var(--mu); }
+.msg.you .rw button:hover { background: var(--frame); color: var(--fg); }
+.msg.you.editing { width: 86%; }
+.msg.you.editing > .body, .msg.you.editing .rw { display: none; }
+.rwedit textarea { display: block; width: 100%; max-height: 50vh; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; resize: none; outline: none; }
+.rwedit .inline { justify-content: flex-end; gap: 8px; padding-top: 8px; }
+.rwedit .pill { min-height: 30px; padding: 0 14px; font-size: 13px; }
 .msg.agent { margin-left: 2px; padding-left: 18px; border-left: 2px solid var(--rail); }
 .msg.agent .who b { color: var(--rail); }
 .msg.agent.main { padding-left: 0; border-left: 0; }

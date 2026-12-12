@@ -66,8 +66,8 @@ function inboxRows(threads, convs = []) {
     (t) => calm(t) && t.focus,   /* picked every hour (focus.py) */
     (t) => t.running && !t.approval,
     (t) => t.later && !t.running && !t.needs_you,   /* sent with !!later: they wait for the 5-hour window to have room */
-    (t) => calm(t) && !t.focus && !isToday(t.updated),
     (t) => calm(t) && !t.focus && isToday(t.updated),
+    (t) => calm(t) && !t.focus && !isToday(t.updated),
   ];
   const [you, focus, work, later, today, earlier] = familySections(threads, tests);   /* a sub-thread stays under its parent, the family in its most pressing section */
   const mails = (test) => convs.filter(test).map((c) => ({ ...c }));
@@ -180,12 +180,13 @@ async function inbox(fresh) {
           <button class="${view === 'history' ? 'on' : ''}" data-go="${base()}/history" data-layer="ctrl" data-key="y">History</button>
         </div>
         <div class="inline"><span class="inline mailbar" id="mailbar"></span><button class="pill" data-go="${base()}/new" data-layer="ctrl" data-key="n">New thread</button></div>
-      </div>${wid === 'zero' && view === 'home' ? '<div id="mailrules" hidden></div>' : ''}${dash ? '<div id="dash"></div>' : `${view === 'home' || view === 'archived' ? `<div class="msearch"><input id="msearch" type="search" placeholder="Search mail and threads" aria-label="Search mail and threads" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
+      </div>${wid === 'zero' && view === 'home' ? '<div id="mailrules" hidden></div>' : ''}${view === 'home' ? '<div id="projects"></div>' : ''}${dash ? '<div id="dash"></div>' : `${view === 'home' || view === 'archived' ? `<div class="msearch"><input id="msearch" type="search" placeholder="Search mail and threads" aria-label="Search mail and threads" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
     const qi = $('#msearch'); let qt;
     if (qi) qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { MAIL_Q[wid] = qi.value.trim(); delete MAIL_SHOWN[wid]; inbox(false); }, 200); };
   }
   if (fresh && $('#mailrules')) mailRulesWeek().catch(() => {});   /* the rules Zero kept this week (mailrules.js) */
   if (dash) return dashboard(fresh).catch(() => {});   /* dashboard.js */
+  window.projectsDraw?.();   /* the workspace's projects, above its threads (projects.js) */
   const bar = view === 'home' ? mailBar(mailbox) : '';
   if ($('#mailbar') && $('#mailbar').dataset.html !== bar) { $('#mailbar').innerHTML = bar; $('#mailbar').dataset.html = bar; mailBarWire(); }
   const panels = (mailbox || {}).panels, on = (mailbox || {}).panel || panelOf(wid, panels);

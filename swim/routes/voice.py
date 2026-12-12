@@ -25,6 +25,18 @@ class Query(BaseModel):
     query: str
 
 
+class Since(BaseModel):
+    since: str = ""  # 24h, 3d, a day: voice.BRIEF_SINCE when empty
+
+
+class Ref(BaseModel):
+    ref: str
+
+
+class Page(BaseModel):
+    url: str
+
+
 class Heard(BaseModel):
     transcript: str = ""  # what the owner said since the question, as the session transcribed it
 
@@ -100,6 +112,28 @@ def voice_told(wid: str, tid: str, body: Told, request: Request):
 @router.post("/api/ws/{wid}/voice/look_up")
 def voice_look_up(wid: str, body: Query):
     return {"found": voice.look_up(wid, body.query)}
+
+
+@router.post("/api/ws/{wid}/voice/page")
+def voice_page(wid: str, body: Page, request: Request):
+    """read_page: the text of one public web page, for the voice. The owner's page asks, never an agent."""
+    _owner(request)
+    store.workspace(wid)
+    return voice.read_page(body.url)
+
+
+@router.post("/api/ws/{wid}/voice/briefing")
+def voice_briefing(wid: str, body: Since):
+    """briefing: what is going on, as text; from Zero every workspace's, elsewhere this one's (voice.reach)."""
+    store.workspace(wid)
+    return {"text": voice.brief(wid, body.since)}
+
+
+@router.post("/api/ws/{wid}/voice/thread")
+def voice_thread(wid: str, body: Ref):
+    """read_thread: the last messages of a thread the voice names, within what this workspace sees."""
+    store.workspace(wid)
+    return voice.read_thread(wid, body.ref)
 
 
 @router.post("/api/ws/{wid}/threads/{tid}/voice/approvals/{aid}")

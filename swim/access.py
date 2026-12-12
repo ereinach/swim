@@ -130,6 +130,8 @@ def grant(wid: str, kind: str, ids: list[str], on: bool) -> dict:
         raise ValueError("access is to an account, a connection, a key or a browser")
     with store.lock:
         ws, known = store.workspace(wid), {t["id"]: t for t in _things(kind)}
+        if ws.get("under"):
+            raise ValueError("a project takes its access from the workspace it is in: change it there, or graduate the project")
         change = []
         for i in dict.fromkeys(ids):
             if i not in known:

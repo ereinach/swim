@@ -20,7 +20,8 @@ const settingsTab = (tab) => `#/w/zero/admin/${tab}`;
 
 function wsAdmin() {
   const w = ws(), zero = w.id === 'zero', path = `/ws/${w.id}`;
-  const tabs = PREF_TABS.filter(([id]) => !(zero && id === 'danger') && !(!zero && id === 'screens'));
+  /* a project has no settings of its own (projects.js): its name, Graduate and Remove, the rest is Zero's */
+  const tabs = PREF_TABS.filter(([id]) => (w.under ? id === 'danger' : !(zero && id === 'danger') && !(!zero && id === 'screens')));
   const [tab, , html, bind] = tabs.find((t) => t[0] === S.route.arg) || tabs[0];
   const has = (list, v) => (w[list] || []).includes(v);
   const again = async () => { await load(); chrome(); wsAdmin(); };
@@ -33,7 +34,7 @@ function wsAdmin() {
   };
   $('#main').innerHTML = `<div class="page gap${zero && tab === 'access' ? ' wide' : ''}">
     <header class="stack" style="gap:12px"><h1>${zero ? 'Settings' : 'Preferences'}</h1>
-      <div class="mu">${zero ? 'Zero\'s preferences, and what every workspace starts from.' : `For ${esc(w.name)} only. It takes from <a href="${settingsTab(tab)}">Settings</a>, which are Zero's, what it ticks here.`}</div>
+      <div class="mu">${w.under ? projectNote(w) : zero ? 'Zero\'s preferences, and what every workspace starts from.' : `For ${esc(w.name)} only. It takes from <a href="${settingsTab(tab)}">Settings</a>, which are Zero's, what it ticks here.`}</div>
       <nav class="ptabs" role="tablist">${tabs.map(([id, label]) => `<button role="tab" aria-selected="${id === tab}" class="${id === tab ? 'on' : ''}" data-go="${base()}/admin/${id}">${label}</button>`).join('')}</nav></header>
     ${html(w, zero, c)}</div>`;
   $('#main').querySelectorAll('[data-toggle]').forEach((box) => { box.onchange = () => {
@@ -54,6 +55,7 @@ function dangerTab(w) {
       <div class="line"><span class="on">Slug</span><span style="overflow:visible;flex-grow:2"><input class="field" id="wslug" aria-label="Workspace slug" value="${esc(w.rename || w.id)}" spellcheck="false" autocapitalize="off"></span></div></div>
       ${w.rename ? `<div class="inline"><span class="note">The slug becomes <code>${esc(w.rename)}</code> when Swim restarts. It waits while a thread here is running.</span><button class="pill" id="wslugnow">Restart now</button><button id="wslugno">Cancel</button></div>` : ''}
       <div class="note">The name is what you see everywhere. The slug is the workspace's id: in its addresses, its threads, its records, and in what Zero keeps about it (people, time). A new slug is applied when Swim restarts, before anything else runs, so nothing is half-renamed. Lowercase letters and digits, with dashes between words.</div></section>
+    ${projectSection(w)}
     <section class="stack"><h2>Remove</h2>
       <div class="inline"><button class="adv" id="forget">Remove this workspace</button><span class="note">Swim forgets it. The folder and its history stay on disk, and adding the folder again brings it back.</span></div></section>`;
 }
@@ -77,6 +79,7 @@ function bindDanger(w, zero, c) {
       }
     });
   }
+  projectBind(w, c);   /* projects.js */
   $('#forget').onclick = () => guard(async () => { if (!confirm('Forget this workspace? Its folder is kept.')) return; await api(path, 'DELETE'); await load(); go('#/w/zero/admin'); });
 }
 
@@ -114,7 +117,7 @@ function generalTab(w, zero, c) {
       <form class="inline" id="addres"><input class="field" id="rname" placeholder="Name" aria-label="Name" required><input class="field" id="rloc" placeholder="Folder path or URL" aria-label="Location" style="flex-grow:2" required><button class="pill">Add</button></form>
       <div class="note">Things this workspace manages: code repos, servers, sites. The agent is told about them.</div></section>
     ${zero ? `<section class="stack"><h2>Workspaces</h2><div>
-      ${S.workspaces.map((w) => `<div class="line"><span class="fix num" style="color:${accent(w.colour)};width:32px">${esc(w.num)}</span><span class="on">${esc(w.name)}</span><span class="mu" style="flex-grow:3">${esc(w.path)}</span>${w.id === 'zero' ? '<span class="fix" style="width:60px"></span>' : `<button class="fix adv" style="width:60px;text-align:right" data-rm="${w.id}">Remove</button>`}</div>`).join('')}</div>
+      ${S.workspaces.map((w) => `<div class="line"><span class="fix num" style="color:${accent(w.colour)};width:32px">${esc(w.num)}</span><span class="on">${esc(w.name)}${w.under ? ' <span class="mu">· project</span>' : ''}</span><span class="mu" style="flex-grow:3">${esc(w.path)}</span>${w.id === 'zero' ? '<span class="fix" style="width:60px"></span>' : `<button class="fix adv" style="width:60px;text-align:right" data-rm="${w.id}">Remove</button>`}</div>`).join('')}</div>
       <form class="inline" id="add"><input class="field" id="path" placeholder="Folder path, for example ~/Code/lambi" aria-label="Folder path" style="flex-grow:3" required><button type="button" class="outline" id="browse">Browse</button><input class="field" id="name" placeholder="Name (optional)" aria-label="Name"><input class="field" id="agentname" placeholder="Agent (default: name + y)" aria-label="Name of its main agent"><button class="pill">Make a workspace from this</button></form>
       <div class="note">A folder that already holds a project is set up by its agent in a first thread: it reads the README and the project's files, writes what it learns to Knowledge, and sets the buttons that start the project.</div>
       <div class="note">Removing a workspace only makes Swim forget it. The folder and its <code>.swim</code> history stay on disk, and adding the folder again brings it back.</div></section>

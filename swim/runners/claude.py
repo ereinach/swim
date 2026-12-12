@@ -52,7 +52,7 @@ def command(job: dict) -> tuple[list[str], dict]:
         cmd += ["--resume", job["session"]]
         if job.get("fork"):  # a sub-thread's first turn carries on from a copy of its parent's conversation
             cmd += ["--fork-session"]
-        elif job.get("at"):  # the session as it was before the reply being written again
+        if job.get("at"):  # the session as it was before the reply being written again, or the message forked from (rewind.py)
             cmd += ["--resume-session-at", job["at"]]
     return cmd, {}
 

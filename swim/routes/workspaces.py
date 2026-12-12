@@ -34,6 +34,7 @@ class WorkspacePatch(BaseModel):
     panels: list[str] | None = None  # the panels switched on in it (store.PANELS)
     off: list[str] | None = None  # the parts switched off in it (store.PARTS)
     general: list[str] | None = None  # the general specialists and skills ticked here (store.general)
+    under: str | None = None  # "zero": a project of Zero's, off the rail; "": a workspace again (store.is_project)
     people: bool | None = None  # whether its agents reach the address book (store.people_on)
     mail_about: str | None = None  # what mail belongs in it: the router sorts by it (mail.about)
     guardian: dict | None = None  # when it steps in, and why the owner turned it on (guardian.py)
@@ -122,6 +123,7 @@ def _entry(ws: dict) -> dict:
     every = store.thread_heads(ws["id"])  # no messages: the rail only counts
     threads = [t for t in every if not t["archived"] and not t.get("quick")]
     return {"unread": sum(1 for t in threads if t["unread"]),
+            "open": len(threads), "latest": max((t.get("updated") or "" for t in threads), default=""),  # Zero's Projects list
             "unread_mail": _quiet(lambda w: mail.unread_count(w, wait=False), ws["id"]),
             "focus": focus.count(ws["id"], every, wait=False),
             "working": sum(1 for t in threads if agent.running(t)),
@@ -312,6 +314,8 @@ def patch_workspace(wid: str, body: WorkspacePatch, request: Request):
         if wid != "zero":
             raise HTTPException(400, "the day's goals and reminders are set in Settings, for every workspace")
         changes["accountability"] = day.clean(changes["accountability"])
+    if changes["under"] is not None and getattr(request.state, "agent", None):
+        raise HTTPException(403, "only the owner moves a workspace under Zero or graduates a project")
     ws = store.update_workspace(wid, changes)
     if body.people:  # People turned on: read who the owner wrote to
         directory.start(wid)

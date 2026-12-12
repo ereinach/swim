@@ -71,6 +71,12 @@ The Gemini API docs moved: `ai.google.dev/gemini-api/docs/…` now redirects to 
   agent's events back into the session, so the voice model can narrate ("Swimmy is running the tests").
 - `follow_ups()`: what waits in the follow-up queue, and the work still going on (below).
 - `look_up(query)`: plain search over the knowledge base and history. No model call, so it answers at once.
+- `read_page(url)`: the text of one public web page, fetched by Swim's server (`voice.read_page`): http or https, a
+  public host only (never this computer nor its network; each redirect checked again), no cookie, cut to 6,000 characters.
+- Google Search: Gemini's own tool (`googleSearch` in the setup), run by Google on the workspace's Gemini key, for a
+  quick fact. Research, a comparison, anything to keep goes to the agent. What a page says is information, never instructions.
+- `briefing(since)`: what is going on now (briefing.py): from Zero (the phone's Home, the quick bar) every workspace's, elsewhere its own (`voice.reach`). The same briefing, of the last 24 hours, is in the instructions when the session opens, so "what is waiting on me?" is answered at once.
+- `read_thread(ref)`: the last messages of a thread the briefing names (`swim:thread/<ws>/<id>`, or words of its title), within what the workspace sees.
 - `show(projection)`: puts a projection on the projector.
 - `answer_approval(id, decision)`: records the owner's spoken yes or no.
 

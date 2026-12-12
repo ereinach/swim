@@ -408,7 +408,7 @@ function chrome() {
   $('#bar').innerHTML = `
     <div class="left">
       ${Life.logo()}
-      ${admin ? '' : `<div class="name"><span class="num">${esc(w.num)}</span><b>${esc(w.name)}</b></div>`}
+      ${admin ? '' : `<div class="name">${w.under ? projectCrumb(w) : `<span class="num">${esc(w.num)}</span>`}<b>${esc(w.name)}</b></div>`}
       ${admin ? '' : `<div class="tabs">${tabs().map(([id, label, k]) => `<button class="${tab === id ? 'on' : ''}" data-go="${home()}${id ? '/' + id : ''}" data-layer="cmd" data-key="${k}">${label}</button>`).join('')}</div>`}
     </div>
     <div class="right">
@@ -425,8 +425,9 @@ function chrome() {
   const blink = `animation-delay:-${Date.now() % 30000}ms`;
   S.drawn = JSON.stringify(S.workspaces);
   $('#rail').innerHTML = `
-    <div class="list">${S.workspaces.map((x) => {
-      const cur = !admin && x.id === seatId();
+    <div class="list">${S.workspaces.filter((x) => !x.under).map((x0) => {
+      const x = railEntry(x0);   /* Zero's number also says what its projects hold (projects.js) */
+      const cur = !admin && (x.id === seatId() || x.id === w.under);   /* in a project: its workspace's number is lit */
       const chip = cur ? `background:${pureOf(x.colour)};color:${onPureOf(x.colour)}` : `color:${accent(x.colour)}`;
       /* Top left, the state of its threads; top right, how many are in focus (focus.py), in bold, or else how many
          threads and mail conversations are unread, light. */

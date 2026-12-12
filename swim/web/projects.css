@@ -1,0 +1,12 @@
+/* Zero's projects (projects.js): the list above Zero's threads, and the crumb in a project's bar. */
+#projects { padding: 0 14px 22px; }
+#projects:empty { display: none; }
+#projects .phead { padding: 0 10px 6px; font-size: 12px; }
+.prow { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 8px; text-align: left; border-left: 2px solid var(--wc, var(--line)); }
+.prow:hover { background: var(--tint); }
+.prow .nm { flex: 0 0 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow.unread .nm { font-weight: 600; }
+.prow .st { flex: 1; display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.prow .time { flex: 0 0 auto; color: var(--mu); }
+#bar .name .crumb { color: var(--mu); padding: 0; display: inline-flex; gap: 8px; align-items: center; }
+#bar .name .crumb:hover { color: var(--fg); }

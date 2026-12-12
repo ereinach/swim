@@ -1897,6 +1897,77 @@ def test_the_last_reply_is_written_again_on_another_model(home, fake_claude, mon
         assert client.post(f"/api/ws/zero/threads/{t['id']}/regenerate", json={}, headers=H).status_code == 400
 
 
+def test_the_owner_deletes_edits_and_forks_a_message(home, fake_claude, monkeypatch):
+    from swim import permissions, rewind, server
+    seen = []
+    real = subprocess.Popen
+    def popen(cmd, **kw):
+        if "--output-format" in cmd:
+            seen.append((cmd, kw["stdin"].read().decode()))
+            kw["stdin"].seek(0)
+        return real(cmd, **kw)
+    monkeypatch.setattr(agent.subprocess, "Popen", popen)
+    (fake_claude / "signed-in").touch()
+    t = store.create_thread("zero", "hello")
+    agent.start("zero", t["id"], 4747)
+    first = _wait_idle("zero", t["id"])
+    store.add_message("zero", t["id"], "You", "user", "more", pending=True)
+    agent.start("zero", t["id"], 4747)
+    _wait_idle("zero", t["id"])
+    at = f"/api/ws/zero/threads/{t['id']}/messages"
+    with TestClient(server.app) as client:
+        # only the last message the owner sent is edited or deleted, and never by an agent
+        assert client.put(f"{at}/0", json={"text": "hi"}, headers=H).status_code == 400
+        assert client.post(f"{at}/1/delete", headers=H).status_code == 400  # a reply is not the owner's
+        # edited: the reply to it goes, the session is back to before it, the agent reads the new text and is told
+        r = client.put(f"{at}/2", json={"text": "more, but shorter"}, headers=H)
+        assert r.status_code == 200
+        done = _wait_idle("zero", t["id"])
+        cmd, said = seen[-1]
+        assert cmd[cmd.index("--resume") + 1] == "s-ok" and cmd[cmd.index("--resume-session-at") + 1] == first["at"]
+        assert "--fork-session" not in cmd and said.startswith("more, but shorter") and rewind.EDITED in said
+        assert [m["role"] for m in done["messages"]] == ["user", "agent", "user", "agent"]
+        assert done["messages"][2]["text"] == "more, but shorter" and done["messages"][2]["edited"] and "again" not in done
+        # forked from an earlier message: a sub-thread on a copy of the session cut before that message; this thread stays
+        r = client.post(f"{at}/2/fork", json={"text": "another way"}, headers=H)
+        assert r.status_code == 200
+        new = _wait_idle("zero", r.json()["id"])
+        cmd, said = seen[-1]
+        assert new["parent"] == t["id"] and new["fork_of"] == {"thread": t["id"], "message": 3}
+        assert cmd[cmd.index("--resume") + 1] == "s-ok" and "--fork-session" in cmd
+        assert cmd[cmd.index("--resume-session-at") + 1] == first["at"]
+        assert said.startswith("another way") and rewind.FORKED in said
+        assert len(store.get_thread("zero", t["id"])["messages"]) == 4
+        # forked from the first message: nothing was said before it, so nothing is carried
+        r = client.post(f"{at}/0/fork", json={"text": ""}, headers=H)
+        new = _wait_idle("zero", r.json()["id"])
+        assert "--resume" not in seen[-1][0] and seen[-1][1].startswith("hello") and not new.get("forked")
+        # deleted: the message and its reply leave, no turn starts, and the next message goes to the session as it was before
+        n = len(seen)
+        r = client.post(f"{at}/2/delete", headers=H)
+        assert r.status_code == 200 and r.json()["text"] == "more, but shorter"
+        left = _wait_idle("zero", t["id"])
+        assert [m["text"] for m in left["messages"]][0] == "hello" and len(left["messages"]) == 2 and len(seen) == n
+        store.add_message("zero", t["id"], "You", "user", "next", pending=True)
+        agent.start("zero", t["id"], 4747)
+        _wait_idle("zero", t["id"])
+        cmd, said = seen[-1]
+        assert cmd[cmd.index("--resume-session-at") + 1] == first["at"] and said.startswith("next") and rewind.DELETED in said
+        # a message that waited in the queue behind an earlier reply: taken out, the replies around it renumbered
+        tid = t["id"]
+        ms = store.get_thread("zero", tid)["messages"]
+        store.update_thread("zero", tid, messages=[*ms[:2], {**ms[2], "pending": False}, {**ms[2], "text": "queued"},
+                                                    {**ms[3], "turn": {"sent": [2], "session": "s-ok", "at": first["at"]}},
+                                                    {**ms[3], "turn": {"sent": [3], "session": "s-ok", "at": first["at"]}}])
+        assert client.post(f"{at}/3/delete", headers=H).status_code == 200
+        left = store.get_thread("zero", tid)["messages"]
+        assert [m["id"] for m in left] == [1, 2, 3, 4] and [m["role"] for m in left] == ["user", "agent", "user", "agent"]
+        assert left[3]["turn"]["sent"] == [2]
+        # an agent cannot
+        badge = {"X-Swim-Agent": permissions.badge("zero", tid), **H}
+        assert client.put(f"{at}/2", json={"text": "x"}, headers=badge).status_code == 403
+
+
 def test_projector(home):
     from swim import projector
     from swim.server import app
@@ -2304,3 +2375,18 @@ def test_google_project_apis_matched_to_the_catalog(home, monkeypatch):
         assert False
     except ValueError:
         pass
+
+
+def test_threads_of_the_same_second_come_newest_first(home):
+    """`updated` counts whole seconds: two threads written in the same one are put in the order their files were written,
+    never the order the disk lists them (the voice reads the newest for the owner's language)."""
+    a, b = store.create_thread("zero", "first"), store.create_thread("zero", "second")
+    for t in (a, b):
+        store.update_thread("zero", t["id"], updated="2026-12-11T10:00:00-05:00")
+    path = lambda t: store.state_dir("zero") / "threads" / f"{t['id']}.json"
+    for older, newer in ((a, b), (b, a)):
+        os.utime(path(older), ns=(1_000_000_000_000_000_000, 1_000_000_000_000_000_000))
+        os.utime(path(newer), ns=(1_000_000_000_000_000_001, 1_000_000_000_000_000_001))
+        ids = [t["id"] for t in store.thread_heads("zero") if t["id"] in (a["id"], b["id"])]
+        assert ids == [newer["id"], older["id"]]
+        assert [t["id"] for t in store.list_threads("zero") if t["id"] in (a["id"], b["id"])] == ids
