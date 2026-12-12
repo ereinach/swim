@@ -245,5 +245,6 @@ body[data-page="browser"] #main { display: flex; flex-direction: column; overflo
 }
 /* A sub-thread sits under the thread it came from, indented, an elbow joining it to the row above (threadTree, inbox.js). */
 .mswipe.sub { padding-left: calc(var(--depth, 0) * 22px); }
-.mswipe.sub::before { content: ''; position: absolute; z-index: 1; left: calc(var(--depth, 0) * 22px - 15px); top: 0; width: 9px; height: 34px;
+.mswipe.sub .march { left: calc(var(--depth, 0) * 22px); }   /* the archive layer starts at the indent, never a grey band beside the row */
+.mswipe.sub::before { content: ''; position: absolute; z-index: 1; left: calc(var(--depth, 0) * 22px - 15px); top: 0; width: 9px; height: 21px;
   border-left: 1.5px solid color-mix(in srgb, var(--mu) 55%, transparent); border-bottom: 1.5px solid color-mix(in srgb, var(--mu) 55%, transparent); border-bottom-left-radius: 6px; pointer-events: none; }

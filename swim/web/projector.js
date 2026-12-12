@@ -431,34 +431,42 @@ async function projPinShown() {
   B.cur = { wid: S.route.wid, tid: t.id, p };
   return thread(false);
 }
-/* Bookmarks (swim/bookmarks.py): the Bookmark button keeps what is on screen in the knowledge base, `bookmarks/`: the site
-   in the browser or a projected address as a pointer to it, a projected file as it is. Where Knowledge is on. Bookmarked
-   already, it opens the bookmark in Knowledge. B.marks: each workspace's bookmarks by address, asked once, then kept. */
+/* Bookmarks (swim/bookmarks.py): the bookmark icon on each tab, shown on hover, keeps what the tab shows in the knowledge
+   base, `bookmarks/`, as a pointer: the browser's page where the owner is now, a projected address or file, a file opened
+   from a link. Filled once bookmarked, and then a click opens the bookmark in Knowledge. Where Knowledge is on.
+   B.marks: each workspace's bookmarks ({url, path, name}), asked once, asked again after a save. */
 B.marks = {};
 const markSame = (u) => String(u || '').trim().replace(/\/+$/, '');
-function projMarked(c) {
-  if (c) return c.p.saved || '';
-  const wid = S.route.wid || 'zero', all = B.marks[wid];
-  if (all === undefined) {
+function marksOf(wid) {
+  if (B.marks[wid] === undefined) {
     B.marks[wid] = null;   /* asked once: drawn again when it answers */
     api(`/ws/${wid}/bookmarks`).then((list) => { B.marks[wid] = list; projector(); }).catch(() => { B.marks[wid] = []; });
   }
-  return ((all || []).find((b) => markSame(b.url) === markSame(browserAt())) || {}).name || '';
+  return B.marks[wid] || [];
 }
-function projMarkBtn(c) {
-  if (!partOn(ws(), 'knowledge') || (c ? c.p.none || projLocal(c.p) || !shownThread() : !DESK || !browserAt())) return '';
-  const at = projMarked(c);
-  return at ? `<button id="projmark" class="on" aria-pressed="true" data-go="${base()}/knowledge/${encodeURIComponent(at)}" aria-label="Bookmarked" title="Bookmarked in Knowledge as ${esc(at)}. Click to open it there">${PIC.bookmark}</button>`
-    : `<button id="projmark" aria-pressed="false" aria-label="Bookmark" title="Bookmark ${c && !c.p.url ? 'this file' : 'this page'} in Knowledge, under bookmarks/, for every thread of this workspace">${PIC.bookmark}</button>`;
+/* The bookmark a tab's content is saved as (its file's name in the knowledge base), or ''. p: the tab's projection, none for the browser. */
+function tabMarked(p) {
+  const all = marksOf(S.route.wid || 'zero');
+  const url = p ? p.url : browserAt(), file = p && (projLocal(p) ? p.file : p.source);
+  const b = all.find((x) => (url && markSame(x.url) === markSame(url)) || (file && x.path === file));
+  return (b && b.name) || (p && p.saved) || '';
 }
-async function projMark() {
-  const c = B.cur, wid = S.route.wid || 'zero';
-  if (c) { await api(`/ws/${c.wid}/threads/${c.tid}/projections/${encodeURIComponent(c.p.id)}/promote`, 'POST'); delete B.marks[wid]; return thread(false); }
-  const url = browserAt();
-  if (!url) return;
-  await api(`/ws/${wid}/bookmarks`, 'POST', { url, title: B.state.title || '' });
+function tabMark(p) {
+  if (!partOn(ws(), 'knowledge') || (p ? p.none || p.dir || (!projLocal(p) && !shownThread()) : !DESK || !browserAt())) return '';
+  const at = tabMarked(p), id = p ? p.id : '';
+  return at ? `<span class="x mk on" data-mark="${esc(id)}" data-at="${esc(at)}" role="button" aria-pressed="true" aria-label="Bookmarked" title="Bookmarked in Knowledge as ${esc(at)}. Click to open it there">${PIC.bookmark}</span>`
+    : `<span class="x mk" data-mark="${esc(id)}" role="button" aria-pressed="false" aria-label="Bookmark" title="Bookmark">${PIC.bookmark}</span>`;
+}
+async function tabMarkClick(el) {
+  if (el.dataset.at) return go(`${base()}/knowledge/${encodeURIComponent(el.dataset.at)}`);
+  const wid = S.route.wid || 'zero', t = shownThread(), id = el.dataset.mark;
+  const p = id ? (B.cur && B.cur.p.id === id ? B.cur.p : projFind(t, id)) : null;
+  el.style.pointerEvents = 'none';
+  if (!p) { const url = browserAt(); if (url) await api(`/ws/${wid}/bookmarks`, 'POST', { url, title: B.state.title || '' }); }
+  else if (projLocal(p)) await api(`/ws/${wid}/bookmarks`, 'POST', { file: p.file, tid: t ? t.id : '', title: p.title });
+  else await api(`/ws/${wid}/threads/${t.id}/projections/${encodeURIComponent(p.id)}/promote`, 'POST');
   delete B.marks[wid];
-  projector();
+  return p && !projLocal(p) ? thread(false) : projector();
 }
 /* The dock's button: the projector opens on the thread's last projection, or on the browser. */
 function toggleProjector() {
@@ -483,13 +491,12 @@ function projector() {
   if (typeof AN === 'object' && AN.on && AN.where !== (c ? c.p.id : '')) return annotateOff();   /* another tab: annotate.js draws again */
   const r = (id, what) => `<span class="x r" data-refresh="${esc(id)}" role="button" aria-label="Refresh ${esc(what)}" title="Refresh">${PIC.refresh}</span>`;   /* shown on hover */
   const x = (id, what) => r(id, what) + `<span class="x" data-close="${esc(id)}" role="button" aria-label="Close ${esc(what)}" title="Close tab">×</span>`;
-  const tabs = (DESK && (!B.noBrowser || !c) ? `<button role="tab" class="${c ? '' : 'on'}" aria-selected="${!c}" data-proj="">${PIC.browser}<span class="nm">Browser</span>${x('', 'the browser')}</button>` : '')
-    + [...(c && !c.p.none && !list.includes(c.p) ? [c.p] : []), ...list].map((p) => `<button role="tab" class="${shows(p) ? 'on' : B.fresh.has(p.id) ? 'fresh' : ''}" aria-selected="${shows(p)}" data-proj="${esc(p.id)}" title="${esc(p.title)}${B.fresh.has(p.id) ? ' (new)' : ''}">${PIC[kindOf(p)]}<span class="nm">${esc(p.title)}</span>${isArtefact(p, t) ? `${r(p.id, p.title)}<span class="x pin" data-unpin="${esc(p.id)}" role="button" aria-label="Unpin ${esc(p.title)}" title="An artefact of this thread. Click to unpin it">${PIC.pin}</span>` : x(p.id, p.title)}</button>`).join('')
+  const tabs = (DESK && (!B.noBrowser || !c) ? `<button role="tab" class="${c ? '' : 'on'}" aria-selected="${!c}" data-proj="">${PIC.browser}<span class="nm">Browser</span>${tabMark(null)}${x('', 'the browser')}</button>` : '')
+    + [...(c && !c.p.none && !list.includes(c.p) ? [c.p] : []), ...list].map((p) => `<button role="tab" class="${shows(p) ? 'on' : B.fresh.has(p.id) ? 'fresh' : ''}" aria-selected="${shows(p)}" data-proj="${esc(p.id)}" title="${esc(p.title)}${B.fresh.has(p.id) ? ' (new)' : ''}">${PIC[kindOf(p)]}<span class="nm">${esc(p.title)}</span>${tabMark(p)}${isArtefact(p, t) ? `${r(p.id, p.title)}<span class="x pin" data-unpin="${esc(p.id)}" role="button" aria-label="Unpin ${esc(p.title)}" title="An artefact of this thread. Click to unpin it">${PIC.pin}</span>` : x(p.id, p.title)}</button>`).join('')
     + (DESK ? `<button id="projnew" aria-label="New browser tab" title="New tab (Cmd+T)">${pic('<path d="M12 5v14M5 12h14"/>')}</button>` : '');
   const held = !!projHeld();
   const pinned = c ? isArtefact(c.p, t) : !!artWith(t, 'url', browserAt());   /* on the browser: the site on screen */
   const acts = (!t || (c ? c.p.none : !DESK || !browserAt()) ? '' : `<button id="projpin" class="${pinned ? 'on' : ''}" aria-pressed="${pinned}" aria-label="${pinned ? 'Unpin this artefact' : 'Pin as an artefact'}" title="${pinned ? 'An artefact of this thread. Click to unpin it' : `Pin ${c ? '' : 'this site '}as an artefact: a central piece of this thread, always shown beside it`}">${PIC.pin}</button>`)
-    + projMarkBtn(c)
     + (!c && DESK && browserHeld() ? `<a class="projheld" href="#/w/${esc(encodeURIComponent(S.route.wid || 'zero'))}/t/${esc(encodeURIComponent(browserHeld().tid))}" title="An agent is using this browser until its turn ends. What you click or type here changes its page under it">In use by ${esc(browserHeld().title)}</a>` : '')
     + (!c || c.p.file || c.p.none ? '' : `<a href="${esc(projSrc(c))}" target="_blank" rel="noopener" title="Open it on its own">Open</a>`)
     + (typeof annotateActs === 'function' ? annotateActs() : '')   /* Annotate, on the browser (with its Console) or an HTML page (annotate.js) */
@@ -552,8 +559,9 @@ function initProjector() {
   $('#projtabs').onauxclick = (e) => { const b = e.button === 1 && e.target.closest('[data-proj]'); if (b) { e.preventDefault(); closeTab(b.dataset.proj); } };
   $('#projtabs').onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };   /* no autoscroll */
   $('#projbar').onclick = (e) => guard(async () => {
-    const x = e.target.closest('[data-close]'), u = e.target.closest('[data-unpin]');
+    const x = e.target.closest('[data-close]'), u = e.target.closest('[data-unpin]'), mk = e.target.closest('[data-mark]');
     if (x) return closeTab(x.dataset.close);
+    if (mk) return tabMarkClick(mk);
     const rf = e.target.closest('[data-refresh]');
     if (rf) return projRefresh(rf.dataset.refresh);
     if (u) return projPin(u.dataset.unpin, false);
@@ -564,7 +572,6 @@ function initProjector() {
     if (b.id === 'projpin') return projPinShown();
     if (b.id === 'projexpose') return projExpose();
     if (b.id === 'projback') return projBack(projPlace());
-    if (b.id === 'projmark' && !b.dataset.go) { b.disabled = true; return projMark(); }
     if (b.dataset.proj === '') return openBrowser();
     if (b.dataset.proj) return openProjection(projFind(shownThread(), b.dataset.proj));
   });

@@ -21,7 +21,7 @@ const page = {
   localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
   document: { documentElement: { classList: { add() {} }, style: { setProperty() {}, removeProperty() {} } },
     body: { classList: { add() {}, remove() {} } }, querySelector: () => null, activeElement: null },
-  $: (s) => (els[s] ||= el()), place() {}, dock() {}, D: {}, partOn: () => true, ws: () => workspace,
+  $: (s) => (els[s] ||= el()), place() {}, dock() {}, D: {}, partOn: () => true, ws: () => workspace, api: () => new Promise(() => {}),
   threads: {
     A: { id: 'A', title: 'Registry filing', projections: [] },
     D: { id: 'D', artefacts: ['Pricing'], projections: [{ id: 'p1', title: 'Pricing', url: 'https://example.com/pricing' }] },

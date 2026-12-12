@@ -245,10 +245,13 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   `web/core.js`, the router sends its address Home), `agent.system_prompt` leaves its section out (Agents off: the skills
   library alone, `agents.roster`), Noctambulist indexes nothing and the quick bar finds no knowledge file. Nothing is deleted.
 - `swim/bookmarks.py`: the owner's bookmarks, `knowledge/bookmarks/<slug>.md`, one pointer per address (title, `<address>`,
-  `Saved <day> by <who>.`, a note), the same address saved again updating its file; made with the first one. The projector's
-  Bookmark button (`projMarkBtn` in `web/projector.js`): the browser's page through `POST …/bookmarks` (`routes/bookmarks.py`,
-  the owner's only), a projection through `projector.promote` (an address as a bookmark, a file copied there as it is; the
-  older `references/` files stay where they are). A bookmark picked in Knowledge opens its address in the projector.
+  `Saved <day> by <who>.`, a note), the same address saved again updating its file; made with the first one. Each save
+  writes its line in `index/bookmarks.md` too (`indexed`, one per bookmark, newest first). The bookmark icon on each
+  projector tab, on hover (`tabMark` in `web/projector.js`; filled once saved, then a click opens it in Knowledge): the
+  browser's page where the owner is now, or a file opened from a link (`file`, its pointer), through `POST …/bookmarks`
+  (`routes/bookmarks.py`, the owner's only); a projection through `projector.promote` (its address, or a pointer to the file
+  it was made from). A file's address is `swim:doc/<ws>/<path>` in the knowledge base or uploads, else its path, a worktree's
+  named in the folder (`pointer`). A bookmark picked in Knowledge opens its address or its file in the projector.
 - `swim/records.py`: records, a workspace's typed data in `.swim/records/<type>/<id>.json`, and the
   gate every write to it goes through: it refuses what does not fit the type. Two types: the task, of three
   kinds (goal, group, task) that nest, with a due day and the thread it came up in (`origin`); a thread's plan is task records, the rest is the backlog.

@@ -102,10 +102,11 @@ def _there(link: dict, known: dict, heads: dict) -> dict | None:
         return None
     if ws["id"] not in heads:
         heads[ws["id"]] = {h["id"]: h for h in store.thread_heads(ws["id"])}
+        heads["plans", ws["id"]] = records.plans(ws["id"])  # once per project, not per thread: it reads every task there
     head = heads[ws["id"]].get(link["id"])
     if not head:
         return None
-    return {**summary(head, None, store.unmerged(ws["id"], [head])), "created": head["created"], "workspace": ws["id"], "num": ws["num"], "name": ws["name"], "colour": ws.get("colour")}
+    return {**summary(head, heads["plans", ws["id"]], store.unmerged(ws["id"], [head])), "created": head["created"], "workspace": ws["id"], "num": ws["num"], "name": ws["name"], "colour": ws.get("colour")}
 
 
 def _across(t: dict) -> dict:

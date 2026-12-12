@@ -14,7 +14,7 @@ const page = {
   localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
   document: { documentElement: { classList: { add() {} }, style: { setProperty: (k, v) => { style[k] = v; }, removeProperty: (k) => { delete style[k]; } } },
     body: { classList: { add() {}, remove() {} } }, querySelector: () => null },
-  $: (s) => (els[s] ||= el()), place() {}, dock() {}, D: {}, partOn: () => true, ws: () => ({}),   /* core.js: every part on */
+  $: (s) => (els[s] ||= el()), place() {}, dock() {}, D: {}, partOn: () => true, ws: () => ({}), api: () => new Promise(() => {}),   /* core.js: every part on */
   threads: { A: { id: 'A', projections: [{ id: 'p1', title: 'Mockup', name: 'm.png' }] }, B: { id: 'B', projections: [] },
     D: { id: 'D', artefacts: ['app.py', 'Pricing'], projections: [{ id: 'p1', title: 'app.py', file: '/w/app.py' }, { id: 'p2', title: 'Pricing', url: 'https://example.com/pricing' }] },
     C: { id: 'C', artefacts: ['Spec'], projections: [{ id: 'p1', title: 'Spec', name: 'old.md' }, { id: 'p2', title: 'Notes', name: 'n.txt' }, { id: 'p3', title: 'Spec', name: 'spec.md' }] } },

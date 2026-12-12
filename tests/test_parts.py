@@ -1,6 +1,7 @@
 """The parts of a workspace switched off (store.PARTS) and the bookmarks of its knowledge base (bookmarks.py)."""
 import shutil
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -118,3 +119,37 @@ def test_the_bookmark_route_is_the_owners(home):
         assert [b["url"] for b in c.get("/api/ws/shop/bookmarks").json()] == ["https://example.com"]
         assert c.get("/api/ws/shop/knowledge/bookmarks/example.md").json()["text"].startswith("# Example\n")
         assert c.post("/api/ws/shop/bookmarks", json={"url": "https://example.com"}).status_code == 403  # no header: refused like every write
+
+
+def test_a_tab_bookmarks_a_file_as_a_pointer_and_indexes_it(home, tmp_path):
+    from swim.server import app
+    sd = store.state_dir("shop")
+    store.write_knowledge("shop", "research/prices.md", "# Prices\n")
+    up = store.save_upload("shop", "deck.pdf", b"%PDF-1")
+    folder = Path(store.workspace("shop")["path"]).resolve()
+    assert bookmarks.pointer("shop", sd / "knowledge" / "research" / "prices.md") == "swim:doc/shop/research/prices.md"
+    assert bookmarks.pointer("shop", store.upload_path("shop", up["id"])) == f"swim:doc/shop/uploads/{up['id']}"
+    assert bookmarks.pointer("shop", sd / "worktrees" / "t1" / "out" / "a.csv") == str(folder / "out" / "a.csv")
+    (folder / "My notes.txt").write_text("hi")
+    with TestClient(app) as c:
+        r = c.post("/api/ws/shop/bookmarks", json={"file": str(sd / "knowledge" / "research" / "prices.md")}, headers=H)
+        assert r.json() == {"name": "bookmarks/prices-md.md"}
+        r = c.post("/api/ws/shop/bookmarks", json={"file": str(folder / "My notes.txt")}, headers=H)
+        assert r.json() == {"name": "bookmarks/my-notes-txt.md"}
+        assert c.post("/api/ws/shop/bookmarks", json={"file": "/nowhere/at/all"}, headers=H).status_code == 404
+        # the browser's page where the owner navigated: its own bookmark, saved again in its one file and its one line
+        c.post("/api/ws/shop/bookmarks", json={"url": "https://acme.com/a", "title": "A"}, headers=H)
+        c.post("/api/ws/shop/bookmarks", json={"url": "https://acme.com/b", "title": "B"}, headers=H)
+        c.post("/api/ws/shop/bookmarks", json={"url": "https://acme.com/a/", "title": "A again"}, headers=H)
+        got = {b["name"]: b for b in c.get("/api/ws/shop/bookmarks").json()}
+    assert got["bookmarks/prices-md.md"]["url"] == "swim:doc/shop/research/prices.md"
+    assert got["bookmarks/prices-md.md"]["path"] == str(sd / "knowledge" / "research" / "prices.md")
+    notes = got["bookmarks/my-notes-txt.md"]
+    assert notes["url"] == notes["path"] == str(folder / "My notes.txt")  # a path with a space, read back whole
+    assert f"(<{folder / 'My notes.txt'}>)" in store.read_knowledge("shop", "bookmarks/my-notes-txt.md")
+    assert got["bookmarks/b.md"]["path"] == "" and got["bookmarks/a.md"]["title"] == "A again"
+    index = store.read_knowledge("shop", "index/bookmarks.md")
+    lines = [l for l in index.splitlines() if l.startswith("- ")]
+    assert index.startswith("# Bookmarks\n") and len(lines) == 4
+    assert lines[0].endswith("· bookmark · the owner · A again → [bookmarks/a.md](swim:doc/shop/bookmarks/a.md) · [https://acme.com/a/](https://acme.com/a/)")
+    assert "[prices.md](swim:doc/shop/research/prices.md)" in lines[-1]

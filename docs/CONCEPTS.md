@@ -153,10 +153,11 @@ each line a pointer to a passage:
 Agents read the passage before they cite it or decide on it. What is not a copy of a source (the vision, how the
 project runs, research) stays a plain document in the knowledge base.
 
-**Bookmarks** are the owner's pages, in `knowledge/bookmarks/`: the projector's Bookmark button saves the page on
-screen there as a pointer, one small file per address (its title, the address, the day, who saved it, a note), never
-the page's text. The same address saved again updates its one file. A projected file is kept there as it is: a
-document the thread made. A bookmark picked in Knowledge opens its page in the projector.
+**Bookmarks** are the owner's pages and files, in `knowledge/bookmarks/`: the bookmark icon on a projector tab (shown on
+hover, filled once saved) saves what the tab shows there as a pointer, one small file per address (its title, the
+address, the day, who saved it, a note), never the page's text, and a line in `index/bookmarks.md`. For the browser it is
+the page the owner is on now; for a file, `swim:doc/<ws>/<path>` or its path. The same address saved again updates its
+one file and its one line. A bookmark picked in Knowledge opens its page or file in the projector.
 
 **Links.** Every Swim thing has an address of the same form (`swim:task/<workspace>/<id>`, `swim:person/<id>`, beside
 the pointers above), and one lookup says what it links to and what links to it, one hop: a task → the call it came up in

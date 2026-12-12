@@ -215,8 +215,8 @@ def path(wid: str, tid: str, pid: str) -> Path:
 
 
 def promote(wid: str, tid: str, pid: str) -> dict:
-    """Bookmark a projection in the knowledge base, `bookmarks/`: an address as a bookmark (bookmarks.py, a pointer),
-    a file kept there as it is (a document the thread made, not a copy of a source). Returns the projection, with
+    """Bookmark a projection in the knowledge base, `bookmarks/` (bookmarks.py): a pointer to its address, or to the file
+    it was made from (its `source` while it is there, else the projection's own copy). Returns the projection, with
     where it went (`saved`)."""
     p = get(wid, tid, pid)
     if p.get("saved") and (store.state_dir(wid) / "knowledge" / p["saved"]).is_file():
@@ -226,7 +226,11 @@ def promote(wid: str, tid: str, pid: str) -> dict:
     if p.get("url"):
         saved = bookmarks.save(wid, p["url"], p.get("title", ""))
     else:
-        saved = store.add_knowledge_file(wid, bookmarks.FOLDER, p["name"], path(wid, tid, pid).read_bytes())
+        src = Path(p.get("source") or p.get("file") or "")
+        where = src if p.get("source") or p.get("file") else path(wid, tid, pid)
+        if not where.exists():
+            where = path(wid, tid, pid)
+        saved = bookmarks.save(wid, bookmarks.pointer(wid, where), p.get("title", ""))
     with store.lock:
         t = store.get_thread(wid, tid)
         p = next(x for x in t["projections"] if x["id"] == pid)

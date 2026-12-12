@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1993,12 +1994,15 @@ def test_projector(home):
         assert "allow-scripts" in client.get(f"{at}/2").headers["content-security-policy"]  # a page runs, in a sandbox
         assert client.get(f"{at}/3").status_code == 404 and client.get(f"{at}/9").status_code == 404
         assert client.get("/api/ws/zero/threads").json()[0]["projections"] == 3  # the inbox shows how many
-        # bookmarked in the knowledge base, once: a file kept as it is, an address as a pointer (bookmarks.py)
-        assert client.post(f"{at}/1/promote", headers=H).json()["saved"] == "bookmarks/sales.csv"
-        assert client.post(f"{at}/1/promote", headers=H).json()["saved"] == "bookmarks/sales.csv"
+        # bookmarked in the knowledge base, once, as a pointer (bookmarks.py): to an address, or to the file it was made
+        # from, a thread's copy of the folder named in the folder, where it lands once merged
+        assert client.post(f"{at}/1/promote", headers=H).json()["saved"] == "bookmarks/sales-by-month.md"
+        assert client.post(f"{at}/1/promote", headers=H).json()["saved"] == "bookmarks/sales-by-month.md"
+        folder = Path(store.workspace("zero")["path"]).resolve()
+        assert f"]({folder / 'out' / 'sales.csv'})" in store.read_knowledge("zero", "bookmarks/sales-by-month.md")
         assert client.post(f"{at}/3/promote", headers=H).json()["saved"] == "bookmarks/the-site.md"
         assert "](http://localhost:5173)" in store.read_knowledge("zero", "bookmarks/the-site.md")
-        assert client.get(f"/api/ws/zero/threads/{t['id']}").json()["projections"][0]["saved"] == "bookmarks/sales.csv"
+        assert client.get(f"/api/ws/zero/threads/{t['id']}").json()["projections"][0]["saved"] == "bookmarks/sales-by-month.md"
         # pinned, a projection is an artefact of its thread: kept by title, in the order pinned, and told to the agent
         assert client.post(f"{at}/2/pin", json={"on": True}, headers=H).json() == {"artefacts": ["page.html"]}
         assert client.post(f"{at}/1/pin", json={"on": True}, headers=H).json() == {"artefacts": ["page.html", "Sales by month"]}
@@ -2011,7 +2015,7 @@ def test_projector(home):
         assert "## Artefacts of this thread" in told and "- Sales by month: `" in told and "sales.csv" in told
         assert client.post(f"{at}/2/pin", json={"on": False}, headers=H).json() == {"artefacts": ["Sales by month"]}
         assert projector.prompt("zero", {"id": "x", "projections": []}) == ""
-    assert store.read_knowledge("zero", "bookmarks/sales.csv") == "month,sales\nJan,3\n"
+    assert not (store.state_dir("zero") / "knowledge" / "bookmarks" / "sales.csv").exists()  # a pointer, never a copy
     # the next ones are numbered after them
     assert agent._finish("zero", t["id"], "```project\npage.html | Page\n```")["messages"][-1]["projections"] == ["4"]
     # the agent pins one itself, with ` | artefact` after the title; what the owner unpinned stays so
@@ -2058,7 +2062,7 @@ def test_a_figure_enlarged_is_a_projection_once(home):
         r = client.get(f"{at}/projections/1")
         assert r.text == svg and r.headers["content-security-policy"] == "sandbox"  # opened on its own, it runs nothing
         assert client.post(f"{at}/figures", json={"svg": "<p>no</p>"}, headers=H).status_code == 400
-        assert client.post(f"{at}/projections/1/promote", headers=H).json()["saved"] == "bookmarks/The architecture.svg"
+        assert client.post(f"{at}/projections/1/promote", headers=H).json()["saved"] == "bookmarks/the-architecture.md"  # a pointer to its copy
     assert [p["id"] for p in store.get_thread("zero", t["id"])["projections"]] == ["1"]
 
 
