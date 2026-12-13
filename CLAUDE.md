@@ -140,6 +140,15 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   the owner's own) or a change under `private/` refuses it. `web/contribute.js` draws the card. Standard library only.
 - `swim/mcpcheck.py`: checks a connection: starts its MCP server as an agent would and lists its tools, or says
   why it cannot (not installed, key refused, wants a sign-in, nothing at the address). Standard library only.
+- `swim/explorer.py`, `web/explorer.js`: the explorer, the one component wherever files are browsed (its mockups in
+  `design/explorer/`, `e-explorer.html` the one built). Two views of one folder, switched by a toggle or G and kept per source:
+  columns (Finder's) and a grid (folders as chips, files as cards with thumbnails, a lightbox for images); the same path,
+  selection and preview pane in both, a filter that also takes a typed path, empty and loading states. Laid out by its own
+  width (a container query), so it fits a modal, Settings or the projector's side pane. What it browses is a source, one entry
+  of `XSOURCES` (list, peek, image, mkdir): `disk`, the machine Swim runs on (`/api/folders…`, `routes/explorer.py`, the
+  owner's only; an image served sandboxed for its thumbnail). A Drive is another entry. `explorerPick(start)` is the folder
+  picker (adding a workspace). Its classes are its own (`x`-prefixed): the page has a `.file` of its own. Pure helpers tested
+  in `tests/desktop/explorer.test.js`.
 - `swim/apps.py`: "Open in": hands a folder to another app on this computer (only for the page on its own screen).
 - `swim/remote.py`: remote mode, Swim on an always-on machine (`private/docs/HOSTING.md`). A request is local when it comes from
   loopback, names it and went through no proxy; one from the network (Tailscale Serve, `SWIM_BIND`) is the owner's only
@@ -552,7 +561,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   task or an event in any workspace (`may_write`, asked by server._compartment). Routes in `routes/quick.py`.
   Typed before a conversation starts, the bar also lists what matches across Swim (`find`: workspaces, threads, people,
   tasks, knowledge files, no model); Enter opens it in the main window, ⌘Enter asks Zero.
-  Files go with a message as in the thread's composer: pasted, dropped (a folder too: each file in it, named by its path), or picked with the + button
+  Files go with a message as in the thread's composer: pasted, dropped (a folder too: each file in it, named by its path, `dropFiles` in `core.js`, shared with the composer), or picked with the + button
   (Shift or right click: a folder; ⌘U), uploaded to Zero at once (`attach` in `web/quick/quick.js`).
   Its keys are picked in Settings → General (`quick_keys`, `GET /api/ws/zero/quick/keys` for the desktop app, which
   holds them with `quick.use` and keeps the ones before when another app holds the new ones).

@@ -255,6 +255,36 @@ function onEnter(el, fn) {
 }
 async function guard(fn) { try { await fn(); } catch (err) { alert(err.message); } }
 
+/* Files dropped (the thread's composer, the quick bar): a folder is read through its entries, every file in it with
+   its path in `rel` (`docs/notes/a.md`), less what is never worth sending (.git, node_modules…), DROP_MAX at most.
+   Its entries must be taken before the first await: the browser empties the drop's data once the handler returns. */
+const DROP_SKIP = /(^|\/)(\.git|node_modules|\.DS_Store|__pycache__|\.venv)(\/|$)/;
+const DROP_MAX = 40;
+async function dropWalk(entry, base, out) {
+  if (out.length > DROP_MAX) return;   /* one more than the most, so the caller can say some were left */
+  if (entry.isFile) { out.push(Object.assign(await new Promise((ok, no) => entry.file(ok, no)), { rel: base + entry.name })); return; }
+  const rd = entry.createReader();
+  for (;;) {
+    const got = await new Promise((ok, no) => rd.readEntries(ok, no));   /* a batch at a time, until an empty one */
+    if (!got.length) return;
+    for (const e of got) { if (out.length > DROP_MAX) return; if (!DROP_SKIP.test(e.name)) await dropWalk(e, base + entry.name + '/', out); }
+  }
+}
+function dropFiles(dt) {
+  const entries = [...(dt.items || [])].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  const files = [...(dt.files || [])];
+  if (!entries.length || entries.every((e) => e.isFile)) return Promise.resolve(files);
+  return (async () => { const out = []; for (const e of entries) { if (!DROP_SKIP.test(e.name)) await dropWalk(e, '', out); } return out; })();
+}
+/* The name a file is uploaded under: a folder's file by its path (docs_notes_a.md), a pasted picture by the time. */
+function dropName(file) {
+  const rel = file.rel || file.webkitRelativePath || '';
+  if (rel.includes('/')) return rel.replace(/\//g, '_');
+  if (file.name && !/^image\.\w+$/.test(file.name)) return file.name;
+  const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+  return `pasted-${stamp}.${(file.type.split('/')[1] || 'bin').replace('jpeg', 'jpg')}`;
+}
+
 /* ---------------------------------------------------------------- chrome */
 const ICON = {
   admin: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 12h3M13 12h7M4 17h10M20 17h0"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="17" cy="17" r="2.2"/></svg>',

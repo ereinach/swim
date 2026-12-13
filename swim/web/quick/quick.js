@@ -137,8 +137,6 @@ $('#qask').onsubmit = (e) => { e.preventDefault(); guard(send); };
 /* ---------------------------------------------------------------- attachments
    Files pasted, dropped or picked (and folders: each file in it) go with the next message, uploaded to Zero's
    workspace as soon as they arrive, as in the thread's composer (dock.js). */
-const SKIP = /(^|\/)(\.git|node_modules|\.DS_Store|__pycache__)(\/|$)/;
-const MAX_FILES = 40;
 function drawFiles() {
   const box = $('#files');
   box.hidden = !Q.files.length;
@@ -151,12 +149,10 @@ function drawFiles() {
 function clearFiles() { Q.files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview)); Q.files = []; drawFiles(); }
 /* list: File objects, each maybe with a relative path of its own (a folder's), kept in the name */
 async function attach(list) {
-  list = list.filter((f) => !SKIP.test(f.rel || f.webkitRelativePath || ''));
-  if (list.length > MAX_FILES) { alert(`Only the first ${MAX_FILES} files were attached.`); list = list.slice(0, MAX_FILES); }
+  list = list.filter((f) => !DROP_SKIP.test(f.rel || f.webkitRelativePath || ''));
+  if (list.length > DROP_MAX) { alert(`Only the first ${DROP_MAX} files were attached.`); list = list.slice(0, DROP_MAX); }
   for (const file of list) {
-    const rel = file.rel || file.webkitRelativePath || '';
-    const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
-    const name = rel ? rel.replace(/\//g, '_') : file.name && !/^image\.\w+$/.test(file.name) ? file.name : `pasted-${stamp}.${(file.type.split('/')[1] || 'bin').replace('jpeg', 'jpg')}`;
+    const name = dropName(file);
     const item = { name, size: file.size, type: file.type, preview: isImage({ name, type: file.type }) ? URL.createObjectURL(file) : '' };
     Q.files.push(item); drawFiles();
     try {
@@ -172,24 +168,6 @@ async function attach(list) {
     }
     drawFiles();
   }
-}
-/* A dropped folder is read through its entries: every file in it, with its path. */
-async function walk(entry, base = '') {
-  if (entry.isFile) return [await new Promise((ok, no) => entry.file(ok, no)).then((f) => Object.assign(f, { rel: base + entry.name }))];
-  const out = [], rd = entry.createReader();
-  for (;;) {
-    const got = await new Promise((ok, no) => rd.readEntries(ok, no));
-    if (!got.length) break;
-    for (const e of got) { if (!SKIP.test(e.name)) out.push(...await walk(e, base + entry.name + '/')); if (out.length > MAX_FILES) return out; }
-  }
-  return out;
-}
-async function dropped(dt) {
-  const entries = [...(dt.items || [])].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
-  if (!entries.length) return attach([...dt.files]);
-  const list = [];
-  for (const e of entries) list.push(...await walk(e));
-  attach(list);
 }
 $('#say').addEventListener('paste', (e) => {
   const files = [...(e.clipboardData?.files || [])];
@@ -208,7 +186,8 @@ window.addEventListener('dragover', (e) => { if (dragsFiles(e)) { e.preventDefau
 window.addEventListener('drop', (e) => {
   if (!dragsFiles(e)) return;
   e.preventDefault(); Q.drag = 0; dropping(false);
-  guard(() => dropped(e.dataTransfer)); $('#say').focus();
+  const files = dropFiles(e.dataTransfer);
+  guard(async () => attach(await files)); $('#say').focus();
 });
 /* The + button: files; with Shift, a folder. ⌘U (Ctrl+U) too. */
 function pick(folder) { const i = $(folder ? '#qdir' : '#qfile'); i.value = ''; i.click(); }

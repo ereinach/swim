@@ -155,11 +155,11 @@ function bindGeneral(w, zero, c) {
   $('#addres').onsubmit = (e) => { e.preventDefault(); save({ resources: [...list, { name: $('#rname').value.trim(), location: $('#rloc').value.trim() }] }); };
   if (!zero) return;
   $('#add').onsubmit = (e) => { e.preventDefault(); guard(async () => { const w = await api('/workspaces', 'POST', { path: $('#path').value, name: $('#name').value, agent_name: $('#agentname').value }); await load(); go(w.setup ? `#/w/${w.id}/t/${w.setup}` : `#/w/${w.id}`); }); };
-  /* Folder picker: the desktop window opens the system's own. A browser cannot give a folder's real path,
-     so there Swim's own folder browser (folderpicker.js) lists the server's folders. */
+  /* Folder picker: Swim's explorer (explorer.js), in the desktop window and a browser alike: it lists the folders of the
+     machine Swim runs on, the one a workspace's folder must be on. */
   $('#browse').onclick = () => guard(async () => {
     const start = $('#path').value.trim();
-    const p = DESK && DESK.pickFolder && S.host?.local !== false ? await DESK.pickFolder(start) : await folderPicker(start);
+    const p = await explorerPick(start, { title: 'Choose the project folder' });
     /* The page may have been drawn again while the picker was open: look the fields up now, not before. */
     const field = $('#path');
     if (p && field) { field.value = p; $('#name')?.focus(); }

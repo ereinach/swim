@@ -196,7 +196,7 @@ $('#say').addEventListener('keydown', (e) => {   /* Cmd+Shift+Enter: onEnter lea
 cmdAttach($('#say'), $('#cmdmenu'));   /* !! commands complete as they are typed (commands.js) */
 $('#say').addEventListener('input', () => { fitChat(); keepDraft(S.dkey, $('#say').value); });
 
-/* Documents pasted or dropped into the chat go with the next message. Each is uploaded to the
+/* Documents pasted or dropped into the chat (a folder too: each file in it) go with the next message. Each is uploaded to the
    workspace as soon as it arrives, and the agent gets the path. While a file is dragged over the
    window, the chat says where to drop it. */
 const F = { wid: '', files: [], model: '', effort: '', agent: '', drag: 0, menu: false };
@@ -224,9 +224,9 @@ function clearFiles() { F.files.forEach((f) => f.preview && URL.revokeObjectURL(
 async function attach(list) {
   const wid = S.route.wid;
   if (!chatMode() || !list.length) return;
-  for (const file of list) {
-    const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
-    const name = file.name && !/^image\.\w+$/.test(file.name) ? file.name : `pasted-${stamp}.${(file.type.split('/')[1] || 'bin').replace('jpeg', 'jpg')}`;
+  if (list.length > DROP_MAX) alert(`Only the first ${DROP_MAX} files were attached.`);
+  for (const file of list.slice(0, DROP_MAX)) {
+    const name = dropName(file);
     const item = { name, size: file.size, type: file.type, preview: isImage({ name, type: file.type }) ? URL.createObjectURL(file) : '' };
     F.files.push(item); drawFiles();
     try {
@@ -262,7 +262,9 @@ window.addEventListener('drop', (e) => {
   if (!dragsFiles(e)) return;
   e.preventDefault();   /* never let the browser open the file in place of Swim */
   F.drag = 0; dropping(false);
-  if (!$('#chat').hidden) { attach([...e.dataTransfer.files]); $('#say').focus(); }
+  if ($('#chat').hidden) return;
+  const files = dropFiles(e.dataTransfer);   /* a folder: each file in it, named by its path */
+  guard(async () => attach(await files)); $('#say').focus();
 });
 
 /* The model the next message goes to. "Auto" sends no model, so Claude Code picks one for the

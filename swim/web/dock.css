@@ -185,26 +185,3 @@ a.file:hover { border-color: var(--ac); }
 .appmenu button img, .appmenu .nologo { grid-row: span 2; width: 20px; height: 20px; object-fit: contain; border-radius: 4px; }
 .msg .cmds { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; }
 .msg .cmd { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--frame); color: var(--mu); }
-
-/* the folder browser (folderpicker.js) */
-.fp-back { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
-.fp { width: min(860px, 94vw); height: min(560px, 88vh); display: flex; flex-direction: column; gap: 10px; background: var(--bg); border: .5px solid var(--frame); border-radius: 14px; padding: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
-.fp-bar, .fp-foot { display: flex; align-items: center; gap: 8px; }
-.fp-bar #fppath { flex: 3; } .fp-bar #fpfilter { flex: 1; min-width: 80px; }
-.fp-main { flex: 1; min-height: 0; display: flex; gap: 12px; }
-.fp-places { width: 150px; flex: none; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-.fp-places button { text-align: left; padding: 6px 10px; border-radius: 8px; }
-.fp-places button:hover, .fp-places button.cur { background: var(--frame); }
-.fp-list { flex: 1; min-width: 0; display: flex; flex-direction: column; border: .5px solid var(--frame); border-radius: 10px; background: var(--tint); }
-.fp-head, .fp-row { display: grid; grid-template-columns: 1fr 130px; gap: 8px; padding: 6px 12px; }
-.fp-head { color: var(--mu); font-size: 12px; border-bottom: .5px solid var(--frame); }
-.fp-rows { flex: 1; overflow-y: auto; outline: none; }
-.fp-row { cursor: default; } .fp-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fp-row > span:last-child { color: var(--mu); }
-.fp-row:hover { background: var(--frame); } .fp-row.sel { background: var(--ac); color: var(--bg); } .fp-row.sel > span:last-child { color: inherit; }
-.fp-row.file { color: var(--mu); opacity: .6; }
-.fp-pick { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
-/* the new folder's name, typed in its own row: readable on the page's colours, not on the selected row's */
-.fp-row #fpnewname { width: min(260px, 70%); padding: 3px 8px; border: .5px solid var(--frame); border-radius: 6px; background: var(--bg); color: var(--fg); outline: none; }
-.fp-row #fpnewname:focus { border-color: var(--ac); }
-.fp-row #fpnewerr { margin-left: 8px; color: var(--fg); }

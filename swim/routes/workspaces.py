@@ -4,7 +4,6 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
@@ -256,49 +255,6 @@ def add_workspace(body: NewWorkspace):
 def set_up(wid: str):
     """Have the workspace's agent read the project again, in a new thread: its knowledge and its launch buttons."""
     return {"thread": setup.start(wid, PORT)}
-
-
-@router.get("/api/folders")
-def folders(path: str = "", hidden: bool = False):
-    """The folders inside `path` (home by default), for the folder picker in Settings."""
-    here = Path(path.strip() or "~").expanduser().resolve()
-    if not here.is_dir():
-        raise ValueError("not a folder")
-    entries = []
-    try:
-        for p in here.iterdir():
-            if not hidden and p.name.startswith("."):
-                continue
-            try:
-                entries.append({"name": p.name, "dir": p.is_dir(), "mtime": int(p.stat().st_mtime)})
-            except OSError:
-                pass
-    except PermissionError:
-        pass
-    entries.sort(key=lambda e: (not e["dir"], e["name"].lower()))
-    names = [e["name"] for e in entries if e["dir"]]
-    home = Path.home()
-    places = [{"name": "Home", "path": str(home)}] + [{"name": n, "path": str(home / n)} for n in ("Desktop", "Documents", "Downloads", "code", "Code", "Projects") if (home / n).is_dir()]
-    return {"path": str(here), "parent": str(here.parent) if here.parent != here else None, "folders": names, "entries": entries, "places": places}
-
-
-class NewFolder(BaseModel):
-    path: str
-    name: str
-
-
-@router.post("/api/folders")
-def make_folder(body: NewFolder):
-    """Make a folder named `name` inside `path`, for the folder picker; answers the new folder's path."""
-    here = Path(body.path.strip() or "~").expanduser().resolve()
-    name = body.name.strip()
-    if not here.is_dir():
-        raise ValueError("not a folder")
-    if not name or name in (".", "..") or "/" in name or "\\" in name:
-        raise ValueError("give a name without slashes")
-    made = here / name
-    made.mkdir(exist_ok=True)
-    return {"path": str(made)}
 
 
 @router.patch("/api/ws/{wid}")
