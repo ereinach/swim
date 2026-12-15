@@ -9,6 +9,7 @@
 const PREF_TABS = [
   ['general', 'General', generalTab, bindGeneral],
   ['agents', 'Agents', agentsTab, bindAgents],
+  ['principles', 'Principles', principlesTab, principlesBind],   /* knowledge.js */
   ['access', 'Access', accessTab, bindAccess],
   ['mail', 'Mail & calls', mailTab, bindMail],
   ['screens', 'Screens', screensTab, screensBind],   /* screens.js: only in Zero, the desktop app's windows on this computer's screens */
@@ -21,7 +22,7 @@ const settingsTab = (tab) => `#/w/zero/admin/${tab}`;
 function wsAdmin() {
   const w = ws(), zero = w.id === 'zero', path = `/ws/${w.id}`;
   /* a project has no settings of its own (projects.js): its name, Graduate and Remove, the rest is Zero's */
-  const tabs = PREF_TABS.filter(([id]) => (w.under ? id === 'danger' : !(zero && id === 'danger') && !(!zero && id === 'screens')));
+  const tabs = PREF_TABS.filter(([id]) => (w.under ? id === 'danger' : !(zero && id === 'danger') && !(!zero && id === 'screens') && !(id === 'principles' && !partOn(w, 'principles'))));
   const [tab, , html, bind] = tabs.find((t) => t[0] === S.route.arg) || tabs[0];
   const has = (list, v) => (w[list] || []).includes(v);
   const again = async () => { await load(); chrome(); wsAdmin(); };
@@ -247,10 +248,14 @@ ${zero ? `      <div class="line"><span class="on">Runs on</span><span style="ov
       ${modelNote(models)}</section>
     <section class="stack"><h2>Tools</h2>${toolPrefs(zero ? null : w)}
       <div class="note">What the agent may use without asking${zero ? ', in Zero and every workspace that does not choose otherwise' : ' here. "Same as everywhere" follows <a href="' + settingsTab('agents') + '">Settings</a>'}. "Always accept" and "Never accept" answers given in a thread are saved here. Tools that are not listed ask the first time they are needed.</div></section>
-    ${zero ? '' : generalPrefs(w)}`;
+    ${zero ? '' : generalPrefs(w)}
+    ${partOn(w, 'agents') ? `<section class="stack"><div class="head" style="padding-bottom:0"><h2>Specialists</h2>
+      <div class="inline"><button data-go="${base()}/agents/import">Import</button><button class="pill" data-go="${base()}/agents/new">New agent</button></div></div><div id="specialists"></div></section>
+    <section class="stack"><h2>Skills catalogue</h2><div id="library"></div></section>` : ''}`;
 }
 function bindAgents(w, zero, c) {
   slidersWire(w, zero, c);
+  if (partOn(w, 'agents')) agentsPart().catch(() => {});   /* agents.js */
   if (zero) {
     const prefs = () => guard(async () => { await api('/preferences', 'PUT', modelValue($('#gmodel'))); await c.again(); });
     $('#gmodel').onchange = prefs;

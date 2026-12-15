@@ -14,6 +14,8 @@ function parse() {
   if (['dashboard', 'archived', 'history'].includes(p[2])) return { wid, page: 'inbox', arg: p[2] };
   if (p[2] === 'admin') return { wid, page: 'wsadmin', arg: p[3] };
   if (p[2] === 'resources') return { wid, page: 'wsadmin', arg: 'general' };   /* its old address */
+  /* Principles and the Agents list are tabs of Preferences; an agent's own pages (new, import, one agent) stay under /agents */
+  if (p[2] === 'principles' || (p[2] === 'agents' && !p[3])) return { wid, page: 'wsadmin', arg: p[2] };
   if (p[2] === 'day' && !PAGES.day) return { wid, page: 'soon', arg: 'day' };   /* a window's page not built yet (windows.js) */
   if (PAGES[p[2]] && p[2] !== 'wsadmin' && partOn((S.workspaces || []).find((w) => w.id === wid), p[2])) return { wid, page: p[2], arg: p[3] };   /* a part switched off: Home */
   return { wid, page: 'inbox' };

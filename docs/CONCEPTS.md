@@ -28,7 +28,8 @@ Each workspace has a colour and a number, its own agents, knowledge, principles,
 one workspace reaches another unless you say so.
 
 Three of its **parts** can be switched off in its Preferences: Knowledge, Agents (the specialists beside Main) and
-Principles. Each is on until you switch it off (`off` in its `workspace.json`). Off, its tab is hidden and its agents'
+Principles. Knowledge has its tab on the bar; Principles and the specialists are tabs of Preferences. Each is on until
+you switch it off (`off` in its `workspace.json`). Off, its tab (or its part of Preferences) is hidden and its agents'
 prompt leaves it out; nothing on disk is deleted, so switching it on again brings it all back. Zero keeps all three.
 
 *Example: `swim add ~/code/kestrel --name Kestrel`. Main reads the README, writes what it learned to the knowledge

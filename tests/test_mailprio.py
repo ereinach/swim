@@ -69,6 +69,11 @@ def test_the_owners_move_is_kept_and_teaches(box, monkeypatch):
         assert [x["key"] for x in got["conversations"]] == [ck] and got["panels"]["important"]["count"] == 1
         assert c.get(f"/api/ws/zero/mail/{ck}").json()["prio"]["by"] == "you"
     assert "moved from info to important: Ada is a client" in mailprio.teaching("zero")
+    with TestClient(__import__("swim.server", fromlist=["app"]).app) as c:  # the why, written after the move
+        c.post(f"/api/ws/zero/mail/{ck}/prio", json={"panel": "delegate"}, headers=H)
+        c.post(f"/api/ws/zero/mail/{ck}/prio", json={"panel": "delegate", "text": "her assistant handles it"}, headers=H)
+    assert "moved from important to delegate: her assistant handles it" in mailprio.teaching("zero")
+    assert len(mailprio.load("zero")["notes"]) == 2
     _fake(monkeypatch, {"Contract": "info"})
     r = next(r for r in mail.inbox("zero") if r["key"] == ck)
     assert not mailprio.due(r, mailprio.sorted_("zero"), datetime.now().astimezone())  # the step never undoes it

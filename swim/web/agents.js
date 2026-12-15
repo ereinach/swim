@@ -32,10 +32,10 @@ function onFile(id, fn) {
 }
 
 /* ------------------------------------------------------------- the list
-   Drawn inside the Agents page (admin.js), under the main agent's own line. */
+   Drawn in the Agents tab of Preferences (prefs.js), under the main agent's own settings. */
 async function agentsPart() {
   const wid = S.route.wid, d = await agentList(true);
-  if (S.route.page !== 'agents' || S.route.wid !== wid || S.route.arg || !$('#specialists')) return;   /* the owner moved on while it loaded */
+  if (S.route.page !== 'wsadmin' || S.route.wid !== wid || !$('#specialists')) return;   /* the owner moved on while it loaded */
   $('#specialists').innerHTML = d.agents.length ? d.agents.map((a) => `<button class="row" data-go="${base()}/agents/${a.id}">
       <span class="from">${Life.face(a.name, { size: 24 })}<span class="nm">${esc(a.name)}</span></span>
       <span class="text"><span class="preview">${esc(a.description)}</span></span>
@@ -78,7 +78,7 @@ function setupModels() {
     <option value="" ${pick ? '' : 'selected'}>Auto</option>${out.map((x) => `<option value="${esc(x.id)}" ${x.id === pick ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>`;
 }
 function agentNew() {
-  $('#main').innerHTML = `<div class="page stack" style="max-width:760px"><div class="head" style="padding-bottom:8px"><button data-go="${base()}/agents" data-layer="ctrl" data-key="c">Back to agents</button></div>
+  $('#main').innerHTML = `<div class="page stack" style="max-width:760px"><div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-layer="ctrl" data-key="c">Back to agents</button></div>
     <h1>New agent</h1>
     <form class="stack" id="newagent">
       <div class="inline"><input class="field" id="aname" placeholder="Name, for example Copy editor" aria-label="Name" required>${scopeSelect('ascope', 'workspace')}</div>
@@ -100,7 +100,7 @@ async function agentImport() {
   const wid = S.route.wid, d = await agentList(true);
   if (S.route.page !== 'agents' || S.route.arg !== 'import' || S.route.wid !== wid) return;
   const found = d.importable.filter((x) => !x.have);
-  $('#main').innerHTML = `<div class="page stack" style="max-width:760px"><div class="head" style="padding-bottom:8px"><button data-go="${base()}/agents" data-layer="ctrl" data-key="c">Back to agents</button></div>
+  $('#main').innerHTML = `<div class="page stack" style="max-width:760px"><div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-layer="ctrl" data-key="c">Back to agents</button></div>
     <h1>Import agents</h1>
     <div class="inline"><span>They will work in</span>${scopeSelect('iscope', 'global') || '<span class="on">every workspace</span>'}</div>
     <section class="stack"><h2>From Claude Code</h2>
@@ -110,7 +110,7 @@ async function agentImport() {
     <section class="stack"><h2>From a file or an address</h2>
       <form class="inline" id="fromurl"><input class="field" id="iurl" placeholder="Address of an agent's markdown file or zip" aria-label="Address of an agent" style="flex-grow:3"><button class="pill">Import</button>${filePick('ifile', 'Choose a file', '.md,.zip')}</form>
       <div class="note">A markdown file in Claude Code's agent format becomes the agent's brief. A zip of a whole agent folder brings its skills and what it had learned.</div></section></div>`;
-  const done = (got) => { AG.list = null; go(got.length === 1 ? `${base()}/agents/${got[0].id}` : `${base()}/agents`); };
+  const done = (got) => { AG.list = null; go(got.length === 1 ? `${base()}/agents/${got[0].id}` : `${base()}/admin/agents`); };
   if ($('#fromclaude')) $('#fromclaude').onsubmit = (e) => {
     e.preventDefault();
     guard(async () => {
@@ -134,12 +134,12 @@ const noteLinks = (files, here) => files.map((f) => `<button class="link" data-n
 async function agentPage(aid) {
   const wid = S.route.wid;
   let a;
-  try { a = await api(`${apath()}/${encodeURIComponent(aid)}`); } catch (err) { if (err.status === 404) return go(`${base()}/agents`); throw err; }
+  try { a = await api(`${apath()}/${encodeURIComponent(aid)}`); } catch (err) { if (err.status === 404) return go(`${base()}/admin/agents`); throw err; }
   const lib = (await agentList()).library.filter((s) => !a.skills.some((k) => k.id === s.id));
   if (S.route.page !== 'agents' || S.route.arg !== aid || S.route.wid !== wid) return;
   const path = `${apath()}/${a.id}`;
   $('#main').innerHTML = `<div class="page stack" style="max-width:860px">
-    <div class="head" style="padding-bottom:8px"><button data-go="${base()}/agents" data-layer="ctrl" data-key="c">Back to agents</button>
+    <div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-layer="ctrl" data-key="c">Back to agents</button>
       <div class="inline"><button id="fire">Remove</button><button class="pill" id="brief" data-layer="ctrl" data-key="n">Start a thread</button></div></div>
     <h1 class="inline" style="gap:12px">${Life.face(a.name, { size: 32 })}<span>${esc(a.name)}</span></h1>
     <form class="stack" id="edit">
@@ -187,11 +187,11 @@ async function agentPage(aid) {
   if ($('#adapt')) $('#adapt').onclick = () => guard(async () => { go(`${base()}/t/${(await api(`${path}/hire`, 'POST', { adapt: true })).adapt_thread}`); });
   if ($('#letgo')) $('#letgo').onclick = () => guard(async () => {
     if (!confirm(`Let ${a.name} go from ${ws().name}? It stays in Zero and in the other workspaces, and what it learned here is kept for if you hire it again.`)) return;
-    await api(`${path}/hire`, 'DELETE'); AG.list = null; go(`${base()}/agents`);
+    await api(`${path}/hire`, 'DELETE'); AG.list = null; go(`${base()}/admin/agents`);
   });
   $('#fire').onclick = () => guard(async () => {
     if (!confirm(`Remove ${a.name}${a.scope === 'global' && wid !== 'zero' ? ' from every workspace' : ''}? Its skills and what it learned go with it.`)) return;
-    await api(path, 'DELETE'); AG.list = null; go(`${base()}/agents`);
+    await api(path, 'DELETE'); AG.list = null; go(`${base()}/admin/agents`);
   });
   $('#addskill').onsubmit = (e) => { e.preventDefault(); guard(async () => { await api(`${path}/skills`, 'POST', { url: $('#skillurl').value }); await again(); }); };
   onFile('skillfile', async (f) => { await sendFile(`${path}/skills/upload`, f); await again(); });

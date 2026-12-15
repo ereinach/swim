@@ -332,25 +332,84 @@ function mailPlacedWire(c) {
   box.querySelectorAll('[data-place]').forEach((b) => { b.onclick = () => send(at.includes(b.dataset.place) ? at.filter((w) => w !== b.dataset.place) : [...at, b.dataset.place]); });
 }
 
-/* Its panel by priority (mailprio.py), with why Zero put it there, and a chip per panel: a click moves it there, with
-   the owner's words when they wrote some. Each move is a lesson for Zero's next sort. */
+/* Its panel by priority (mailprio.py), with why Zero put it there. One chip, the panel it is in; a click opens the
+   others. Once moved, a box asks why for 10 seconds, the owner's words a lesson for Zero's next sort: clicking in it,
+   typing or hovering it starts the 10 seconds again and holds them, which run again 1 second after the owner leaves it
+   (blur, the pointer out, no key). Its time up, what was written goes (Enter sends it now, Escape drops it). */
+const PRIO_WHY = 10000, PRIO_IDLE = 1000;
 function mailPrio(c) {
   const p = c.prio;
   if (!p || c.session) return '';
-  const name = (k) => (INBOX_PANELS.find(([x]) => x === k) || [k, k])[1];
-  const said = p.cat === 'other' ? 'Not sorted by priority yet.' : p.by === 'you' ? `You put it in ${name(p.cat)}.` : `Zero put it in ${name(p.cat)}${p.why ? `: ${p.why}` : ''}.`;
-  return `<div class="mailplaced mailprio"><div>${esc(said)}</div>
-    <div class="inline mailchips"><span class="mu">Move to</span>${p.panels.map((k) => `<button class="pill ${k === p.cat ? 'on' : ''}" data-prio="${esc(k)}" aria-pressed="${k === p.cat}">${esc(name(k))}</button>`).join('')}</div>
-    <input type="text" id="mailpriowhy" placeholder="Why, in a few words (optional): Zero learns from it" aria-label="Why it goes there"></div>`;
+  return `<div class="mailplaced mailprio"><div class="inline"><span class="mailpriosaid">${esc(mailPrioSaid(p))}</span>
+    <span class="mailpriopick"><button class="pill on" id="mailpriochip" aria-haspopup="menu" aria-expanded="false">${esc(mailPrioName(p.cat))} <span aria-hidden="true">▾</span></button>
+      <div class="menu" role="menu" aria-label="Move to" hidden>${p.panels.map((k) => `<button role="menuitemradio" aria-checked="${k === p.cat}" data-prio="${esc(k)}">${esc(mailPrioName(k))}</button>`).join('')}</div></span>
+    <span class="mu mailpriobecause">${p.by !== 'you' && p.why ? esc(p.why) : ''}</span></div>
+    <div class="mailpriowhy" hidden><input type="text" id="mailpriowhy" placeholder="Why? A few words, Zero learns from them" aria-label="Why it goes there"><i class="mailpriobar"></i></div></div>`;
+}
+const mailPrioName = (k) => k === 'other' ? 'Not sorted' : (INBOX_PANELS.find(([x]) => x === k) || [k, k])[1];
+function mailPrioSaid(p) {
+  return p.cat === 'other' ? 'Not sorted by priority yet. Move to' : p.by === 'you' ? 'You put it in' : 'Zero put it in';
 }
 function mailPrioWire(c) {
   const box = $('#main .mailprio');
   if (!box) return;
-  box.querySelectorAll('[data-prio]').forEach((b) => {
+  const chip = box.querySelector('#mailpriochip'), menu = box.querySelector('.menu');
+  const why = box.querySelector('.mailpriowhy'), input = why.querySelector('input'), bar = why.querySelector('.mailpriobar');
+  const at = `/ws/${S.route.wid}/mail/${encodeURIComponent(c.key || S.route.arg)}/prio`;
+  let cat = c.prio.cat, idle = 0, end = 0;
+  const open = (on) => {
+    menu.hidden = !on;
+    chip.setAttribute('aria-expanded', on);
+    if (on) (menu.querySelector('[aria-checked=true]') || menu.querySelector('button')).focus();
+  };
+  chip.onclick = () => open(menu.hidden);
+  const away = (e) => { if (!box.isConnected) document.removeEventListener('click', away); else if (!e.target.closest('.mailpriopick')) open(false); };
+  document.addEventListener('click', away);
+  menu.addEventListener('keydown', (e) => {
+    const items = [...menu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.stopPropagation(); open(false); chip.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+    }
+  });
+  // The 10 seconds: held while the owner is in the box, run again a second after they leave it
+  const hold = () => {
+    clearTimeout(idle); clearTimeout(end);
+    bar.style.transition = 'none'; bar.style.transform = 'scaleX(1)';
+  };
+  const run = () => {
+    hold();
+    idle = setTimeout(() => {
+      void bar.offsetWidth;  // the full bar drawn before it shrinks
+      bar.style.transition = `transform ${PRIO_WHY}ms linear`; bar.style.transform = 'scaleX(0)';
+      end = setTimeout(done, PRIO_WHY);
+    }, PRIO_IDLE);
+  };
+  const done = (send = true) => {
+    hold();
+    const text = input.value.trim();
+    why.hidden = true; input.value = '';
+    if (send && text && box.isConnected) guard(() => api(at, 'POST', { panel: cat, text }));
+  };
+  menu.querySelectorAll('[data-prio]').forEach((b) => {
     b.onclick = () => guard(async () => {
-      await api(`/ws/${S.route.wid}/mail/${encodeURIComponent(c.key || S.route.arg)}/prio`, 'POST', { panel: b.dataset.prio, text: $('#mailpriowhy').value });
-      await mail(true);
+      open(false);
+      if (b.dataset.prio === cat) return;
+      if (!why.hidden) done();  // a why written for the move before goes with it
+      await api(at, 'POST', { panel: b.dataset.prio });
+      cat = b.dataset.prio;
+      menu.querySelectorAll('[data-prio]').forEach((x) => x.setAttribute('aria-checked', x.dataset.prio === cat));
+      chip.firstChild.textContent = mailPrioName(cat) + ' ';
+      box.querySelector('.mailpriosaid').textContent = mailPrioSaid({ cat, by: 'you' });
+      box.querySelector('.mailpriobecause').textContent = '';
+      why.hidden = false;
+      run();
     });
+  });
+  ['focus', 'pointerdown', 'input', 'pointerenter'].forEach((ev) => input.addEventListener(ev, run));
+  ['blur', 'pointerleave'].forEach((ev) => input.addEventListener(ev, run));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); done(); } else if (e.key === 'Escape') { e.stopPropagation(); done(false); }
   });
 }
 

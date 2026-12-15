@@ -2,24 +2,11 @@
 
 /* ------------------------------------------------------------- agents */
 function agents() {
-  const w = ws(), arg = S.route.arg;
+  const arg = S.route.arg;
   if (arg === 'new') return agentNew();   /* the specialists and their pages are in agents.js */
   if (arg === 'import') return agentImport();
   if (arg) return agentPage(arg);
-  /* What the main agent runs with here: the workspace's own choice, or Zero's (Settings), which are Zero's own. */
-  const p = S.settings.preferences, mine = w.id !== 'zero' && (w.model || w.model_source);
-  const perm = (w.id !== 'zero' && w.permission_mode) || p.permission_mode;
-  const [model, source] = mine ? [w.model, w.model_source] : [p.model, p.model_source];
-  const runner = runnerName((w.id !== 'zero' && w.runner) || p.runner);
-  $('#main').innerHTML = `<div class="page stack"><div class="head" style="padding-bottom:8px"><h1>Agents</h1>
-      <div class="inline"><button data-go="${base()}/agents/import">Import</button><button class="pill" data-go="${base()}/agents/new" data-layer="ctrl" data-key="n">New agent</button></div></div>
-    <div><div class="line mu" style="border:0;font-size:13px"><span>Agent</span><span>Runs on</span><span>Permissions</span><span>Model</span></div>
-    <div class="line"><span class="on agent">${Life.face(agentName(w), { size: 32, live: !!w.working })}${esc(agentName(w))}</span><span>${esc(runner)}</span>
-      <span>${esc(modeText(perm))}</span><span>${esc(modelLabel(model, source, w.models || S.models))}</span></div></div>
-    <div class="note">${esc(agentName(w))} runs as ${esc(runner)} on this computer, in the workspace folder, on your own subscription. What it runs on, its permissions, model and tool preferences are set in <a href="${base()}/admin/agents">${w.id === 'zero' ? 'Settings' : 'Preferences'}, Agents</a>.</div>
-    <h2 style="padding-top:24px">Specialists</h2><div id="specialists"></div>
-    <h2 style="padding-top:24px">Skills catalogue</h2><div id="library"></div></div>`;
-  return agentsPart();
+  return go(`${base()}/admin/agents`);   /* the list is the Agents tab of Preferences (prefs.js) */
 }
 
 /* ----------------------------------------------------------------- admin

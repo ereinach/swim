@@ -424,10 +424,11 @@ Find out why (\`git status\`, \`git log\` and the remote, run in that folder) an
 document.addEventListener('click', (e) => { if (BR.menu && !e.composedPath().includes($('#git'))) { BR.menu = false; gitBar(); } });
 document.addEventListener('keydown', (e) => { if (BR.menu && e.key === 'Escape') { BR.menu = false; gitBar(); $('#git .branch')?.focus(); } });
 /* [route, label, cmd+shift key]. Browsers keep cmd+shift+n/t/w/q/r and devtools keep i/j/c, so those are not used. */
-const TABS = [['', 'Inbox', 'x'], ['people', 'People', 'p'], ['knowledge', 'Knowledge', 'k'], ['principles', 'Principles', 'r'], ['agents', 'Agents', 'g']];
+const TABS = [['', 'Inbox', 'x'], ['people', 'People', 'p'], ['knowledge', 'Knowledge', 'k']];   /* Principles and Agents are tabs of Preferences (prefs.js) */
 /* A panel a workspace switched on in its Preferences gets a tab after Inbox. */
 const PANELS = { tasks: ['tasks', 'Backlog', 'b'], books: ['books', 'Administration', 'd'], calendar: ['calendar', 'Calendar', 'l'] };
-/* A part a workspace switched off in its Preferences (`off`, store.PARTS: knowledge, agents, principles) loses its tab. Zero keeps them all. */
+/* A part a workspace switched off in its Preferences (`off`, store.PARTS: knowledge, agents, principles) loses its tab (Knowledge's on the bar, the
+   others' in Preferences). Zero keeps them all. */
 const partOn = (w, part) => !w || w.id === 'zero' || !(w.off || []).includes(part);
 const tabs = () => { const w = seated(), on = ((w || {}).panels || []).map((p) => PANELS[p]).filter(Boolean); return [TABS[0], ...on, ...TABS.slice(1).filter(([id]) => partOn(w, id))]; };
 

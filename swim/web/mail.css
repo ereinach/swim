@@ -87,4 +87,14 @@
 .mailline:hover .mailoutrow, .mailline:focus-within .mailoutrow { display: flex; align-items: center; justify-content: center; }
 .mailline:hover .mailrow .time, .mailline:focus-within .mailrow .time { visibility: hidden; }
 /* Its panel by priority, and Move to (mailPrio) */
+.mailpriopick { position: relative; }
+.mailpriopick .menu { position: absolute; z-index: var(--z-pop); top: calc(100% + 6px); left: 0; min-width: 200px; padding: 6px; display: flex; flex-direction: column;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
+.mailpriopick .menu[hidden] { display: none; }
+.mailpriopick .menu button { padding: 7px 10px; border-radius: 8px; text-align: left; }
+.mailpriopick .menu button:hover, .mailpriopick .menu button:focus-visible { background: var(--tint); }
+.mailpriopick .menu button[aria-checked="true"] { font-weight: 600; }
+.mailpriowhy { position: relative; display: flex; flex-direction: column; }
+.mailpriowhy[hidden] { display: none; }
 .mailprio input { min-height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; }
+.mailpriobar { position: absolute; left: 8px; right: 8px; bottom: 1px; height: 2px; border-radius: 2px; background: var(--ac); transform-origin: left; }

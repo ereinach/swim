@@ -228,9 +228,13 @@ def move(wid: str, ck: str, cat: str, text: str = "") -> dict:
         state = load(wid)
         was = panel_of(row, state["items"])[0]
         state["items"][ck] = {"cat": cat, "why": "You put it here", "by": "you", "sig": _sig(row), "at": store.now()}
-        if was != cat or text.strip():
-            state["notes"].append({"sender": row["from"], "subject": row["subject"], "from": was, "to": cat,
-                                   "text": " ".join(text.split())[:500], "at": store.now()})
+        said = " ".join(text.split())[:500]
+        last = state["notes"][-1] if state["notes"] else {}
+        if was == cat and said and last.get("key") == ck and last.get("to") == cat:
+            last["text"] = said  # the why, written once the move was made: it completes that move's note
+        elif was != cat or said:
+            state["notes"].append({"key": ck, "sender": row["from"], "subject": row["subject"], "from": was, "to": cat,
+                                   "text": said, "at": store.now()})
         _save(wid, state)
     if len(state["notes"]) > NOTES:
         threading.Thread(target=lambda: _quiet(compact, wid), daemon=True, name=f"prio-lessons-{wid}").start()

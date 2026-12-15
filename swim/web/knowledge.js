@@ -141,14 +141,16 @@ function dropInto(page, wid, open) {
     });
   };
 }
-/* Principles: what this workspace stands for, given to its agents at the start of every turn. The file is still
-   .swim/doctrine.md, and the route /doctrine, so that workspaces made before the rename keep working. */
-async function principles() {
-  const { text } = await api(`/ws/${S.route.wid}/doctrine`);
-  $('#main').innerHTML = `<div class="page stack"><div class="head" style="padding-bottom:8px"><h1>Principles</h1><button class="pill" id="save" data-layer="ctrl" data-key="s">Save</button></div>
+/* Principles: what this workspace stands for, given to its agents at the start of every turn. A tab of Preferences
+   (prefs.js). The file is still .swim/doctrine.md, and the route /doctrine, so that workspaces made before the rename keep working. */
+const principles = () => go(`${base()}/admin/principles`);   /* its old address */
+const principlesTab = () => `<section class="stack"><div class="head" style="padding-bottom:0"><h2>Principles</h2><button class="pill" id="psave" data-layer="ctrl" data-key="s">Save</button></div>
     <div class="note">The principles of this workspace: its rules and what it stands for. They are given to the agent at the start of every turn, in every thread, and a new habit is checked against them.</div>
-    <textarea class="field" id="text" aria-label="Principles"></textarea></div>`;
-  $('#text').value = text;
-  $('#save').onclick = () => guard(async () => { await api(`/ws/${S.route.wid}/doctrine`, 'PUT', { text: $('#text').value }); $('#save').textContent = 'Saved'; });
-  $('#text').oninput = () => { $('#save').textContent = 'Save'; };
+    <textarea class="field" id="ptext" aria-label="Principles" style="min-height:50vh"></textarea></section>`;
+async function principlesBind(w) {
+  const { text } = await api(`/ws/${w.id}/doctrine`);
+  if (!$('#ptext')) return;   /* the owner moved on while it loaded */
+  $('#ptext').value = text;
+  $('#psave').onclick = () => guard(async () => { await api(`/ws/${w.id}/doctrine`, 'PUT', { text: $('#ptext').value }); $('#psave').textContent = 'Saved'; });
+  $('#ptext').oninput = () => { $('#psave').textContent = 'Save'; };
 }
