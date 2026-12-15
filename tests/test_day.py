@@ -86,11 +86,12 @@ def test_ticking_a_goal_does_its_task_and_shows(home):
 def test_the_hour_takes_over_once(home):
     turn_on(hourly=True)
     day.set_goals(["#kestrel write the release notes"], NOW)
-    at = NOW.replace(hour=11, minute=1)
+    assert day.look(NOW.replace(hour=11, minute=1))["hour"] is None  # not on the hour: at :55
+    at = NOW.replace(hour=11, minute=55)
     assert day.look(at)["hour"] == "11"
     day.shown("11", at)
     assert day.look(at + timedelta(minutes=1))["hour"] is None
-    assert day.look(at.replace(minute=20))["hour"] is None  # past the first minutes of the hour
+    assert day.look(at.replace(minute=20))["hour"] is None
     v = day.check_in("halfway", ["g1"], at)
     c = v["checkins"][0]
     assert c["text"] == "halfway" and c["done"] == ["g1"] and v["goals"][0]["done"]
@@ -257,3 +258,33 @@ def test_zero_knows_what_could_come_next_without_goals(home):
     said = day.for_agent("zero", NOW)
     assert "No goals set for today" in said and "Pay the invoice" in said and "past their due day" in said
     assert "Build it" in said and "waits on Write the spec (run)" in said and "Test it" not in said and "Agent's own" not in said
+
+
+def test_a_wrapped_day_takes_the_screen_no_more(home):
+    turn_on(hourly=True)
+    day.set_goals(["#kestrel one", "#kestrel two", "#kestrel three", "#kestrel four"], NOW)
+    day.tick("g1", True, NOW)
+    evening = NOW.replace(hour=18, minute=10)
+    assert day.look(evening)["evening"] is True
+    day.skip(evening, "working")  # Keep working: the review does not come back by itself, the hours do
+    assert day.look(evening + timedelta(minutes=30))["evening"] is False
+    assert day.look(evening.replace(minute=55))["hour"] == "18"
+    v = day.review("done", [], evening.replace(hour=19), postpone=["g3"], drop=["g4"])  # Wrap my day
+    assert v["review"]["carry"] == ["g2"] and v["review"]["postpone"] == ["g3"] and v["review"]["drop"] == ["g4"]
+    assert day.look(evening.replace(hour=19, minute=55))["hour"] is None
+    assert day.look(evening.replace(hour=19, minute=55))["evening"] is False
+
+
+def test_todos_go_under_the_weeks_goal_that_names_their_workspace(home):
+    other = home / "jane"
+    other.mkdir()
+    store.add_workspace(str(other), "Jane Park")
+    wid = next(w["id"] for w in store.workspaces() if w["name"] == "Jane Park")
+    v = day.set_week(["Avancer #kestrel", "Une offre #jane park", "Sans espace"], NOW)
+    ship, offer, _ = v["week"]["goals"]
+    v = day.set_goals(["#kestrel write the notes", f"#{wid} le contenu", "tidy"], NOW)
+    assert [g["goal"] for g in v["goals"]] == [ship["id"], offer["id"], ""]
+    # a day written before: its todos under no goal are shown under the one naming their workspace
+    r = records.find("zero", "day")[0]
+    records.update("zero", "day", r["id"], {"goals": [{**g, "goal": ""} for g in r["fields"]["goals"]]}, "you")
+    assert [g["goal"] for g in day.view(NOW)["goals"]] == [ship["id"], offer["id"], ""]

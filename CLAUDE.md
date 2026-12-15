@@ -525,11 +525,11 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   Guardian tab of Settings, global). The morning box: on the days picked, a full screen asks for the day's goals, one a line
   (`#slug` its workspace, `+` a task of a backlog matched by title or a new one, `@` someone of People), and comes back every
   `again` minutes after a skip. The day is a record of Zero (`day`: goals and check-ins); each goal is tied to a task due today.
-  On the hour, while the owner is here, a take-over shows the list (closable after `hold` seconds) and keeps the answer as a
+  At :55 of each hour, while the owner is here and the day is not wrapped, a take-over shows the list (closable after `hold` seconds) and keeps the answer as a
   check-in, beside what Swim found out by itself (`progress`: task done, thread running or merged, mail sent to the person).
   From the `evening` hour, the evening review reads the day back and asks, for each open goal, whether it goes on to the next
   day the goals are asked for (its task due then, its line waiting in that morning box: `waiting`) or is let go (its task
-  back in the backlog with no due day), or is postponed; kept as `review` on the day. A day never reviewed asks the next
+  back in the backlog with no due day), or is postponed; kept as `review` on the day, which wraps it (Wrap my day; Keep working puts the sheet off for the day, `working`): what is not postponed nor abandoned goes on to the next day, and no take-over nor voice comes after. A day never reviewed asks the next
   day: "My day" lists every task past its due day (`unfinished`), to put back on today, postpone or delete. A task postponed
   has no due day and counts the times it was put off (`postponed` on the task): it waits at the bottom of "My day" with its
   count (`day.postponed`) until put back or deleted. The week's goals are a record of Zero too (`week`, the ISO week; written

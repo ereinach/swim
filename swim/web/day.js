@@ -1,5 +1,5 @@
 /* The owner's day (swim/day.py): the morning box that asks for the day's goals, the page "My day" (#/day, alone,
-   without the rail: a window of its own can show it), the take-over on the hour, and the guardian's voice.
+   without the rail: a window of its own can show it), the take-over at :55 of each hour, and the guardian's voice.
    Every half minute while the owner is here, the page asks the server what to show (`/day/look`).
    Its settings are a group of the Guardian tab, in Settings only (dayPrefs). */
 'use strict';
@@ -146,7 +146,8 @@ async function dayMorning() {
 
 /* ------------------------------------------------------------ the evening review */
 /* The day read back: what was done, what is open, the check-ins. A few words, and for each open goal: back on the
-   next day (the default), postponed or deleted. `asked`: shown by itself in the evening, so it can be put off. */
+   next day (the default), postponed or abandoned. Wrap my day closes the day (no more take-overs); Keep working puts
+   it off for the rest of the day, the owner wraps from My day. `asked`: shown by itself in the evening. */
 async function dayEvening(asked, on = '') {
   if (DAY.open) return;
   DAY.open = 'evening';
@@ -155,29 +156,29 @@ async function dayEvening(asked, on = '') {
   const done = d.goals.filter((g) => g.done), open = d.goals.filter((g) => !g.done);
   const was = d.review || { text: '', carry: open.map((g) => g.id), postpone: [] };
   const fate = (g) => (was.carry.includes(g.id) ? 'carry' : (was.postpone || []).includes(g.id) ? 'postpone' : 'drop');
-  const fates = (g) => [['carry', 'Next day'], ['postpone', 'Postpone'], ['drop', 'Delete']].map(([v, label]) => `<label><input type="radio" name="fate-${esc(g.id)}" data-fate="${esc(g.id)}" value="${v}" ${fate(g) === v ? 'checked' : ''}>${label}</label>`).join('');
+  const fates = (g) => [['carry', 'Next day'], ['postpone', 'Postpone'], ['drop', 'Abandon']].map(([v, label]) => `<label><input type="radio" name="fate-${esc(g.id)}" data-fate="${esc(g.id)}" value="${v}" ${fate(g) === v ? 'checked' : ''}>${label}</label>`).join('');
   const box = overlay('dayover');
   box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
     <div class="mu cond">Evening review · ${done.length} of ${d.goals.length} done</div>
     <h2 id="daytitle">${open.length ? 'How did today go?' : 'Everything you set out to do is done.'}</h2>
     ${done.length ? `<ul class="daygoals">${done.map((g) => `<li class="done"><label><input type="checkbox" checked disabled><span class="stack" style="gap:2px"><span>${esc(g.text)}</span><span class="mu small">${esc(g.name)}</span></span></label></li>`).join('')}</ul>` : ''}
-    ${open.length ? `<div class="stack" style="gap:8px"><div class="mu cond">Still open: back on your next day, postponed (it waits at the bottom of My day, counted), or deleted from your days (it stays in its backlog, with no date)</div>
+    ${open.length ? `<div class="stack" style="gap:8px"><div class="mu cond">Still open: back on your next day unless you postpone it (it waits at the bottom of My day, counted) or abandon it (it stays in its backlog, with no date)</div>
       <ul class="daygoals">${open.map((g) => `<li class="dayrow"><span class="stack" style="gap:2px"><span>${esc(g.text)}</span><span class="mu small">${esc(g.name)}${g.times ? ' · ' + dayTimes(g.times) : ''}${g.seen.length ? ` · <span class="dayseen">${g.seen.map(esc).join(' · ')}</span>` : ''}</span></span><span class="dayfate" role="radiogroup" aria-label="What becomes of it">${fates(g)}</span></li>`).join('')}</ul></div>` : ''}
     ${d.checkins.length ? `<div class="stack" style="gap:4px"><div class="mu cond">Your check-ins</div>${d.checkins.map((c) => `<div class="small"><span class="mu num">${esc(c.at.slice(11, 16))}</span> ${esc(c.text || '—')}</div>`).join('')}</div>` : ''}
     <textarea class="field" id="dayreview" rows="2" placeholder="A few words on the day: what helped, what got in the way…">${esc(was.text)}</textarea>
-    <div class="inline"><button class="pill" id="dayreviewgo">Close the day</button><button id="dayreviewno">${asked ? 'Later' : 'Cancel'}</button></div></div>`;
+    <div class="inline"><button class="pill" id="dayreviewgo">Wrap my day</button><button id="dayreviewno">${asked ? 'Keep working' : 'Cancel'}</button></div></div>`;
   const finish = () => { box.remove(); DAY.open = ''; };
   $('#dayreview').focus();
   $('#dayreviewgo').onclick = () => guard(async () => {
     const picked = (v) => [...box.querySelectorAll(`[data-fate][value="${v}"]:checked`)].map((x) => x.dataset.fate);
-    await api('/day/review', 'POST', { text: $('#dayreview').value.trim(), carry: picked('carry'), postpone: picked('postpone'), on: d.date });
+    await api('/day/review', 'POST', { text: $('#dayreview').value.trim(), carry: picked('carry'), postpone: picked('postpone'), drop: picked('drop'), on: d.date });
     finish();
     if (S.route.page === 'day') dayPage();
   });
-  $('#dayreviewno').onclick = () => guard(async () => { if (asked) await api('/day/skip?what=evening', 'POST'); finish(); });
+  $('#dayreviewno').onclick = () => guard(async () => { if (asked) await api('/day/skip?what=working', 'POST'); finish(); });
 }
 
-/* ------------------------------------------------------------ the take-over on the hour */
+/* ------------------------------------------------------------ the take-over at :55 */
 async function dayHour(hour, hold) {
   if (DAY.open) return;
   DAY.open = 'hour';
@@ -186,7 +187,7 @@ async function dayHour(hour, hold) {
   api('/day/shown', 'POST', { hour }).catch(() => {});
   const box = overlay('dayover');
   box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
-    <div class="mu cond">${esc(hour)}:00 · Today's goals</div>
+    <div class="mu cond">${esc(hour)}:55 · Today's goals</div>
     <h2 id="daytitle">Where are you?</h2>
     <div class="stack">${dayGoals(d, true)}</div>
     <textarea class="field" id="dayanswer" rows="2" placeholder="A few words: done, stuck, switched to something else…"></textarea>
@@ -259,7 +260,7 @@ async function dayPage() {
       <div class="inline"><input class="field" id="dayweekadd" placeholder="${d.week.goals.length ? 'Another goal for this week' : 'A goal for this week: your todos group under it'}" aria-label="A goal for this week"><button class="outline" id="dayweekgo">Add to the week</button></div></section>
     ${d.unfinished.length ? `<section class="stack"><h2>Unfinished from before</h2><div class="mu small">Tasks past their due day, in every workspace: put one back on today, postpone it, or delete it from your days (it stays in its backlog, with no date).</div><ul class="daygoals">${d.unfinished.map((u, i) => row(u, i, 'u', `due ${esc(u.from)}${u.times ? ' · ' + dayTimes(u.times) : ''}`)).join('')}</ul></section>` : ''}
     <section class="stack"><h2>Add todos</h2>${dayInput('dayadd', 2)}<div class="inline"><button class="outline" id="dayaddgo">Add</button></div></section>
-    ${d.goals.length ? `<section class="stack"><h2>Evening review</h2>${d.review ? `<div>${esc(d.review.text || 'No words.')}</div><div class="mu small">${esc(d.review.at.slice(11, 16))} · ${d.review.carry.length} back on your next day, ${(d.review.postpone || []).length} postponed, ${d.review.drop.length} deleted</div>` : '<div class="mu">Not done yet.</div>'}<div class="inline"><button class="outline" id="dayreviewopen">${d.review ? 'Review again' : 'Review my day'}</button></div></section>` : ''}
+    ${d.goals.length ? `<section class="stack"><h2>Wrap my day</h2>${d.review ? `<div>${esc(d.review.text || 'No words.')}</div><div class="mu small">${esc(d.review.at.slice(11, 16))} · ${d.review.carry.length} back on your next day, ${(d.review.postpone || []).length} postponed, ${d.review.drop.length} abandoned</div>` : '<div class="mu">Not wrapped yet: the take-over still comes at :55.</div>'}<div class="inline"><button class="outline" id="dayreviewopen">${d.review ? 'Review again' : 'Wrap my day'}</button></div></section>` : ''}
     ${d.checkins.length ? `<section class="stack"><h2>Check-ins</h2><ul class="daychecks">${d.checkins.slice().reverse().map((c) => `<li><span class="mu num">${esc(c.at.slice(11, 16))}</span><span>${esc(c.text || (c.done.length ? 'ticked ' + c.done.length : '—'))}${c.seen.length ? `<span class="mu small"> · ${c.seen.map(esc).join(' · ')}</span>` : ''}</span></li>`).join('')}</ul></section>` : ''}
     ${d.postponed.length ? `<section class="stack daypostponed"><h2>Postponed <span class="daycount num">${d.postponed.length}</span></h2><div class="mu small">What you put off, the most postponed first. It waits here until you put it back on today or delete it.</div><ul class="daygoals">${d.postponed.map((u, i) => row(u, i, 'p', `<span class="daycount num">${dayTimes(u.times)}</span>`)).join('')}</ul></section>` : ''}
   </div>`;
@@ -312,13 +313,13 @@ function dayPrefs(w) {
       <label class="line check"><input class="fix" type="checkbox" id="agoals" ${a.goals ? 'checked' : ''}><span class="on">Goals of the day</span><span class="mu" style="flex-grow:3">The first time you open Swim, a full screen asks what you will get done today</span></label>
       <div class="line"><span class="on">On</span><span class="gdays" style="overflow:visible;flex-grow:3">${days}</span></div>
       <div class="line"><span class="on">Skipped, back after</span>${num('aagain', a.again, 1, 240, 'Minutes before the box comes back', 'minutes, until a goal is written')}</div>
-      <label class="line check"><input class="fix" type="checkbox" id="ahourly" ${a.hourly ? 'checked' : ''}><span class="on">On the hour</span><span class="mu" style="flex-grow:3">While you use Swim, it takes the screen on the hour: your list, and where you stand</span></label>
+      <label class="line check"><input class="fix" type="checkbox" id="ahourly" ${a.hourly ? 'checked' : ''}><span class="on">At :55 each hour</span><span class="mu" style="flex-grow:3">While you use Swim, it takes the screen at :55: your list, and where you stand. Not once you wrapped your day</span></label>
       <div class="line"><span class="on">Cannot be closed for</span>${num('ahold', a.hold, 0, 120, 'Seconds it cannot be closed', 'seconds')}</div>
       <label class="line check"><input class="fix" type="checkbox" id="avoice" ${a.voice ? 'checked' : ''}><span class="on">The guardian speaks</span><span class="mu" style="flex-grow:3">Out loud, when the list does not move or your time goes elsewhere. Once an hour at most, never in a meeting</span></label>
       <div class="line"><span class="on">Elsewhere for more than</span>${num('adrift', a.drift, 1, 100, 'Percent of the day elsewhere', '% of the day, on workspaces none of your goals is for')}</div>
       <div class="line"><span class="on">Evening review from</span><span class="inline" style="overflow:visible;flex-grow:3"><input class="field" id="aevening" type="time" aria-label="Time of the evening review" value="${esc(a.evening)}" style="flex:0 0 140px"><span class="mu">your day read back, and what goes on to the next one. Empty for none</span></span></div>
       <div class="line"><span class="on">How to speak to you</span><span style="overflow:visible;flex-grow:3"><textarea class="field" id="awords" rows="3" aria-label="How the guardian speaks to you" placeholder="Your words for it: the tone, the language, what moves you. Used in everything it says.">${esc(a.words)}</textarea></span></div></div>
-      <div class="note">For every workspace. Your goals are kept in Zero, as your day: <a href="#/day">My day</a> shows them on their own, to keep beside your work. Zero's Main reads them and your answers on the hour.</div></section>`;
+      <div class="note">For every workspace. Your goals are kept in Zero, as your day: <a href="#/day">My day</a> shows them on their own, to keep beside your work. Zero's Main reads them and your answers at :55.</div></section>`;
 }
 function dayPrefsBind(save) {
   const read = () => ({

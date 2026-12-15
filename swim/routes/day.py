@@ -41,7 +41,8 @@ class CheckIn(BaseModel):
 class Review(BaseModel):
     text: str = ""
     carry: list[str] = []  # the open goals that go on to the next day
-    postpone: list[str] = []  # the ones postponed; the others are let go
+    postpone: list[str] = []  # the ones postponed
+    drop: list[str] | None = None  # the ones let go; given, every other open goal goes on to the next day
     on: str = ""
 
 
@@ -128,15 +129,15 @@ def check_in(body: CheckIn, request: Request):
 def review(body: Review, request: Request):
     """The evening review: a few words, and what goes on to the next day."""
     _owner(request)
-    return day.review(body.text, body.carry, on=body.on, postpone=body.postpone)
+    return day.review(body.text, body.carry, on=body.on, postpone=body.postpone, drop=body.drop)
 
 
 @router.post("/api/day/skip")
 def skip(request: Request, what: str = "morning"):
     """The morning box or the evening review put off: it comes back after the minutes set."""
     _owner(request)
-    if what not in ("morning", "evening"):
-        raise HTTPException(400, "what is morning or evening")
+    if what not in ("morning", "evening", "working"):
+        raise HTTPException(400, "what is morning, evening or working")
     return day.skip(what=what)
 
 

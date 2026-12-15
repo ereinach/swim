@@ -7,7 +7,7 @@
 #browserhome h3:first-child { margin-top: 0; }
 #browserhome ul { list-style: none; margin: 0; padding: 0; }
 .bhrow { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px 4px 10px; border-radius: 9px; cursor: pointer; font-size: 13px; }
-.bhrow.on { background: var(--tint); }
+.bhrow.on, .bhrow:hover { background: var(--tint); }
 .bhrow.down .bhname { color: var(--soft); }
 .bhname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-weight: 500; }
 .bhsub { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

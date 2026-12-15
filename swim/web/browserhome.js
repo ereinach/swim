@@ -6,7 +6,7 @@
    - the pages visited in this workspace's browser, kept in this browser (localStorage), each with a × to forget it.
    Above them (typing "files" finds it too), the workspace's files: its folder (the thread's copy in a thread) opened in the
    projector's explorer (files.js).
-   Typing filters both; the arrows pick one, Enter opens it (or what was typed). The pane is a view drawn above the page,
+   Typing filters both; Enter opens what was typed, unless an arrow picked a row (the pointer only highlights one). The pane is a view drawn above the page,
    so it is put away while the home shows (`#projector.home` is one of projector.js's COVERS).
    This file loads before core.js: nothing at load time uses its helpers. */
 const BH = { on: false, servers: [], q: '', pick: -1, rows: [], starting: {}, timer: 0, asked: 0 };
@@ -132,7 +132,7 @@ function initBrowserHome() {
   const bar = $('#browserurl'), box = $('#browserhome');
   bar.addEventListener('focus', () => { BH.q = ''; BH.pick = -1; homeSync(); });
   bar.addEventListener('blur', () => setTimeout(homeSync, 0));
-  bar.addEventListener('input', () => { BH.q = bar.value; BH.pick = BH.q.trim() ? 0 : -1; homeDraw(); });
+  bar.addEventListener('input', () => { BH.q = bar.value; BH.pick = -1; homeDraw();   /* Enter opens what was typed until an arrow picks a row */ });
   bar.addEventListener('keydown', (e) => {
     if (!BH.on) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -163,6 +163,5 @@ function initBrowserHome() {
     if (r && r.kind === 'server' && !r.up && r.launch) return homeStart(r.url);
     homeGo(row.dataset.url);
   });
-  box.addEventListener('mousemove', (e) => { const row = e.target.closest('[data-i]'); if (row && +row.dataset.i !== BH.pick) { BH.pick = +row.dataset.i; box.querySelectorAll('.bhrow').forEach((li) => li.classList.toggle('on', +li.dataset.i === BH.pick)); } });
   DESK.browser.onState((s) => { if (!s.loading && s.url) visited(s.url, s.title); setTimeout(homeSync, 0); });
 }

@@ -9,13 +9,14 @@ workspace.json; global, never per workspace):
   title, or a new one), `@` someone of People. Each goal is tied to a task of its workspace's backlog, due today.
 - The day is a record of Zero (`day`): its goals, each with its workspace, task and people, done or not, and the
   check-ins. Zero's Main reads it on each turn (`for_agent`), with what could come next from every backlog (`next_up`: due today, left from days before, ready or almost). The page "My day" (`#/day`) shows it, alone.
-- On the hour, while the owner is using Swim, a take-over shows the day's list and asks where they stand. It cannot
-  be closed for `hold` seconds. What Swim found out by itself shows beside each goal (`progress`): its task done,
+- At :55 of each hour, while the owner is using Swim, a take-over shows the day's list and asks where they stand. It
+  cannot be closed for `hold` seconds. Once the day is wrapped (reviewed), it no longer comes, nor does the voice. What Swim found out by itself shows beside each goal (`progress`): its task done,
   its thread running or merged, a mail sent to the person. The answer is a check-in on the day.
 - The evening review. From the `evening` hour, a sheet reads the day back (done, open, the check-ins) and asks a few
-  words and, for each goal still open, whether it goes on to the next day the goals are asked for (its task due then, and
+  words and, for each goal still open, whether it goes on to the next day (the default) the goals are asked for (its task due then, and
   the line waiting in the next morning box, to keep or change), is postponed, or is deleted (its task back in the
-  backlog, with no due day). Skipped, it comes back after `again` minutes; "My day" opens it any time. A day never
+  backlog, with no due day). Wrap my day closes the day; Keep working puts it off for the rest of the day (`working`), the hours
+  still coming, until the owner wraps from "My day". A day never
   reviewed asks the same the next day: "My day" lists every task past its due day, to put back on today, postpone or delete.
 - Postponed. A task postponed has no due day and counts the times it was put off (`postponed` on the task). It waits at
   the bottom of "My day", with its count, until the owner puts it back on a day or deletes it (the count starts again).
@@ -41,7 +42,7 @@ from . import dashboard, people, records, store
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 DEFAULTS = {"goals": False, "days": [0, 1, 2, 3, 4], "again": 10, "hourly": False, "hold": 10, "voice": False,
             "drift": 20, "words": "", "evening": "18:00"}
-ON_THE_HOUR = 5  # minutes after the hour in which the take-over still comes
+AT_MINUTE = 55  # the take-over comes at :55, before the hour turns, and until the hour does
 STALL = timedelta(hours=2)  # the list has not moved for this long: the guardian may speak
 SPEAK_EVERY = timedelta(hours=1)  # the guardian speaks once an hour at most
 DRIFT_FROM = 30  # minutes of screen time before the drift counts
@@ -92,7 +93,7 @@ def _log(day: date):
 
 
 def _seen(day: date) -> dict:
-    return {"skipped": "", "evening_skipped": "", "hours": [], "spoke": "", "said": [],
+    return {"skipped": "", "evening_skipped": "", "working": False, "hours": [], "spoke": "", "said": [],
             **(store.read_json(_log(day), {}) or {})}
 
 
@@ -199,7 +200,7 @@ def set_goals(lines: list[str], now: datetime | None = None) -> dict:
             continue  # already on today's list (put back after it was postponed this evening): its task is due again
         goals.append({"id": f"g{len(goals) + 1}", "text": g["text"], "workspace": wid, "task": t["id"],
                       "people": g["people"], "carried": carried.get(t["id"], ""),
-                      "goal": g["goal"] or _links(now).get(t["id"], "")})
+                      "goal": g["goal"] or _links(now).get(t["id"], "") or _homes(now.date()).get(wid, "")})
     if not goals:
         raise ValueError("write at least one goal")
     if r:
@@ -264,8 +265,10 @@ def next_day(now: datetime) -> date:
     return d
 
 
-def review(text: str, carry: list[str], now: datetime | None = None, on: str = "", postpone: list[str] = ()) -> dict:
-    """The day reviewed: a few words, and each goal still open carried to the next day, postponed or let go. A goal
+def review(text: str, carry: list[str], now: datetime | None = None, on: str = "", postpone: list[str] = (),
+           drop: list[str] | None = None) -> dict:
+    """The day wrapped: a few words, and each goal still open carried to the next day, postponed or let go. Given
+    `drop`, what is neither postponed nor let go is carried, whatever `carry` says: the next day is the default. A goal
     carried has its task due that day, and waits as a line in its morning box; one postponed waits at the bottom of
     the day, counted; one let go has its task back in the backlog with no due day."""
     now = _now(now)
@@ -274,6 +277,8 @@ def review(text: str, carry: list[str], now: datetime | None = None, on: str = "
         raise ValueError("there are no goals that day")
     then = max(next_day(datetime.combine(_on(now, on), datetime.min.time(), now.tzinfo)), now.date()).isoformat()
     open_ = [g for g in r["fields"]["goals"] if not g["done"]]
+    if drop is not None:
+        carry = [g["id"] for g in open_ if g["id"] not in drop and g["id"] not in postpone]
     carry = [g["id"] for g in open_ if g["id"] in carry]
     postpone = [g["id"] for g in open_ if g["id"] in postpone and g["id"] not in carry]
     drop = [g["id"] for g in open_ if g["id"] not in carry and g["id"] not in postpone]
@@ -421,6 +426,32 @@ def week_goals(day: date) -> list[dict]:
     return r["fields"]["goals"] if r else []
 
 
+def _week_ws(text: str, names: dict[str, str]) -> str:
+    """The workspace a goal of the week names with `#`, by its slug or its name ("#jane park"), or ""."""
+    parts = MARK.split(text)
+    for mark, rest in zip(parts[1::2], parts[2::2]):
+        if mark == "#":
+            hit, _ = _longest(rest.split(), names)
+            if hit:
+                return hit
+    return ""
+
+
+def _homes(day: date) -> dict[str, str]:
+    """The goal of the week each workspace's todos go under when their line names none: the first open goal of the
+    week whose text names that workspace with `#`. `{workspace: goal id}`."""
+    names = {}
+    for w in store.workspaces():
+        names[w["id"].lower()] = w["id"]
+        names.setdefault(" ".join(str(w.get("name") or "").split()).lower(), w["id"])
+    out = {}
+    for k in week_goals(day):
+        wid = _week_ws(k["text"], names) if not k.get("done") else ""
+        if wid:
+            out.setdefault(wid, k["id"])
+    return out
+
+
 def _links(now: datetime) -> dict[str, str]:
     """Which goal of the week each task was last under, from this week's days: `{task: goal id}`."""
     monday = (now.date() - timedelta(days=now.weekday())).isoformat()
@@ -555,7 +586,8 @@ def view(now: datetime | None = None, on: str = "") -> dict:
     now = _now(now)
     r = record(_on(now, on))
     names = {w["id"]: w["name"] for w in store.workspaces()}
-    goals = [{**g, "goal": g.get("goal", ""), "name": names.get(g["workspace"], g["workspace"]), "seen": progress(g, now),
+    homes = _homes(_on(now, on))  # a todo under no goal goes under the week's goal that names its workspace
+    goals = [{**g, "goal": g.get("goal") or homes.get(g["workspace"], ""), "name": names.get(g["workspace"], g["workspace"]), "seen": progress(g, now),
               "who": [_name(p) for p in g["people"]], "times": _times(g)} for g in (r["fields"]["goals"] if r else [])]
     late = [{**u, "name": names.get(u["workspace"], u["workspace"])} for u in postponed(now)]
     return {"date": _on(now, on).isoformat(), "goals": goals, "checkins": r["fields"]["checkins"] if r else [],
@@ -596,12 +628,14 @@ def look(now: datetime | None = None, calling: bool = False) -> dict:
     if _due_day(a, now) and not goals:
         out["morning"] = _after(seen["skipped"], now, a["again"])
     hour = now.strftime("%H")
-    if a["hourly"] and goals and now.minute < ON_THE_HOUR and hour not in seen["hours"] and not out["morning"]:
+    wrapped = bool(goals and r["fields"]["review"])  # the day is wrapped: nothing more takes the screen or speaks
+    if (a["hourly"] and goals and not wrapped and now.minute >= AT_MINUTE and hour not in seen["hours"]
+            and not out["morning"]):
         out["hour"] = hour
-    if (a["evening"] and goals and now.strftime("%H:%M") >= a["evening"] and not r["fields"]["review"]
+    if (a["evening"] and goals and not wrapped and now.strftime("%H:%M") >= a["evening"] and not seen["working"]
             and not out["hour"] and _after(seen["evening_skipped"], now, a["again"])):
         out["evening"] = True
-    if a["voice"] and goals and not calling and not any((out["morning"], out["hour"], out["evening"])) and not _meeting(now):
+    if a["voice"] and goals and not wrapped and not calling and not any((out["morning"], out["hour"], out["evening"])) and not _meeting(now):
         out["say"] = _speak(now, a, seen, goals)
     return out
 
@@ -612,7 +646,11 @@ def _after(skipped: str, now: datetime, minutes: int) -> bool:
 
 
 def skip(now: datetime | None = None, what: str = "morning") -> dict:
+    """A sheet put off: the morning box or the evening review comes back after `again` minutes; "working" (Keep working,
+    on the evening review) keeps the review from coming back by itself today: the owner wraps from "My day"."""
     now = _now(now)
+    if what == "working":
+        return _note(now.date(), working=True)
     return _note(now.date(), **{"skipped" if what == "morning" else "evening_skipped": now.isoformat(timespec="seconds")})
 
 
