@@ -9,7 +9,7 @@
    Each kind of projection is drawn by one entry of SHOWS: the first whose `test` accepts the
    projection draws it into the box, and its pictogram in PIC marks its tab and its card. To show a new
    kind, add an entry and its pictogram; nothing else knows about kinds. */
-const B = { open: false, state: {}, cur: null, drawn: '', count: null, wid: '', noBrowser: false, fresh: new Set() };   /* cur: the projection on screen, or null for the browser */
+const B = { open: false, state: {}, cur: null, drawn: '', count: null, wid: '', noBrowser: false, fresh: new Set(), tab: '', seat: null, icons: {} };   /* cur: the projection on screen, or null for the browser */
 const DESK = window.swimDesktop || null;
 /* The projector may live in a window of its own (desktop/windows.js, web/windows.js): this page is then that window
    (PROJ_ROLE 'projector'), where it is always open; the main window only sends it what to show (projAway). */
@@ -194,16 +194,32 @@ function projEmpty() {
 function closeTab(id) {
   if (isArtefact(projFind(shownThread(), id))) return;   /* an artefact stays: unpinned first */
   const tabs = [...$('#projtabs').querySelectorAll('[data-proj]')].map((b) => b.dataset.proj), i = tabs.indexOf(id);
-  const on = id === '' ? !B.cur : !!B.cur && B.cur.p.id === id;
-  if (id === '') B.noBrowser = true; else if (id.startsWith('f:')) fileTabClose(S.route.wid, shownThread() ? shownThread().id : '', id); else setClosed(shownThread().id, id, true);
+  const site = !isBTab(id) && DESK ? projFind(shownThread(), id) : null, btab = isBTab(id) ? id : site && site.url ? 'p:' + id : null;   /* a tab of the browser: its page closes with it */
+  const on = btab !== null ? !B.cur && B.tab === btab : !!B.cur && B.cur.p.id === id;
+  if (btab !== null) browserTabClose(btab);
+  if (isBTab(id)) { /* out of the browser's own list (browserTabClose) */ } else if (id.startsWith('f:')) fileTabClose(S.route.wid, shownThread() ? shownThread().id : '', id); else setClosed(shownThread().id, id, true);
   const rest = tabs.filter((x) => x !== id);
   if (!on) return projector();
-  if (!rest.length) return PROJ_ROLE === 'projector' ? projEmpty() : closeProjector();
+  if (!rest.length) { B.noBrowser = true; return PROJ_ROLE === 'projector' ? projEmpty() : closeProjector(); }
   const next = rest[Math.min(i, rest.length - 1)];
-  if (next === '') return openBrowser();
-  const t = shownThread();
-  B.cur = { wid: S.route.wid, tid: t ? t.id : '', p: projFind(t, next) };
+  if (isBTab(next)) return openBrowser(undefined, false, next);
+  const t = shownThread(), p = projFind(t, next);
+  if (p && p.url && DESK) return openProjection(p);
+  B.cur = { wid: S.route.wid, tid: t ? t.id : '', p };
   projector();
+}
+/* A tab of the browser closed: out of this place's list, its page closed (desktop/main.js) and where it was forgotten.
+   The first tab while its thread's agent is at work in it only leaves the bar: its page stays the agent's. */
+function browserTabClose(tab) {
+  const held = tab === '' && (() => { const was = B.tab; B.tab = ''; const h = browserHeld(); B.tab = was; return !!h; })();
+  const tabs = browserTabs().filter((b) => b.id !== tab);
+  btabsKeep(tabs.length ? tabs : [{ id: '' }], B.tab === tab ? (tabs[0] ? tabs[0].id : '') : B.tab || '');
+  if (held) return;
+  const key = projPlace() + (tab ? '#' + tab : '');
+  localStorage.removeItem('browser:' + key);
+  delete B.icons[key];
+  if (B.at === key) { B.at = ''; B.state = {}; }
+  if (DESK && DESK.browser.close) DESK.browser.close(S.route.wid || 'zero', browserTid(), tab);
 }
 const browserRect = () => { const r = $('#browserview').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
 /* Each place has its own projector: a thread its own (open or closed, on which tab), a workspace's other pages theirs,
@@ -280,33 +296,75 @@ function projAside() {
   place(); D.bar = ''; dock();
 }
 /* The browser, on an address or where it was. Without the desktop window there is none: a link opens in a new tab. */
-/* Each workspace has its own browser, with its own sign-ins (desktop/main.js): the one shown is the workspace's on screen. */
-const browserKey = () => 'browser:' + (S.route.wid || 'zero');
+/* Each thread has its own page in the browser (a pane, desktop/panes.js), and a workspace one more for its pages outside
+   a thread; all of a workspace's share its sign-ins (desktop/main.js). The one shown is the place's on screen (projPlace),
+   and where each was is kept under its place. */
+const browserKey = () => 'browser:' + paneKey();
+const browserTid = () => (S.route.page === 'thread' && S.route.arg) || '';
+/* The browser's tabs. A place has one to start with (its id ''), the one its thread's agent acts in; the + button (Cmd+T)
+   opens more (`b:<random>`), each a pane of its own, live until closed. Kept per place in this browser (`btabs:<place>`:
+   their ids and titles, and which one shows, `on`). A site a reply projected is a tab too, its projection's (`p:<its id>`),
+   listed with the thread's projections. B.tab: the one this place shows; paneKey: its pane's name (desktop/panes.js). */
+const isBTab = (id) => id === '' || String(id).startsWith('b:');
+const paneKey = () => projPlace() + (B.tab ? '#' + B.tab : '');
+const btabsRead = (place = projPlace()) => { try { const s = JSON.parse(localStorage.getItem('btabs:' + place)); return s && Array.isArray(s.tabs) ? s : { tabs: [{ id: '' }], on: '' }; } catch { return { tabs: [{ id: '' }], on: '' }; } };
+function btabsKeep(tabs, on, place = projPlace()) {
+  if (tabs.length === 1 && tabs[0].id === '' && !tabs[0].title && !on) localStorage.removeItem('btabs:' + place);   /* as every place starts */
+  else localStorage.setItem('btabs:' + place, JSON.stringify({ tabs, on }));
+}
+const browserTabs = () => { const l = btabsRead().tabs.filter((b) => b && isBTab(b.id)); return l.length ? l : [{ id: '' }]; };
+/* Arriving at a place: the tab it showed last, when it is still there. */
+function browserSeat() {
+  const here = projPlace();
+  if (B.seat === here) return;
+  B.seat = here;
+  const s = btabsRead(), on = typeof s.on === 'string' ? s.on : '';
+  const there = isBTab(on) ? browserTabs().some((b) => b.id === on) : on.startsWith('p:') && projections().some((p) => p.url && 'p:' + p.id === on);
+  B.tab = there ? on : browserTabs()[0].id;
+}
+/* Show another tab of the browser (the owner's click, a tab just made, the pilot's own page). */
+function browserTab(id) {
+  browserSeat();
+  const s = btabsRead(), tabs = s.tabs.filter((b) => b && isBTab(b.id));
+  if (isBTab(id) && !tabs.some((b) => b.id === id)) { if (id === '') tabs.unshift({ id }); else tabs.push({ id }); }
+  B.tab = id;
+  btabsKeep(tabs.length ? tabs : [{ id: '' }], id);
+}
 /* The browser is a view of the desktop window, drawn above the whole page: no z-index puts a modal over it.
    So while anything is in the top layer (every overlay is: a modal, a take-over, the screensaver; core.js) it is put
    away, and comes back after. By rule, not by list: a new overlay is covered with nothing to add here. */
 const COVERS = 'dialog.overlay[open], dialog.overlay:popover-open, #projector.home';   /* .home: the browser's home shows (browserhome.js) */
 const covered = () => !!document.querySelector(COVERS);
-/* The thread whose agent drives this workspace's browser now ({tid, title}, swim/pilot.py `held`), or null. While there is
-   one, the projector never navigates the pane by itself: a multi-page form an agent fills must not change under it. */
-const browserHeld = () => { const w = typeof ws === 'function' ? ws() : null; return (w && w.browser) || null; };
+/* The thread whose agent drives the pane on screen now ({tid, title}), or null: this thread's own agent, at work in its
+   pane (swim/pilot.py `browsing`), or the one holding a browser that is one for the workspace (`held`: a window from
+   before the panes). While there is one, the projector never navigates the pane by itself: a multi-page form an agent
+   fills must not change under it. */
+const browserHeld = () => {
+  const w = typeof ws === 'function' ? ws() : null, tid = browserTid();
+  /* an agent acts in its thread's first tab: the others are the owner's alone */
+  if (!B.tab && w && tid && (w.browsing || []).includes(tid)) { const t = typeof shownThread === 'function' ? shownThread() : null; return { tid, title: (t && t.title) || '', own: true }; }
+  return (w && w.browser) || null;
+};
 /* `auto`: the projector asks by itself (a place's tab restored, a site a reply projected, the pilot's own page shown),
    not the owner's hands. Held by an agent, it shows the pane as it stands. */
 function browserShow(url, auto) {
-  B.wid = S.route.wid || 'zero';
+  browserSeat();
+  B.wid = S.route.wid || 'zero'; B.at = paneKey();
   const held = browserHeld();
   if (held && auto) url = '';
   /* asked for a page while the browser's home shows (an empty tab): the home gives way to it */
   if (url && $('#projector').classList.contains('home')) { B.state = { ...B.state, url }; if (typeof homeSync === 'function') homeSync(); }
-  const go = url || (B.state.url || held ? '' : localStorage.getItem(browserKey()) || '');   /* where it was, unless an agent has it */
+  /* where it was, unless an agent has it; a projected site's tab never opened here before: its address */
+  const site = B.tab.startsWith('p:') ? projections().find((p) => p.url && 'p:' + p.id === B.tab) : null;
+  const go = url || (B.state.url || held ? '' : localStorage.getItem(browserKey()) || (site ? devFar(site.url) : ''));
   if (covered()) {
     /* The pane loads in the workspace it was last shown for (desktop/main.js): shown first, so the page loads in this
        one's, then put away under what covers it. */
-    if (go) DESK.browser.show(browserRect(), go, B.wid);
+    if (go) DESK.browser.show(browserRect(), go, B.wid, browserTid(), B.tab || '');
     DESK.browser.hide();
     return;
   }
-  DESK.browser.show(browserRect(), go, B.wid);
+  DESK.browser.show(browserRect(), go, B.wid, browserTid(), B.tab || '');
 }
 /* An address typed or picked: opened in this workspace's pane, a local one through the dev proxy. */
 function browserGo(text) {
@@ -318,23 +376,28 @@ function browserGo(text) {
   browserShow('');   /* this workspace's pane first: `go` loads in the one shown last */
   DESK.browser.go(url);
 }
-function openBrowser(url, auto) {
+/* `tab`: in that tab of the browser (browserTab); else the one this place shows. */
+function openBrowser(url, auto, tab) {
   url = url && devFar(url);
   if (!DESK) { if (url && !auto) window.open(url, '_blank', 'noopener'); return; }
-  if (projAway()) return projSend({ browse: url || '', auto: !!auto });
+  if (projAway()) return projSend({ browse: url || '', auto: !!auto, ...(typeof tab === 'string' ? { btab: tab } : {}) });
   B.cur = null; B.noBrowser = false;
-  if (B.wid !== (S.route.wid || 'zero')) B.state = {};
+  browserSeat();
+  if (typeof tab === 'string' && tab !== B.tab) browserTab(tab);
+  if (B.at !== paneKey()) B.state = {};   /* another pane: its page is told when it shows */
   showProjector();
   browserShow(url, auto);
   if (!url && !B.state.url && !localStorage.getItem(browserKey())) $('#browserurl').focus();
 }
 /* A workspace's browser, opened from elsewhere (a ring's Join, the floating meeting closed: desktop/mini.js): the page
-   moves to the workspace first (where the owner last was in it), then its browser shows, on url when given. */
-function browserIn(wid, url) {
-  if ((S.route.wid || 'zero') !== wid) go(`#/w/${wid}`);
+   moves to the workspace first (where the owner last was in it), then its browser shows, on url when given. With `tid`,
+   to that thread: the meeting floated out of its pane. */
+function browserIn(wid, url, tid, tab) {
+  const want = wid + (tid ? '/t/' + tid : '');
+  if (tid ? projPlace() !== want : (S.route.wid || 'zero') !== wid) go(`#/w/${encodeURIComponent(wid)}` + (tid ? `/t/${encodeURIComponent(tid)}` : ''));
   const since = Date.now();
   const open = () => {
-    if ((S.route.wid || 'zero') === wid && PS.place === projPlace()) return openBrowser(url);   /* arrived: its projector restored */
+    if ((tid ? projPlace() === want : (S.route.wid || 'zero') === wid) && PS.place === projPlace()) return openBrowser(url, false, typeof tab === 'string' && tab ? tab : undefined);   /* arrived: its projector restored */
     if (Date.now() - since < 3000) setTimeout(open, 50);   /* the route follows the address on its next render */
   };
   open();
@@ -343,14 +406,24 @@ function browserIn(wid, url) {
 function newTab() {
   if (!DESK) return toggleProjector();
   if (projAway()) return projSend({ browse: '', tab: true, focus: true });
-  if (!B.open || B.cur) openBrowser();
+  browserSeat();
+  /* a tab of its own, as in a browser; but the one on screen when it is still empty, or when no tab shows at all */
+  const empty = B.open && !B.cur && isBTab(B.tab) && !browserAt() && !B.state.loading;
+  if (!B.open || B.noBrowser || empty) openBrowser();
+  else openBrowser(undefined, false, 'b:' + Math.random().toString(36).slice(2, 8));
+  $('#browserurl').value = '';
   $('#browserurl').focus();
   $('#browserurl').select();
 }
 function openProjection(p, auto) {
   const t = shownThread();
   if (!p || (!t && !p.file)) return;
-  if (p.url && DESK) return openBrowser(p.url, auto);   /* a real browser shows any site; a frame shows only those that allow it */
+  if (p.url && DESK) {   /* a real browser shows any site; a frame shows only those that allow it. In a tab of its own, as it was left there */
+    setClosed(t.id, p.id, false);
+    B.fresh.delete(p.id);
+    const tab = 'p:' + p.id, left = localStorage.getItem('browser:' + projPlace() + '#' + tab);
+    return openBrowser(left ? undefined : p.url, auto, tab);
+  }
   const art = p.file && projLocal(p) ? artWith(t, 'file', p.file) : null;   /* opened from a link again, and pinned: its artefact */
   if (art) { art.line = p.line; p = art; }
   if (!projLocal(p)) setClosed(t.id, p.id, false);
@@ -362,7 +435,12 @@ function openProjection(p, auto) {
 /* A tab's refresh button: the browser's page loads again; a projection is drawn again from its file. A tab not on
    screen is opened first, which draws it afresh. */
 function projRefresh(id) {
-  if (!id) { if (B.cur) openBrowser(); if (DESK) DESK.browser.reload(); return; }
+  const site = !isBTab(id) && DESK ? projFind(shownThread(), id) : null, btab = isBTab(id) ? id : site && site.url ? 'p:' + id : null;
+  if (btab !== null) {   /* a tab of the browser: its page loads again */
+    if (B.cur || B.tab !== btab) { if (site) openProjection(site); else openBrowser(undefined, false, btab); }
+    if (DESK) DESK.browser.reload();
+    return;
+  }
   if (!B.cur || B.cur.p.id !== id) { const p = projFind(shownThread(), id); return p && openProjection(p); }
   B.drawn = null;
   projector();
@@ -419,6 +497,8 @@ async function projPinShown() {
   if (!t) return;
   const keep = (body) => api(`/ws/${S.route.wid}/threads/${t.id}/artefacts`, 'POST', body);
   if (!c) {
+    const site = DESK && B.tab.startsWith('p:') ? projections().find((p) => p.url && 'p:' + p.id === B.tab) : null;
+    if (site) return projPin(site.id, !isArtefact(site, t));   /* a projected site in its tab: the projection itself */
     const url = browserAt(), art = artWith(t, 'url', url);
     if (art) return projPin(art.id, false);
     if (!url) return;
@@ -458,6 +538,9 @@ function browserIcon() {
   return /^data:image\//.test(i || '') && B.state.url && B.state.url !== 'about:blank' ? `<img class="fav" src="${esc(i)}" alt="">` : PIC.browser;
 }
 
+/* A tab that is not on screen: the favicon its page had when it last was. */
+const tabIcon = (key) => (/^data:image\//.test(B.icons[key] || '') ? `<img class="fav" src="${esc(B.icons[key])}" alt="">` : PIC.browser);
+
 function tabMarked(p) {
   const all = marksOf(S.route.wid || 'zero');
   const url = p ? p.url : browserAt(), file = p && (projLocal(p) ? p.file : p.source);
@@ -486,31 +569,39 @@ function toggleProjector() {
   if (projAway()) return projSend({ focus: true });   /* it is on another screen: brought forward */
   if (B.open) return closeProjector();
   const last = projections().reverse().find((p) => !(p.url && DESK));
-  return last ? openProjection(last) : openBrowser();
+  return last ? openProjection(last) : DESK ? openBrowser() : projEmpty();   /* no browser and nothing projected: the empty projector */
 }
-const canProject = () => !!DESK || projections().length > 0;
+const canProject = () => !!DESK || projections().length > 0
+  ;
 /* Draw the projector as it stands. Called when it opens and on every refresh: only what changed is redrawn. */
 function projector() {
   if (!B.open) return;
+  browserSeat();
   const t = shownThread(), list = projections();
   if (B.cur) {   /* a projection belongs to its thread: leaving the thread puts it away */
     const p = (t ? t.id : '') === B.cur.tid && S.route.wid === B.cur.wid ? projFind(t, B.cur.p.id) : null;
     if (!p) { B.cur = null; B.noBrowser = false; if (!DESK) return closeProjector(); }
     else B.cur.p = projLive(t, p) || p;
   }
-  const c = B.cur, shows = (p) => !!c && c.p.id === p.id;
+  const c = B.cur, shows = (p) => (c ? c.p.id === p.id : !!DESK && !!p.url && B.tab === 'p:' + p.id);   /* a projected site shows in its own tab of the browser */
+  if (!c && DESK && B.tab.startsWith('p:') && !list.some((p) => shows(p))) browserTab(browserTabs()[0].id);   /* its projection is gone: back on the browser's own */
   projRemember();
   projRail();
   if (typeof AN === 'object' && AN.on && AN.where !== (c ? c.p.id : '')) return annotateOff();   /* another tab: annotate.js draws again */
   const r = (id, what) => `<span class="x r" data-refresh="${esc(id)}" role="button" aria-label="Refresh ${esc(what)}" title="Refresh">${PIC.refresh}</span>`;   /* shown on hover */
   const x = (id, what) => r(id, what) + `<span class="x" data-close="${esc(id)}" role="button" aria-label="Close ${esc(what)}" title="Close tab">×</span>`;
-  const tabs = (DESK && (!B.noBrowser || !c) ? `<button role="tab" class="${c ? '' : 'on'}" aria-selected="${!c}" data-proj="" title="${esc(browserName())}">${browserIcon()}<span class="nm">${esc(browserName())}</span>${tabMark(null)}${x('', 'the browser')}</button>` : '')
+  const bon = (b) => !c && B.tab === b.id;   /* the browser's own tabs: the one on screen says its page, the others what they held */
+  const btab = (b) => { const name = bon(b) ? browserName() : b.title || 'New tab'; return `<button role="tab" class="${bon(b) ? 'on' : ''}" aria-selected="${bon(b)}" data-proj="${esc(b.id)}" title="${esc(name)}">${bon(b) ? browserIcon() : tabIcon(projPlace() + (b.id ? '#' + b.id : ''))}<span class="nm">${esc(name)}</span>${bon(b) ? tabMark(null) : ''}${x(b.id, 'this tab')}</button>`; };
+  const tabs = (DESK && (!B.noBrowser || (!c && isBTab(B.tab))) ? browserTabs().map(btab).join('') : '')
     + [...(c && !c.p.none && !list.includes(c.p) ? [c.p] : []), ...list].map((p) => `<button role="tab" class="${shows(p) ? 'on' : B.fresh.has(p.id) ? 'fresh' : ''}" aria-selected="${shows(p)}" data-proj="${esc(p.id)}" title="${esc(p.title)}${B.fresh.has(p.id) ? ' (new)' : ''}">${PIC[kindOf(p)]}<span class="nm">${esc(p.title)}</span>${tabMark(p)}${isArtefact(p, t) ? `${r(p.id, p.title)}<span class="x pin" data-unpin="${esc(p.id)}" role="button" aria-label="Unpin ${esc(p.title)}" title="An artefact of this thread. Click to unpin it">${PIC.pin}</span>` : x(p.id, p.title)}</button>`).join('')
-    + (DESK ? `<button id="projnew" aria-label="New browser tab" title="New tab (Cmd+T)">${pic('<path d="M12 5v14M5 12h14"/>')}</button>` : '');
+    + (DESK ? `<button id="projnew" aria-label="New browser tab" title="New tab (Cmd+T)">${pic('<path d="M12 5v14M5 12h14"/>')}</button>` : '')
+    ;
   const held = !!projHeld();
-  const pinned = c ? isArtefact(c.p, t) : !!artWith(t, 'url', browserAt());   /* on the browser: the site on screen */
+  const site = !c && list.find((p) => shows(p));   /* a projected site on screen, in its tab */
+  const pinned = c ? isArtefact(c.p, t) : site ? isArtefact(site, t) : !!artWith(t, 'url', browserAt());   /* on the browser: the site on screen */
   const acts = (!t || (c ? c.p.none : !DESK || !browserAt()) ? '' : `<button id="projpin" class="${pinned ? 'on' : ''}" aria-pressed="${pinned}" aria-label="${pinned ? 'Unpin this artefact' : 'Pin as an artefact'}" title="${pinned ? 'An artefact of this thread. Click to unpin it' : `Pin ${c ? '' : 'this site '}as an artefact: a central piece of this thread, always shown beside it`}">${PIC.pin}</button>`)
-    + (!c && DESK && browserHeld() ? `<a class="projheld" href="#/w/${esc(encodeURIComponent(S.route.wid || 'zero'))}/t/${esc(encodeURIComponent(browserHeld().tid))}" title="An agent is using this browser until its turn ends. What you click or type here changes its page under it">In use by ${esc(browserHeld().title)}</a>` : '')
+    + (!c && DESK && browserHeld() ? (browserHeld().own ? `<span class="projheld" title="This thread's agent is using this page until its turn ends. What you click or type here changes its page under it">In use by the agent</span>`
+      : `<a class="projheld" href="#/w/${esc(encodeURIComponent(S.route.wid || 'zero'))}/t/${esc(encodeURIComponent(browserHeld().tid))}" title="An agent is using this browser until its turn ends. What you click or type here changes its page under it">In use by ${esc(browserHeld().title)}</a>`) : '')
     + (!c || c.p.file || c.p.none ? '' : `<a href="${esc(projSrc(c))}" target="_blank" rel="noopener" title="Open it on its own">Open</a>`)
     + (typeof annotateActs === 'function' ? annotateActs() : '')   /* Annotate, on the browser (with its Console) or an HTML page (annotate.js) */
     + (PROJ_ROLE === 'projector' ? '<button id="projback" title="Show this projector in the main window again">Bring back</button>'
@@ -526,12 +617,12 @@ function projector() {
   $('#projview').hidden = !c;
   if (typeof homeSync === 'function') homeSync();   /* the browser's home (browserhome.js) */
   if (typeof lockSync === 'function') lockSync();
-  const key = c ? `${c.wid}/${c.tid}/${projIsMd(c.p) && c.p.source ? 'live:' + c.p.source : c.p.id}` : 'browser:' + (S.route.wid || 'zero');   /* a live text is one view, however often it is projected */
+  const key = c ? `${c.wid}/${c.tid}/${projIsMd(c.p) && c.p.source ? 'live:' + c.p.source : c.p.id}` : 'browser:' + paneKey();   /* a live text is one view, however often it is projected; the browser, one pane per tab */
   if (key === B.drawn) return;
   B.drawn = key;
   const box = $('#projview');
   box.innerHTML = ''; box.busy = null;
-  if (!c) { if (DESK) { if (B.wid !== (S.route.wid || 'zero')) B.state = {}; browserShow('', true); } return; }   /* back on the browser, where it was: the workspace's own */
+  if (!c) { if (DESK) { if (B.at !== paneKey()) B.state = {}; browserShow('', true); } return; }   /* back on the browser, where it was: this tab's own page */
   if (DESK) DESK.browser.hide();
   const kind = SHOWS.find((k) => k.test(c.p));
   box.dataset.kind = kind.name;
@@ -567,6 +658,31 @@ function projectNew(t) {
   if (B.open && B.cur && (B.cur.p.file || (typeof view.busy === 'function' && view.busy()))) { B.fresh.add(p.id); return; }
   openProjection(p, true);
 }
+/* What the pane on screen says of its page (desktop/main.js `push`): its address, title, whether it loads. */
+function browserState(s) {
+  const blank = !s.url || s.url === 'about:blank';
+  if (!blank) localStorage.setItem(s.place ? 'browser:' + s.place : browserKey(), s.url);   /* where that pane is, under its own name */
+  if (s.place) {   /* and what its tab is called, for when another one shows */
+    const [pl, tab = ''] = [s.place.split('#')[0], s.place.includes('#') ? s.place.slice(s.place.indexOf('#') + 1) : ''];
+    if (s.icon) B.icons[s.place] = s.icon; else if (blank) delete B.icons[s.place];
+    const kept = btabsRead(pl), b = kept.tabs.find((x) => x && x.id === tab);
+    let title = blank ? '' : s.title && s.title !== s.url ? s.title : '';
+    if (!blank && !title) { try { title = new URL(s.url).host; } catch { title = s.url; } }
+    if (b && (b.title || '') !== title) { b.title = title; btabsKeep(kept.tabs, kept.on, pl); }
+  }
+  if (s.place && B.at && s.place !== B.at) return;   /* news of a pane left a moment ago: not the one on screen */
+  B.state = s;
+  if (document.activeElement !== $('#browserurl')) $('#browserurl').value = blank ? '' : s.url;
+  $('#projector').classList.toggle('loading', !!s.loading);
+  $('#projector [data-b="back"]').disabled = !s.back;
+  $('#projector [data-b="forward"]').disabled = !s.forward;
+  $('#projector [data-b="external"]').disabled = blank;
+  $('#browsernote').hidden = !s.error || !!B.cur;
+  $('#browsernote').textContent = s.error ? `This page did not load: ${s.error}.` : '';
+  if (typeof lockSync === 'function') lockSync();   /* the lock speaks of the site on screen (lock.js) */
+  if (typeof profileDraw === 'function') profileDraw(s);   /* and the chip of the profile it shows (browserprofile.js) */
+  if (B.open && !B.cur) projector();   /* and so does the pin */
+}
 function initProjector() {
   /* A middle click on a tab closes it, as in a browser. */
   $('#projtabs').onauxclick = (e) => { const b = e.button === 1 && e.target.closest('[data-proj]'); if (b) { e.preventDefault(); closeTab(b.dataset.proj); } };
@@ -585,7 +701,7 @@ function initProjector() {
     if (b.id === 'projpin') return projPinShown();
     if (b.id === 'projexpose') return projExpose();
     if (b.id === 'projback') return projBack(projPlace());
-    if (b.dataset.proj === '') return openBrowser();
+    if (b.dataset.proj !== undefined && isBTab(b.dataset.proj)) return openBrowser(undefined, false, b.dataset.proj);
     if (b.dataset.proj) return openProjection(projFind(shownThread(), b.dataset.proj));
   });
   /* The edge between the page and the projector: dragged, it sets how much room the projector takes (kept for next time). */
@@ -605,22 +721,8 @@ function initProjector() {
   if (!DESK) return;
   /* no address: Cmd+T pressed in the browser itself. From the pilot: the page it opened, loaded there already, only shown
      (loading it again here, late, would take the agent back from where its clicks took it since). */
-  DESK.browser.onWant((url, by) => (by === 'pilot' ? openBrowser(undefined, true) : url ? openBrowser(url) : newTab()));
-  DESK.browser.onState((s) => {
-    B.state = s;
-    const blank = !s.url || s.url === 'about:blank';
-    if (document.activeElement !== $('#browserurl')) $('#browserurl').value = blank ? '' : s.url;
-    if (!blank) localStorage.setItem(browserKey(), s.url);
-    $('#projector').classList.toggle('loading', !!s.loading);
-    $('#projector [data-b="back"]').disabled = !s.back;
-    $('#projector [data-b="forward"]').disabled = !s.forward;
-    $('#projector [data-b="external"]').disabled = blank;
-    $('#browsernote').hidden = !s.error || !!B.cur;
-    $('#browsernote').textContent = s.error ? `This page did not load: ${s.error}.` : '';
-    if (typeof lockSync === 'function') lockSync();   /* the lock speaks of the site on screen (lock.js) */
-    if (typeof profileDraw === 'function') profileDraw(s);   /* and the chip of the profile it shows (browserprofile.js) */
-    if (B.open && !B.cur) projector();   /* and so does the pin */
-  });
+  DESK.browser.onWant((url, by) => (by === 'pilot' ? openBrowser(undefined, true, '') : url ? openBrowser(url) : newTab()));   /* an agent acts in its thread's first tab */
+  DESK.browser.onState(browserState);
   new ResizeObserver(() => { if (B.open && !B.cur) DESK.browser.bounds(browserRect()); }).observe($('#browserview'));
   let was = false;
   new MutationObserver(() => {

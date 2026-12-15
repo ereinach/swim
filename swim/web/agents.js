@@ -78,7 +78,7 @@ function setupModels() {
     <option value="" ${pick ? '' : 'selected'}>Auto</option>${out.map((x) => `<option value="${esc(x.id)}" ${x.id === pick ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>`;
 }
 function agentNew() {
-  $('#main').innerHTML = `<div class="page stack" style="max-width:760px"><div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-layer="ctrl" data-key="c">Back to agents</button></div>
+  $('#main').innerHTML = `<div class="page stack" style="max-width:760px"><div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-back data-layer="ctrl" data-key="Backspace">Back to agents</button></div>
     <h1>New agent</h1>
     <form class="stack" id="newagent">
       <div class="inline"><input class="field" id="aname" placeholder="Name, for example Copy editor" aria-label="Name" required>${scopeSelect('ascope', 'workspace')}</div>
@@ -100,7 +100,7 @@ async function agentImport() {
   const wid = S.route.wid, d = await agentList(true);
   if (S.route.page !== 'agents' || S.route.arg !== 'import' || S.route.wid !== wid) return;
   const found = d.importable.filter((x) => !x.have);
-  $('#main').innerHTML = `<div class="page stack" style="max-width:760px"><div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-layer="ctrl" data-key="c">Back to agents</button></div>
+  $('#main').innerHTML = `<div class="page stack" style="max-width:760px"><div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-back data-layer="ctrl" data-key="Backspace">Back to agents</button></div>
     <h1>Import agents</h1>
     <div class="inline"><span>They will work in</span>${scopeSelect('iscope', 'global') || '<span class="on">every workspace</span>'}</div>
     <section class="stack"><h2>From Claude Code</h2>
@@ -139,7 +139,7 @@ async function agentPage(aid) {
   if (S.route.page !== 'agents' || S.route.arg !== aid || S.route.wid !== wid) return;
   const path = `${apath()}/${a.id}`;
   $('#main').innerHTML = `<div class="page stack" style="max-width:860px">
-    <div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-layer="ctrl" data-key="c">Back to agents</button>
+    <div class="head" style="padding-bottom:8px"><button data-go="${base()}/admin/agents" data-back data-layer="ctrl" data-key="Backspace">Back to agents</button>
       <div class="inline"><button id="fire">Remove</button><button class="pill" id="brief" data-layer="ctrl" data-key="n">Start a thread</button></div></div>
     <h1 class="inline" style="gap:12px">${Life.face(a.name, { size: 32 })}<span>${esc(a.name)}</span></h1>
     <form class="stack" id="edit">

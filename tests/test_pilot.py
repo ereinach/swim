@@ -15,10 +15,12 @@ def desk(monkeypatch):
     desk = {"asked": asked, "page": lambda cmd: {"url": "https://portal.example", "parts": []}}
     monkeypatch.setattr(pilot, "_seen", time.time())
     monkeypatch.setattr(pilot, "_held", {})  # no thread of an earlier test holds the browser
+    monkeypatch.setattr(pilot, "_per", False)  # a window with one browser per workspace, until a test says otherwise
+    desk["per"] = False
 
     def loop():
         while not stop.is_set():
-            cmd = pilot.next(0.2)
+            cmd = pilot.next(0.2, per=desk["per"])
             if cmd:
                 asked.append(cmd)
                 pilot.done(cmd["id"], desk["page"](cmd))
@@ -116,6 +118,25 @@ def test_one_thread_at_a_time_holds_the_browser(home, desk, monkeypatch):
     time.sleep(0.01)
     assert pilot.holding("zero") == ""
     pilot.release("zero", b["id"])
+
+
+def test_with_a_pane_per_thread_no_thread_waits_for_another(home, desk, monkeypatch):
+    """A desktop app that has a pane per thread (`per=thread` on its `next`): each agent acts in its own thread's, told
+    by `tid` on the command, and the page learns which threads' agents are at work (`browsing`)."""
+    a, b = store.create_thread("zero", "Registry filing"), store.create_thread("zero", "Mail routing")
+    monkeypatch.setattr(pilot, "QUEUE", 0.3)
+    desk["per"] = True
+    time.sleep(0.3)  # the app's next ask says it
+    pilot.act("zero", {"do": "read"}, a["id"])
+    pilot.act("zero", {"do": "open", "url": "https://dash.example"}, b["id"])  # not held up by the other thread
+    assert [(c["do"], c["tid"]) for c in desk["asked"]] == [("read", a["id"]), ("open", b["id"])]
+    assert pilot.browsing("zero") == sorted([a["id"], b["id"]]) and pilot.held("zero") is None
+    pilot.act("zero", {"do": "read"})  # the owner: no thread named, the window picks the pane
+    assert desk["asked"][-1]["tid"] == ""
+    pilot.release("zero", a["id"])
+    assert pilot.browsing("zero") == [b["id"]]
+    pilot.release("zero", b["id"])
+    assert pilot.browsing("zero") == []
 
 
 def test_the_page_is_told_which_thread_holds_the_browser_and_when_it_changes(home, desk, monkeypatch):

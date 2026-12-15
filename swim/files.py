@@ -112,7 +112,9 @@ def which(wid: str, tid: str, refs: list[str]) -> dict:
 
 
 def _stamp(p: Path) -> int:
-    return p.stat().st_mtime_ns
+    """When the file last changed, in microseconds: a number a page can hold. Nanoseconds are past what JavaScript
+    keeps exactly (2**53), so the stamp a page sent back was another one and every save was refused as stale."""
+    return p.stat().st_mtime_ns // 1000
 
 
 def listing(wid: str, path: str) -> dict:

@@ -295,20 +295,30 @@ function mailDraftWire(c, last) {
   };
 }
 
-/* Why a conversation is where it is, and Fix in one click (routing.py, chats.py). The first line says what placed it:
-   a rule (its conditions, who made it, a link to edit it), the sort's step with its reason, a contact, the owner. Then
-   one chip per workspace that reads the account, on where the conversation shows: a click on a chip puts it there or
-   takes it out, at once. The owner's word wins, and for mail Zero revises the rule behind it (mailrules.py). */
+/* Why a conversation is where it is, and Fix in one click (routing.py, chats.py). In the page's head, a chip names the
+   workspaces it shows in, with a filter icon; a click opens a modal: what placed it (a rule: its conditions, who made it,
+   a link to edit it; the sort's step with its reason; a contact; the owner), then one chip per workspace that reads the
+   account, on where it shows: a click puts it there or takes it out, at once. The owner's word wins, and for mail Zero
+   revises the rule behind it (mailrules.py). A question the sort asks lights the chip. */
 const MAIL_PLACED_WHY = { contact: 'someone in it is linked to this workspace', reply: 'you wrote in it', 'placed:you': 'you placed it', 'placed:step': 'the sort placed it', rest: 'no project took it' };
 function mailShownWhy(x, p) {
   if (x.rule) return `rule: ${ruleWords(x.rule)}${x.rule.by && x.rule.by !== 'you' ? ` <span class="mu">(made by ${esc(x.rule.by)})</span>` : ''} · <a href="${settingsTab('mail')}" class="mu">Edit rules</a>`;
   if (x.why === 'placed:step' && p.why) return `the sort placed it: ${esc(p.why)}`;
   return esc(MAIL_PLACED_WHY[x.why] || x.why);
 }
+const mailAt = (p) => p.chat ? p.to : (p.at || p.to);
+/* The head's chip: where it shows */
+function mailPlacedChip(c) {
+  const p = c.placed;
+  if (!p || !p.choices.length) return '';
+  const at = mailAt(p), names = at.map((id) => (p.choices.find((x) => x.id === id) || { name: id }).name);
+  const label = names.length ? names.join(', ') : 'Zero';
+  return `<button class="mailhchip ${p.question ? 'ask' : ''}" id="mailwhere" aria-haspopup="dialog" title="${p.question ? 'Where does this go? ' + esc(p.question) : 'Where it shows, and why'}">${esc(label)}${ICON.filter}</button>`;
+}
 function mailPlaced(c) {
   const p = c.placed;
   if (!p || !p.choices.length) return '';
-  const at = p.chat ? p.to : (p.at || p.to);
+  const at = mailAt(p);
   const names = (ids) => ids.map((id) => (p.choices.find((x) => x.id === id) || { name: id }).name).join(', ');
   const it = `the latest exchange (${p.messages} message${p.messages === 1 ? '' : 's'})`;  // a chat: placed message by message (chats.py)
   const chat = p.by === 'you' ? `You placed ${it} in ${names(p.to) || 'none of your projects'}.`
@@ -319,59 +329,60 @@ function mailPlaced(c) {
     <div class="inline mailchips"><span class="mu">${p.chat ? 'This exchange goes in' : 'Goes in'}</span>${p.choices.map((x) => `<button class="pill ${at.includes(x.id) ? 'on' : ''}" data-place="${esc(x.id)}" aria-pressed="${at.includes(x.id)}" title="${at.includes(x.id) ? 'Take it out of' : 'Put it in'} ${esc(x.name)}">${esc(x.name)}</button>`).join('')}
       ${p.by === 'step' && !p.question ? '<button data-placed="right" title="The sort was right: keep it there">Right</button>' : ''}<span class="mu">${at.length ? '' : 'In no project: Zero keeps it.'}</span></div></div>`;
 }
-function mailPlacedWire(c) {
-  const box = $('#main .mailplaced');
-  if (!box) return;
-  const p = c.placed, at = p.chat ? p.to : (p.at || p.to);
+/* A small modal of the mail page: Escape or a click beside it closes it, `onclose` first. */
+function mailModal(id, title, inner, onclose) {
+  const box = overlay(id, { cls: 'mailmodal' });
+  box.innerHTML = `<div class="mailsheet small" role="dialog" aria-modal="true" aria-labelledby="${id}t"><h2 id="${id}t">${esc(title)}</h2>${inner}</div>`;
+  if (!box.wired) {
+    box.wired = true;
+    box.shut = () => { box.onshut?.(); box.remove(); };
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); box.shut(); } });
+    box.addEventListener('click', (e) => { if (e.target === box) box.shut(); });
+    addEventListener('hashchange', () => box.isConnected && box.shut(), { once: true });   /* the page left: the modal with it */
+  }
+  box.onshut = onclose;
+  return box;
+}
+/* Opened from the chip; drawn again by mail() after each change while it is open */
+function mailPlacedOpen(c) {
+  const box = mailModal('mailwheremodal', 'Where it shows', mailPlaced(c));
+  const p = c.placed, at = mailAt(p);
   const send = (to) => guard(async () => {
     await api(`/ws/${S.route.wid}/routing`, 'POST', { account: p.account, conversation: p.conversation, to });
-    if (S.route.wid !== 'zero' && !to.includes(S.route.wid)) { go(base()); return; }  // taken out of the workspace on screen
+    if (S.route.wid !== 'zero' && !to.includes(S.route.wid)) { box.shut(); go(base()); return; }  // taken out of the workspace on screen
     await mail(true);
   });
   box.querySelector('[data-placed=right]')?.addEventListener('click', () => send(p.to));
   box.querySelectorAll('[data-place]').forEach((b) => { b.onclick = () => send(at.includes(b.dataset.place) ? at.filter((w) => w !== b.dataset.place) : [...at, b.dataset.place]); });
+  (box.querySelector('[data-place]') || box.querySelector('button'))?.focus();
 }
 
-/* Its panel by priority (mailprio.py), with why Zero put it there. One chip, the panel it is in; a click opens the
-   others. Once moved, a box asks why for 10 seconds, the owner's words a lesson for Zero's next sort: clicking in it,
-   typing or hovering it starts the 10 seconds again and holds them, which run again 1 second after the owner leaves it
-   (blur, the pointer out, no key). Its time up, what was written goes (Enter sends it now, Escape drops it). */
+/* Its panel by priority (mailprio.py). In the head, a chip names the panel it is in, with a sort icon; a click opens a
+   modal: why Zero put it there and the panels to move it to. Once moved, a box asks why for 10 seconds, the owner's words
+   a lesson for Zero's next sort: clicking in it, typing or hovering it starts the 10 seconds again and holds them, which
+   run again 1 second after the owner leaves it (blur, the pointer out, no key). Its time up, or the modal closed, what was
+   written goes (Enter sends it now, Escape drops it). */
 const PRIO_WHY = 10000, PRIO_IDLE = 1000;
-function mailPrio(c) {
+function mailPrioChip(c) {
   const p = c.prio;
   if (!p || c.session) return '';
-  return `<div class="mailplaced mailprio"><div class="inline"><span class="mailpriosaid">${esc(mailPrioSaid(p))}</span>
-    <span class="mailpriopick"><button class="pill on" id="mailpriochip" aria-haspopup="menu" aria-expanded="false">${esc(mailPrioName(p.cat))} <span aria-hidden="true">▾</span></button>
-      <div class="menu" role="menu" aria-label="Move to" hidden>${p.panels.map((k) => `<button role="menuitemradio" aria-checked="${k === p.cat}" data-prio="${esc(k)}">${esc(mailPrioName(k))}</button>`).join('')}</div></span>
-    <span class="mu mailpriobecause">${p.by !== 'you' && p.why ? esc(p.why) : ''}</span></div>
+  return `<button class="mailhchip" id="mailprio" aria-haspopup="dialog" title="${esc(mailPrioSaid(p))} ${esc(mailPrioName(p.cat))}: move it">${esc(mailPrioName(p.cat))}${ICON.sort}</button>`;
+}
+function mailPrio(p) {
+  return `<div class="mailprio"><div class="mu mailpriosaid">${esc(mailPrioSaid(p))}${p.by !== 'you' && p.why ? `: ${esc(p.why)}` : ''}</div>
+    <div class="mailpriolist" role="radiogroup" aria-label="Move to">${p.panels.map((k) => `<button role="radio" aria-checked="${k === p.cat}" data-prio="${esc(k)}">${esc(mailPrioName(k))}</button>`).join('')}</div>
     <div class="mailpriowhy" hidden><input type="text" id="mailpriowhy" placeholder="Why? A few words, Zero learns from them" aria-label="Why it goes there"><i class="mailpriobar"></i></div></div>`;
 }
 const mailPrioName = (k) => k === 'other' ? 'Not sorted' : (INBOX_PANELS.find(([x]) => x === k) || [k, k])[1];
 function mailPrioSaid(p) {
-  return p.cat === 'other' ? 'Not sorted by priority yet. Move to' : p.by === 'you' ? 'You put it in' : 'Zero put it in';
+  return p.cat === 'other' ? 'Not sorted by priority yet' : p.by === 'you' ? 'You put it in' : 'Zero put it in';
 }
-function mailPrioWire(c) {
-  const box = $('#main .mailprio');
-  if (!box) return;
-  const chip = box.querySelector('#mailpriochip'), menu = box.querySelector('.menu');
-  const why = box.querySelector('.mailpriowhy'), input = why.querySelector('input'), bar = why.querySelector('.mailpriobar');
+function mailPrioOpen(c) {
+  const p = c.prio;
   const at = `/ws/${S.route.wid}/mail/${encodeURIComponent(c.key || S.route.arg)}/prio`;
-  let cat = c.prio.cat, idle = 0, end = 0;
-  const open = (on) => {
-    menu.hidden = !on;
-    chip.setAttribute('aria-expanded', on);
-    if (on) (menu.querySelector('[aria-checked=true]') || menu.querySelector('button')).focus();
-  };
-  chip.onclick = () => open(menu.hidden);
-  const away = (e) => { if (!box.isConnected) document.removeEventListener('click', away); else if (!e.target.closest('.mailpriopick')) open(false); };
-  document.addEventListener('click', away);
-  menu.addEventListener('keydown', (e) => {
-    const items = [...menu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
-    if (e.key === 'Escape') { e.stopPropagation(); open(false); chip.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
-    }
-  });
+  let idle = 0, end = 0;
+  const box = mailModal('mailpriomodal', 'Priority', mailPrio(p), () => done());
+  const why = box.querySelector('.mailpriowhy'), input = why.querySelector('input'), bar = why.querySelector('.mailpriobar');
   // The 10 seconds: held while the owner is in the box, run again a second after they leave it
   const hold = () => {
     clearTimeout(idle); clearTimeout(end);
@@ -382,35 +393,36 @@ function mailPrioWire(c) {
     idle = setTimeout(() => {
       void bar.offsetWidth;  // the full bar drawn before it shrinks
       bar.style.transition = `transform ${PRIO_WHY}ms linear`; bar.style.transform = 'scaleX(0)';
-      end = setTimeout(done, PRIO_WHY);
+      end = setTimeout(() => box.shut(), PRIO_WHY);
     }, PRIO_IDLE);
   };
-  const done = (send = true) => {
+  function done(send = true) {
     hold();
     const text = input.value.trim();
     why.hidden = true; input.value = '';
-    if (send && text && box.isConnected) guard(() => api(at, 'POST', { panel: cat, text }));
-  };
-  menu.querySelectorAll('[data-prio]').forEach((b) => {
+    if (send && text) guard(() => api(at, 'POST', { panel: p.cat, text }));
+  }
+  box.querySelectorAll('[data-prio]').forEach((b) => {
     b.onclick = () => guard(async () => {
-      open(false);
-      if (b.dataset.prio === cat) return;
+      if (b.dataset.prio === p.cat) return;
       if (!why.hidden) done();  // a why written for the move before goes with it
       await api(at, 'POST', { panel: b.dataset.prio });
-      cat = b.dataset.prio;
-      menu.querySelectorAll('[data-prio]').forEach((x) => x.setAttribute('aria-checked', x.dataset.prio === cat));
-      chip.firstChild.textContent = mailPrioName(cat) + ' ';
-      box.querySelector('.mailpriosaid').textContent = mailPrioSaid({ cat, by: 'you' });
-      box.querySelector('.mailpriobecause').textContent = '';
+      Object.assign(p, { cat: b.dataset.prio, by: 'you', why: '' });
+      box.querySelectorAll('[data-prio]').forEach((x) => x.setAttribute('aria-checked', x.dataset.prio === p.cat));
+      box.querySelector('.mailpriosaid').textContent = mailPrioSaid(p);
+      const chip = $('#mailprio');
+      if (chip) { chip.innerHTML = esc(mailPrioName(p.cat)) + ICON.sort; chip.title = `${mailPrioSaid(p)} ${mailPrioName(p.cat)}: move it`; }
       why.hidden = false;
+      input.focus();
       run();
     });
   });
   ['focus', 'pointerdown', 'input', 'pointerenter'].forEach((ev) => input.addEventListener(ev, run));
   ['blur', 'pointerleave'].forEach((ev) => input.addEventListener(ev, run));
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); done(); } else if (e.key === 'Escape') { e.stopPropagation(); done(false); }
+    if (e.key === 'Enter') { e.preventDefault(); box.shut(); } else if (e.key === 'Escape') { e.preventDefault(); done(false); box.shut(); }
   });
+  (box.querySelector('[aria-checked=true]') || box.querySelector('[data-prio]'))?.focus();
 }
 
 /* A conversation, opened like a thread. The box below starts a thread with the agent about it. */
@@ -424,17 +436,15 @@ async function mail(fresh) {
   const who = mailPeople(c.messages);
   const names = who.length ? who.slice(0, 2).map((p) => p.name || p.address).join(', ') + (who.length > 2 ? ` and ${who.length - 2} more` : '') : 'You';
   $('#main').innerHTML = `<div class="page">
-    <div class="head" style="padding-bottom:44px"><div class="inline"><button data-go="${base()}" data-layer="ctrl" data-key="c">Back to ${esc(ws().name)}</button></div>
+    <div class="head" style="padding-bottom:44px"><div class="inline mailhead"><button class="icon back" data-go="${base()}" data-back data-layer="ctrl" data-key="Backspace" title="Back to ${esc(ws().name)}" aria-label="Back to ${esc(ws().name)}">${ICON.back}</button>${mailPlacedChip(c)}${mailPrioChip(c)}</div>
       <div class="inline"><button id="mailarchive" data-layer="ctrl" data-key="i" title="${c.session ? (c.archived ? 'Back to the inbox, here only' : `Archive here only: Swim does not change ${mailService(last)}`) : `${c.archived ? 'Back to the inbox, here and' : 'Archive here and'} in ${mailService(last)}`}">${c.archived ? 'Move to inbox' : 'Archive'}</button>
       ${S.route.wid === 'zero' ? '<button id="mailoutbtn" title="Keep mail like this out of Zero from now on">Filter out</button>' : ''}
       ${c.url ? `<a class="pill" href="${esc(c.url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center">Open in ${mailService(last)}</a>` : ''}</div></div>
     <div class="cols"><div class="conv">
-      <div class="tbar" id="tbar">${floatBar({ title: c.subject, faces: who.map((p) => mailFace(p, 20)), most: 2, actions: mailActions(c) })}</div>
+      <div class="tbar" id="tbar">${floatBar({ title: c.subject, back: { go: base(), name: ws().name }, faces: who.map((p) => mailFace(p, 20)), most: 2, actions: mailActions(c) })}</div>
       <h1 class="title-edit" id="mailsubj" style="margin:0">${esc(c.subject)}</h1>
       <div class="mu with mailwith"><span class="faces">${who.slice(0, 2).map((p) => mailFace(p, 20)).join('')}</span>
         <span>${esc(names)}, ${c.messages.length} message${c.messages.length === 1 ? '' : 's'}</span>${mailActions(c, false)}</div>
-      ${mailPlaced(c)}
-      ${mailPrio(c)}
       <div id="mailout"></div>
       <div class="msgs mailmsgs">${c.messages.map((m, i) => mailMessage(m, i === c.messages.length - 1, i === c.messages.length - 1)).join('')}</div>
       ${c.session ? mailDraftBar(c, last) : mailReplyBar(c)}
@@ -445,8 +455,9 @@ async function mail(fresh) {
   mailAllShow(root);
   floatWatch($('#tbar'), $('#mailsubj'));
   if (c.session) mailDraftWire(c, last); else mailReplyWire(c);
-  mailPlacedWire(c);
-  mailPrioWire(c);
+  $('#mailwhere')?.addEventListener('click', () => mailPlacedOpen(c));
+  $('#mailprio')?.addEventListener('click', () => mailPrioOpen(c));
+  if ($('#mailwheremodal')) mailPlacedOpen(c);   /* open while a chip in it was clicked: drawn again with what changed */
   if ($('#mailoutbtn')) $('#mailoutbtn').onclick = () => mailOut($('#mailout'), c.key, () => go(base()));
   $('#main .conv').addEventListener('click', (e) => {
     if (e.target.closest('[data-mailall]')) mailAll(root);

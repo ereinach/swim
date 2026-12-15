@@ -21,7 +21,7 @@
 .dayweek { display: flex; align-items: center; gap: 10px; }
 .dayweek label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
 .dayweek b { font-weight: 600; }
-.daygroup.done .dayweek label b, .dayweekdone { text-decoration: line-through; color: var(--mu); }
+.daygroup.done .dayweek label b { text-decoration: line-through; color: var(--mu); }
 .dayweekdo { display: inline-flex; gap: 2px; opacity: 0; }
 .dayweek:hover .dayweekdo, .dayweekdo:focus-within { opacity: 1; }
 .dayweekdo button { width: 24px; height: 24px; border-radius: 6px; color: var(--mu); }

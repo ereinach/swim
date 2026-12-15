@@ -140,7 +140,7 @@ async function person(pid) {
   $('#main').innerHTML = `<div class="page stack" style="max-width:820px">
     <div class="head" style="padding-bottom:0;align-items:flex-start">
       <div><h1>${esc(p.name)}</h1>${sub ? `<div class="mu" style="padding-top:6px">${esc(sub)}</div>` : ''}</div>
-      <div class="inline"><button data-go="${base()}/people" data-layer="ctrl" data-key="c">All people</button><button id="ptalk" data-layer="ctrl" data-key="t">Talk about them</button><button class="adv hard" id="pdel">Delete</button><button class="pill" id="pedit" data-layer="ctrl" data-key="e">Edit</button></div>
+      <div class="inline"><button data-go="${base()}/people" data-layer="ctrl" data-key="c">All people</button><button id="ptalk" data-layer="ctrl" data-key="k">Talk about them</button><button class="adv hard" id="pdel">Delete</button><button class="pill" id="pedit" data-layer="ctrl" data-key="e">Edit</button></div>
     </div>
     <div class="inline" style="padding:8px 0"><span class="${isDue(p) ? 'on' : 'mu'}">${p.last ? 'Last contact ' + ago(p.last) : 'No contact logged yet'}${isDue(p) ? ' · time to get in touch' : p.due_in != null ? ` · next in ${p.due_in} days` : ''}</span>
       <select class="field" id="pevery" aria-label="Keep in touch" style="flex:0 0 190px">${cadence.map(([d, label]) => `<option value="${d}" ${d === p.every ? 'selected' : ''}>${label}</option>`).join('')}</select></div>

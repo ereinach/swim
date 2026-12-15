@@ -437,13 +437,19 @@ def _week_ws(text: str, names: dict[str, str]) -> str:
     return ""
 
 
-def _homes(day: date) -> dict[str, str]:
-    """The goal of the week each workspace's todos go under when their line names none: the first open goal of the
-    week whose text names that workspace with `#`. `{workspace: goal id}`."""
+def _ws_names() -> dict[str, str]:
+    """Every workspace by its slug and its name, lowercased: `{word: workspace id}`."""
     names = {}
     for w in store.workspaces():
         names[w["id"].lower()] = w["id"]
         names.setdefault(" ".join(str(w.get("name") or "").split()).lower(), w["id"])
+    return names
+
+
+def _homes(day: date) -> dict[str, str]:
+    """The goal of the week each workspace's todos go under when their line names none: the first open goal of the
+    week whose text names that workspace with `#`. `{workspace: goal id}`."""
+    names = _ws_names()
     out = {}
     for k in week_goals(day):
         wid = _week_ws(k["text"], names) if not k.get("done") else ""
@@ -510,7 +516,9 @@ def week_view(now: datetime | None = None) -> dict:
     """This week as the page shows it: its goals, and, while it has none, the ones last week left open (`left`)."""
     now = _now(now)
     goals = week_goals(now.date())
-    left = [] if goals else [g["text"] for g in week_goals(now.date() - timedelta(days=7)) if not g["done"]]
+    left = [] if goals else [g["text"] for g in week_goals(now.date() - timedelta(days=7)) if not g.get("done")]
+    names = _ws_names() if goals else {}
+    goals = [{**g, "workspace": _week_ws(g["text"], names)} for g in goals]  # the workspace its `#` names, or ""
     return {"week": week_key(now.date()), "goals": goals, "left": left}
 
 

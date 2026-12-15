@@ -138,7 +138,8 @@ def _entry(ws: dict) -> dict:
 
 def _quick(ws: dict) -> dict:
     """What a workspace's entry holds that may change with no announcement, cheap enough to make at every answer."""
-    return {"browser": pilot.held(ws["id"]),  # the thread driving its browser: the projector leaves it be
+    return {"browsing": pilot.browsing(ws["id"]),  # the threads whose agent is at work in its own pane
+            "browser": pilot.held(ws["id"]),  # the thread driving its browser: the projector leaves it be
             "shortcuts": terminal.shortcuts(ws), "terminals": terminal.listing(ws["id"]),
             "git": store.git_info(ws["path"])}
 

@@ -119,3 +119,21 @@ def test_alerts_api(home):
 def test_agents_are_told_where_events_go(home):
     p = agent.system_prompt(store.workspace("zero"), 4747)
     assert "## Calendar" in p and "records/event" in p and "nowhere else" in p and "due" in p
+
+
+def test_an_agents_event_with_no_alert_still_fires_at_its_start(home, monkeypatch):
+    """An alert is the owner's notification: an agent's event (one date or a series) runs at its start without one."""
+    started = []
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: started.append(tid))
+    monkeypatch.setattr(store, "now", lambda: at("2026-11-14T09:00").isoformat(timespec="seconds"))
+    t = store.create_thread("zero", "Triage")
+    records.create("zero", "event", {"title": "Once", "start": "2026-11-14T10:00", "owner": "agent", "alert": None,
+                                     "thread": t["id"]})
+    records.create("zero", "event", {"title": "Daily", "start": "2026-11-14T18:00", "owner": "agent", "alert": None,
+                                         "rrule": "FREQ=DAILY;COUNT=3", "thread": t["id"]})
+    assert clock.tick(at("2026-11-14T09:59")) == 0
+    assert clock.tick(at("2026-11-14T10:00")) == 1
+    assert clock.tick(at("2026-11-14T18:00")) == 1
+    assert clock.tick(at("2026-11-14T18:01")) == 0
+    records.create("zero", "event", {"title": "Mine", "start": "2026-11-14T19:00", "alert": None})
+    assert clock.tick(at("2026-11-14T19:05")) == 0  # the owner's own event with no alert stays quiet

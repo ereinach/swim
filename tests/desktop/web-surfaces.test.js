@@ -18,8 +18,8 @@ const page = {
   A2UI: { basicCatalog: { id: 'basic' } },
 };
 vm.createContext(page);
-vm.runInContext(fs.readFileSync(path.join(web, 'a2ui.js'), 'utf8') + '\nthis.questionsLook = questionsLook;\nthis.fns = { surfaceCard, surfaceSlot, surfaceText, surfaceDraft, surfaceMd, surfaceWire, compareData, SURFACE_OF };', page);
-const { surfaceCard, surfaceSlot, surfaceText, surfaceDraft, surfaceMd, surfaceWire, compareData, SURFACE_OF } = page.fns;
+vm.runInContext(fs.readFileSync(path.join(web, 'a2ui.js'), 'utf8') + '\nthis.questionsLook = questionsLook;\nthis.fns = { surfaceCard, surfaceSlot, surfaceText, surfaceDraft, surfaceMd, compareData, SURFACE_OF };', page);
+const { surfaceCard, surfaceSlot, surfaceText, surfaceDraft, surfaceMd, compareData, SURFACE_OF } = page.fns;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 test('a click says the action\'s words, its name and each value it carries', () => {
@@ -50,14 +50,6 @@ test('a reply being written does not show the text a surface is made of', () => 
 test('one plain line stays a line; more is drawn as a reply', () => {
   assert.equal(surfaceMd('Send the quote'), 'Send the quote');
   assert.equal(surfaceMd('One.\n\nTwo.'), '<p>One.</p><p>Two.</p>');
-});
-
-test('a component\'s own keys are handed to the renderer as it reads them, and the message is left as written', () => {
-  const checks = [{ condition: { '@call': 'required', args: { value: { '@path': '/a' } } }, message: 'Required.' }];
-  const sent = [{ version: '1.0', createSurface: { surfaceId: 'main', components: [{ id: 'root', component: 'TextField', label: 'A', value: { '@path': '/a' }, '@checks': checks }] } }];
-  const drawn = surfaceWire(sent)[0].createSurface.components[0];
-  assert.deepEqual(JSON.parse(JSON.stringify(drawn)), { id: 'root', component: 'TextField', label: 'A', value: { '@path': '/a' }, checks });
-  assert.ok('@checks' in sent[0].createSurface.components[0]);
 });
 
 test('questions are a surface: options to pick, a field for another answer, tabs when several, one button', () => {

@@ -64,6 +64,14 @@ def test_a_workspace_reads_its_own_sources_and_the_calls_sent_to_it(home):
     assert got["open"] == {"workspace": "zero", "thread": t["id"]}
 
 
+def test_a_queued_message_is_not_read_before_its_turn(home):
+    t = store.create_thread("shop", "Demo")
+    store.add_message("shop", t["id"], "Main", "agent", "Working on it.")
+    store.add_message("shop", t["id"], "You", "user", "Then check the scans for tomorrow.", pending=True)
+    got = sources.read("shop", f"swim:thread/shop/{t['id']}")
+    assert "scans" not in got["text"] and got["text"].endswith(sources.QUEUED) and got["parts"] == 3
+
+
 def test_a_document_is_read_whole_or_by_paragraph_and_broken_pointers_are_found(home):
     store.write_knowledge("shop", "vision.md", "# Vision\n\nWeb first.\n\nMCP later.")
     assert sources.read("shop", "swim:doc/shop/vision.md")["text"].startswith("# Vision")

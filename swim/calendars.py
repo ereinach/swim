@@ -37,7 +37,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import composio, health, mailboxes, records, rrule, store
+from . import agents, composio, health, mailboxes, records, rrule, store
 
 APP = "googlecalendar"
 EVERY = 900  # seconds an account's events are kept before they are fetched again
@@ -416,7 +416,7 @@ def _overlaps(start: str, end: str | None, lo: datetime, hi: datetime) -> bool:
 
 def _swim(wid: str, lo: datetime, hi: datetime) -> list[dict]:
     """Swim's own events of a workspace in the range: each one alone, and each date of a series."""
-    out = []
+    out, ledger, names = [], store.read_json(store.state_dir(wid) / "runs" / "calendar.json") or {}, {}
     rows = records.find(wid, "event")
     edited = {(r["fields"]["series"], r["fields"]["occurrence"]): r for r in rows if r["fields"]["series"]}
     often = {r["id"] for r in rows if r["fields"]["rrule"] and rrule.parse(r["fields"]["rrule"])["freq"] in ("MINUTELY", "HOURLY")}
@@ -425,7 +425,7 @@ def _swim(wid: str, lo: datetime, hi: datetime) -> list[dict]:
         if f["cancelled"] or f["series"] in often:  # a date of a series within the day is in its line of the day
             continue
         if f["rrule"] and rrule.parse(f["rrule"])["freq"] in ("MINUTELY", "HOURLY"):
-            out += _often(wid, r, f, lo, hi)
+            out += [x | _ran(wid, r, f, ledger, names) for x in _often(wid, r, f, lo, hi)]
         elif f["rrule"]:
             span = (_at(f["end"]) - _at(f["start"])) if f["end"] else None
             for d in rrule.dates(rrule.parse(f["rrule"]), f["start"], after=(lo - timedelta(seconds=1)).replace(tzinfo=None),
@@ -434,10 +434,28 @@ def _swim(wid: str, lo: datetime, hi: datetime) -> list[dict]:
                 if (r["id"], occ) in edited or d >= hi.replace(tzinfo=None):
                     continue
                 end = rrule.write(d + span, f["end"]) if span else None
-                out.append(_face(wid, r, f | {"start": occ, "end": end}, occ))
+                out.append(_face(wid, r, f | {"start": occ, "end": end}, occ) | _ran(wid, r, f, ledger, names))
         elif _overlaps(f["start"], f["end"], lo, hi):
-            out.append(_face(wid, r, f, f["occurrence"] or ""))
+            out.append(_face(wid, r, f, f["occurrence"] or "") | _ran(wid, r, f, ledger, names))
     return out
+
+
+def _ran(wid: str, r: dict, f: dict, ledger: dict, names: dict) -> dict:
+    """For an agent's event: which agent runs it (`who`: a specialist's name, else Main) and when it last ran (`ran`,
+    from the clock's ledger; "" never), so the Agents view says what works and what never fired."""
+    if f["owner"] != "agent":
+        return {}
+    aid = f["agent"] or ""
+    if aid not in names:
+        try:
+            names[aid] = agents.get(wid, aid)["name"] if aid else "Main"
+        except (KeyError, ValueError):
+            names[aid] = aid
+    seen = ledger.get(f"series:{r['id']}") if f["rrule"] else ledger.get(r["id"])
+    ran = (seen or {}).get("last") or ("" if (seen or {}).get("skipped") else (seen or {}).get("fired", ""))
+    if f["series"] and not ran:
+        ran = (ledger.get(f"series:{f['series']}") or {}).get("last", "")
+    return {"who": names[aid], "ran": ran}
 
 
 def _often(wid: str, r: dict, f: dict, lo: datetime, hi: datetime) -> list[dict]:

@@ -3,7 +3,7 @@
 /* ---------------------------------------------------------------- thread */
 function newThread() {
   const parent = S.route.arg;
-  $('#main').innerHTML = `<div class="page"><div class="head"><button data-go="${base()}${parent ? '/t/' + parent : ''}" data-layer="ctrl" data-key="c">Back to ${parent ? 'the thread' : esc(ws().name)}</button></div>
+  $('#main').innerHTML = `<div class="page"><div class="head"><button data-go="${base()}${parent ? '/t/' + parent : ''}" data-back data-layer="ctrl" data-key="Backspace">Back to ${parent ? 'the thread' : esc(ws().name)}</button></div>
     <div class="conv"><h1>${parent ? 'New sub-thread' : 'New thread'}</h1><div class="mu" style="padding:12px 0 40px">${parent ? 'It starts from the work of the thread it comes from, on its own branch, and merges back into it. It is with the same agent.' : '<div id="withwho"></div>'}</div></div></div>`;   /* the message is typed in the chat part of the bottom panel */
   if (!parent) guard(agentPicker);   /* the main agent, or one of the specialists (agents.js) */
 }
@@ -35,9 +35,13 @@ function message(t, m, i, last) {
     <div class="body">${md(m.text)}</div>${blockCard(t, m, i)}${projected(t, m)}${consultedBlock(m)}${(m.learned || []).length && t.agent_id ? `<div class="learned cond">${esc(m.who)} updated <a href="${base()}/agents/${esc(t.agent_id)}" title="See what it changed, or undo it">${esc(m.learned.slice(0, 4).join(', '))}${m.learned.length > 4 ? ` and ${m.learned.length - 4} more` : ''}</a></div>` : ''}${typeof replyActs === 'function' && m.text ? replyActs(i) : ''}</div>`;   /* reply.js */
 }
 /* A thin line where the day changes, with that day beside it. */
+/* Today and yesterday by name ("Today, December 14"), an older day by its weekday ("Thursday, December 10"). */
 function daySep(iso) {
-  const d = new Date(iso), year = d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
-  return `<div class="daysep" role="separator"><span>${esc(d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...year }))}</span></div>`;
+  const d = new Date(iso), now = new Date(), year = d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' };
+  const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  const date = d.toLocaleDateString([], { day: 'numeric', month: 'long', ...year });
+  const label = days === 0 ? `Today, ${date}` : days === 1 ? `Yesterday, ${date}` : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...year });
+  return `<div class="daysep" role="separator"><span>${esc(label)}</span></div>`;
 }
 function threadParts(t) {
   const who = t.who || agentName();   /* the agent the thread is with */
@@ -133,10 +137,11 @@ function threadDrawn(t) {
 }
 /* The floating bar of any conversation (an agent's thread, a mail conversation): once its title has scrolled away, a
    small bar holds the top of it. `list` starts it with the thread list's toggle (shown while the list is closed),
-   `faces` are who is in it, at most `most` of them and "+N" for the rest, `actions` its icon buttons. */
-function floatBar({ title, faces = [], most = 4, actions = '', list = false }) {
+   `back` ({ go, name }) a back icon left of the title, `faces` are who is in it, at most `most` of them and "+N" for the
+   rest, `actions` its icon buttons. */
+function floatBar({ title, faces = [], most = 4, actions = '', list = false, back = null }) {
   const more = faces.length - most;
-  return `${list ? `<button class="icon tbtlist" data-tlist title="Show the threads" aria-label="Show the threads">${ICON.list}</button>` : ''}<span class="nm">${esc(title)}</span>
+  return `${list ? `<button class="icon tbtlist" data-tlist title="Show the threads" aria-label="Show the threads">${ICON.list}</button>` : ''}${back ? `<button class="icon tbback" data-go="${esc(back.go)}" title="Back to ${esc(back.name)}" aria-label="Back to ${esc(back.name)}">${ICON.back}</button>` : ''}<span class="nm">${esc(title)}</span>
     <span class="faces">${faces.slice(0, more > 0 ? most : faces.length).join('')}${more > 0 ? `<span class="more mu" title="${more} more">+${more}</span>` : ''}</span>${actions}`;
 }
 /* Shows the bar once `title` has scrolled out of #main, above it. */
@@ -147,7 +152,7 @@ function floatWatch(bar, title) {
 /* An agent's thread: its title, the agents in it, splitting off a sub-thread, archiving and the Merge button. */
 function topBar(t) {
   const names = [...new Set([t.who || agentName(), ...t.messages.filter((m) => m.role !== 'user').map((m) => m.who)])];
-  return floatBar({ title: t.title, list: true, faces: names.map((n) => `<span title="${esc(n)}" aria-label="${esc(n)}">${Life.face(n, { size: 18 })}</span>`),
+  return floatBar({ title: t.title, list: true, back: { go: home(), name: seated().name }, faces: names.map((n) => `<span title="${esc(n)}" aria-label="${esc(n)}">${Life.face(n, { size: 18 })}</span>`),
     actions: `<button class="icon" data-go="${base()}/new/${t.id}" title="Split off a sub-thread" aria-label="Split off a sub-thread">${ICON.split}</button>
     <button class="icon" data-archive title="${t.archived ? 'Move to inbox' : 'Archive'}" aria-label="${t.archived ? 'Move to inbox' : 'Archive'}">${ICON.archive}</button>${mergeButton(t)}` });
 }
@@ -180,7 +185,8 @@ function mergeFloat(t) {
   const b = mergeButton(t);
   return b && `<span>${t.work.ahead} commit${t.work.ahead === 1 ? '' : 's'} to merge</span>${b}`;
 }
-/* The thread's branch: what waits to be merged and where, its parent and its sub-threads. */
+/* The thread's branch: what waits to be merged and where, its parent and its sub-threads. Splitting off a sub-thread is
+   the icon beside Archive (and in the top bar once scrolled). */
 function workLine(t) {
   const w = t.work, link = (x) => `<button class="link" data-go="${base()}/t/${x.id}">${esc(x.title)}</button>`;
   const lines = [];
@@ -195,7 +201,6 @@ function workLine(t) {
     lines.push(`<span>Branch <code>${esc(w.branch)}</code>, ${state}</span>`);
   }
   if ((t.children || []).length) lines.push(`<span>Sub-threads: ${t.children.map(link).join(', ')}</span>`);
-  lines.push(`<button data-go="${base()}/new/${t.id}">Split off a sub-thread</button>`);
   return lines.map((l) => `<div class="inline">${l}</div>`).join('');
 }
 async function thread(fresh, given) {   /* given: the thread as the page holds it, changed by what its turn said (pulse.js) */
@@ -210,7 +215,7 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
     S.last = '';   /* the page is drawn anew: a refresh that ran while it loaded must not pass for it, or the messages stay empty */
     $('#main').innerHTML = `<div class="tpage ${S.tlist ? 'listed' : ''}"><nav class="tlist" id="tlist" aria-label="Threads in ${esc(seated().name)}"><div class="tlhead"><span class="inline"><span class="tlslot"></span><button class="icon" data-go="${home()}" aria-label="Home of ${esc(seated().name)}" title="Home">${ICON.home}</button></span>
         <span class="seg" role="group" aria-label="Which threads"><button data-tall="0" aria-pressed="${!S.tall}" title="Working, waiting on you, unread, or touched in the last two days">Recent</button><button data-tall="1" aria-pressed="${S.tall}" title="The 20 most recent">All</button></span></div><input class="field tlsearch" id="tlq" type="search" placeholder="Search threads" aria-label="Search threads" autocomplete="off" spellcheck="false"><div id="tlrows"></div></nav><div class="page">
-      <div class="head" style="padding-bottom:44px"><div class="inline"><span class="tlslot"><button class="icon" id="tlisttoggle" aria-pressed="${S.tlist}" aria-label="${S.tlist ? 'Hide' : 'Show'} the threads" data-layer="ctrl" data-key="t" data-label="Threads">${ICON.list}</button></span><button class="back" data-go="${home()}" data-layer="ctrl" data-key="c" aria-label="Back to ${esc(seated().name)}">${ICON.back}<span>${esc(seated().name)}</span></button></div><button class="archivebtn" id="archive" data-layer="ctrl" data-key="i"></button></div>
+      <div class="head" style="padding-bottom:44px"><div class="inline"><span class="tlslot"><button class="icon" id="tlisttoggle" aria-pressed="${S.tlist}" aria-label="${S.tlist ? 'Hide' : 'Show'} the threads" data-layer="ctrl" data-key="l" data-label="Threads">${ICON.list}</button></span><button class="back" data-go="${home()}" data-back data-layer="ctrl" data-key="Backspace" aria-label="Back to ${esc(seated().name)}">${ICON.back}<span>${esc(seated().name)}</span></button></div><span class="inline headacts"><button class="icon" id="splitoff" title="Split off a sub-thread: a thread of its own that starts from this one's work and merges back into it" aria-label="Split off a sub-thread">${ICON.split}</button><button class="archivebtn" id="archive" data-layer="ctrl" data-key="i"></button></span></div>
       <div class="cols"><div class="conv">
         <div class="tbar" id="tbar"></div>
         <input class="title-edit" id="title" aria-label="Thread title">
@@ -245,6 +250,7 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
     const withWho = `<a href="${base()}/agents${t.agent_id ? '/' + esc(t.agent_id) : ''}">${Life.face(t.who || agentName(), { size: 20 })}${esc(t.who || agentName())}</a>`;
     $('#with').innerHTML = acrossWith(t, withWho) || `You and ${withWho}.`;   /* a thread Zero started says so, and where it is kept (across.js) */
     $('#title').onchange = () => guard(() => api(path, 'PATCH', { title: $('#title').value }));
+    $('#splitoff').onclick = () => go(`${base()}/new/${S.thread.id}`);   /* the thread on screen, whichever it is now */
     $('#archive').onclick = () => guard(async () => {
       if (S.thread.archived) await api(path, 'PATCH', { archived: false });
       else if (!await archiveThread(S.route.wid, S.thread)) return;   /* work not merged: the owner chose to keep the thread */
@@ -358,7 +364,7 @@ async function threadList() {
     /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Noctambulist's countdown (archive.js) */
     return archLine(t, row);
   }).join('') || `<div class="mu label">${q ? 'No thread matches.' : 'No recent thread.'}</div>`}
-  <button class="trow new" data-go="${home()}/new"><span class="mark">+</span><span class="nm">New thread</span></button>`;
+  <button class="trow new" data-go="${home()}/new"><span class="mark">+</span><span class="nm">New thread</span></button>`;   /* sticky: always at the bottom of the list (thread.css) */
   if (box.dataset.html === html) return;
   box.innerHTML = html; box.dataset.html = html;
   box.onclick = (e) => {

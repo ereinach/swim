@@ -148,8 +148,8 @@ Code: `swim/blocks.py`, `swim/cards.py`, `swim/compose.py`, `swim/surfaces.py`, 
 **The panel beside the conversation, where the work is shown.** An agent projects what it made: an image, an HTML
 page, a table, a document (edited live), a video, or a site it started. The one or two pieces a thread is about (the
 spec, the mockup) are pinned as **artefacts**. In the desktop window the projector also holds a real **browser**,
-the workspace's own, where agents check the pages they build and, for services with no API, act for you (the
-**pilot**: the final click, Submit or Pay, is always yours).
+signed in as the workspace and with a page of its own for each thread, kept as you left it. Agents check the pages
+they build there and, for services with no API, act for you (the **pilot**: the final click, Submit or Pay, is always yours).
 
 Code: `swim/projector.py`, `web/projector.js`, `swim/pilot.py`, `desktop/`.
 

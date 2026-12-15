@@ -102,16 +102,18 @@ test('console: what the page said since it loaded, and each page comes back with
   assert.equal((await pilot.run({ do: 'read' }, wc, { logs: annotate.logs })).errors, undefined);
 });
 
-test('shower: a page the pilot opens goes to the window on that workspace', () => {
+test('shower: a page the pilot opens goes to the window at that thread', () => {
   const main = { n: 'main' }, proj = { n: 'projector' }, home = 'http://127.0.0.1:4747/';
-  assert.equal(pilot.widOf(home + '#/w/kestrel/t/123'), 'kestrel');
-  assert.equal(pilot.widOf(home), 'zero');
-  /* the exposed window holds another workspace's pane: the main window, in the thread, shows the page */
-  assert.equal(pilot.shower('kestrel', [{ w: proj, url: home + '#/w/swim/t/1', wid: 'swim' }, { w: main, url: home + '#/w/kestrel/t/2', wid: '' }, { w: proj, url: home + '#/w/swim/t/1', wid: '' }]), main);
-  /* the workspace's pane is on screen in the exposed window: the page stays there */
-  assert.equal(pilot.shower('kestrel', [{ w: proj, url: home + '#/w/kestrel/t/1', wid: 'kestrel' }, { w: main, url: home + '#/w/kestrel/t/2', wid: '' }]), proj);
-  /* only the exposed window is in that workspace */
-  assert.equal(pilot.shower('kestrel', [{ w: main, url: home + '#/w/swim', wid: '' }, { w: proj, url: home + '#/w/kestrel/t/1', wid: '' }]), proj);
-  /* the workspace is on no screen: nothing is shown */
-  assert.equal(pilot.shower('kestrel', [{ w: main, url: home + '#/w/swim', wid: '' }]), null);
+  /* the exposed window holds another place's pane: the main window, in the thread, shows the page */
+  assert.equal(pilot.shower('kestrel/t/2', [{ w: proj, url: home + '#/w/swim/t/1', place: 'swim/t/1' }, { w: main, url: home + '#/w/kestrel/t/2', place: '' }, { w: proj, url: home + '#/w/swim/t/1', place: '' }]), main);
+  /* the thread's pane is on screen in the exposed window: the page stays there */
+  assert.equal(pilot.shower('kestrel/t/1', [{ w: proj, url: home + '#/w/kestrel/t/1', place: 'kestrel/t/1' }, { w: main, url: home + '#/w/kestrel/t/2', place: '' }]), proj);
+  /* only the exposed window is at that thread */
+  assert.equal(pilot.shower('kestrel/t/1', [{ w: main, url: home + '#/w/swim', place: '' }, { w: proj, url: home + '#/w/kestrel/t/1', place: '' }]), proj);
+  /* another thread of the workspace is on screen, not this one: nothing is shown, its own pane is left alone */
+  assert.equal(pilot.shower('kestrel/t/1', [{ w: main, url: home + '#/w/kestrel/t/2', place: 'kestrel/t/2' }]), null);
+  /* a project's thread read from Zero is the same place */
+  assert.equal(pilot.shower('kestrel/t/1', [{ w: main, url: home + '#/w/zero/t/kestrel/1', place: '' }]), main);
+  /* the workspace's own pane (no thread: the owner's phone) shows on its pages outside a thread */
+  assert.equal(pilot.shower('kestrel', [{ w: main, url: home + '#/w/kestrel/inbox', place: '' }]), main);
 });

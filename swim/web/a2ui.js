@@ -36,19 +36,6 @@ function surfaceCard(t, m, s, k, i) {
   return surfaceSlot(t, m, k, i);
 }
 
-/* The messages as this renderer reads them. v1.0 writes a component's own keys with an `@` (`@checks`, `@accessibility`,
-   `@metadata`, `@catalogId`), and so does the SDK that compiled them; the renderer's basic catalog (0.15.0) still reads
-   them bare and refuses the others. What is kept on the message is the protocol's: only the copy drawn is changed.
-   Delete this once a renderer reads them (an upgrade that breaks tests/desktop/web-surfaces.test.js says when). */
-const SURFACE_KEYS = ['@checks', '@accessibility', '@metadata', '@catalogId'];
-function surfaceWire(messages) {
-  const bare = (c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [SURFACE_KEYS.includes(k) && !(k.slice(1) in c) ? k.slice(1) : k, v]));
-  return messages.map((m) => {
-    const key = m.createSurface ? 'createSurface' : m.updateComponents ? 'updateComponents' : '', list = key && m[key].components;
-    return Array.isArray(list) ? { ...m, [key]: { ...m[key], components: list.map(bare) } } : m;
-  });
-}
-
 /* a Text's markdown, drawn as a reply's; one plain line (a label, a button's word) stays a line, not a paragraph */
 function surfaceMd(text) {
   const h = md(String(text ?? '')).trim(), one = h.match(/^<p>([\s\S]*)<\/p>$/);
@@ -92,7 +79,7 @@ async function surfaceFill(slot) {
       if (!SURF[key]) {
         const made = [], p = new A2UI.MessageProcessor([A2UI.basicCatalog], (a) => surfaceSaid(key, a));
         p.onSurfaceCreated((x) => made.push(x));
-        p.processMessages(of ? of.messages(t, m, key) : surfaceWire(s.messages));
+        p.processMessages(of ? of.messages(t, m, key) : s.messages);
         if (!made.length) throw new Error('It holds no surface.');
         const el = Object.assign(document.createElement('a2ui-surface'), { surface: made[0] });
         SURF[key] = { p, el };

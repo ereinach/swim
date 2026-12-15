@@ -9,7 +9,8 @@
    Loaded before core.js, whose helpers it uses when a page is drawn. */
 'use strict';
 
-const CAL = { data: null, drawn: '', layers: JSON.parse(localStorage.getItem('cal:layers') || '{"google":true,"swim":true,"task":true}'), open: '', pick: null, timer: 0 };
+const CAL = { data: null, drawn: '', layers: { agent: true, ...JSON.parse(localStorage.getItem('cal:layers') || '{"google":true,"swim":true,"task":true}') },
+  view: localStorage.getItem('cal:view') === 'agents' ? 'agents' : 'all', open: '', pick: null, timer: 0 };
 const HOUR_PX = 44;
 const calPath = (rest = '') => `/ws/${S.route.wid}/calendar${rest}`;
 const calDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -55,13 +56,15 @@ function calDraw() {
         ${(d.stale || []).length ? `<span class="calstale" title="${esc(d.stale.join(', '))}">Google did not answer for ${d.stale.length} calendar${d.stale.length > 1 ? 's' : ''}: shown as last read</span>` : ''}
       </div>
       <div class="inline">
-        ${[['google', 'Google'], ['swim', 'Swim'], ['task', 'Due']].map(([k, l]) => `<button class="calayer ${CAL.layers[k] ? 'on' : ''}" data-layer-cal="${k}" aria-pressed="${!!CAL.layers[k]}">${l}</button>`).join('')}
-        <button class="outline ${CAL.open === 'cals' ? 'on' : ''}" data-cal="cals" aria-expanded="${CAL.open === 'cals'}">Calendars</button>
-        ${zero ? '' : `<button class="outline ${CAL.open === 'rules' ? 'on' : ''}" data-cal="rules" aria-expanded="${CAL.open === 'rules'}">Rules${waiting ? `<span class="cond calcount" title="Proposed, waiting for you">${waiting}</span>` : ''}</button>`}
+        <span class="calviews" role="group" aria-label="View">${[['all', 'Everything'], ['agents', 'Agents']].map(([k, l]) => `<button class="calayer ${CAL.view === k ? 'on' : ''}" data-view-cal="${k}" aria-pressed="${CAL.view === k}">${l}</button>`).join('')}</span>
+        ${CAL.view === 'agents' ? '' : [['google', 'Google'], ['swim', 'Swim'], ['agent', 'Agents'], ['task', 'Due']].map(([k, l]) => `<button class="calayer ${CAL.layers[k] ? 'on' : ''}" data-layer-cal="${k}" aria-pressed="${!!CAL.layers[k]}">${l}</button>`).join('')}
+        ${CAL.view === 'agents' ? '' : `<button class="outline ${CAL.open === 'cals' ? 'on' : ''}" data-cal="cals" aria-expanded="${CAL.open === 'cals'}">Calendars</button>`}
+        ${zero || CAL.view === 'agents' ? '' : `<button class="outline ${CAL.open === 'rules' ? 'on' : ''}" data-cal="rules" aria-expanded="${CAL.open === 'rules'}">Rules${waiting ? `<span class="cond calcount" title="Proposed, waiting for you">${waiting}</span>` : ''}</button>`}
       </div></div>
     ${CAL.open === 'cals' ? calCalendars(none) : ''}
     ${CAL.open === 'rules' ? calRules() : ''}
-    ${none && CAL.open !== 'cals' ? `<div class="note calnone">${zero ? 'No Google Calendar is connected. Connect one in Settings, under Apps.' : 'No Google Calendar is ticked for this workspace: tick one under <button class="link" data-go="' + base() + '/admin/access">Preferences, Access</button>, then pick its calendars here.'}</div>` : ''}
+    ${CAL.view === 'agents' ? `<div class="note">${zero ? 'What every agent of every workspace is set to do, and when it last ran.' : 'What this workspace\'s agents are set to do, and when it last ran.'}${calShown().length ? '' : ' Nothing this week.'}</div>` : ''}
+    ${none && CAL.open !== 'cals' && CAL.view !== 'agents' ? `<div class="note calnone">${zero ? 'No Google Calendar is connected. Connect one in Settings, under Apps.' : 'No Google Calendar is ticked for this workspace: tick one under <button class="link" data-go="' + base() + '/admin/access">Preferences, Access</button>, then pick its calendars here.'}</div>` : ''}
     <div class="calbody"><div class="calweek">${calWeek(first)}</div><aside class="calagenda">${CAL.make ? calNew() : CAL.pick ? calDetail(CAL.pick) : calAgenda()}</aside></div></div>`;
   const g = $('#calgrid');
   if (g) g.scrollTop = scroll ?? 7 * HOUR_PX;
@@ -69,7 +72,14 @@ function calDraw() {
 }
 
 /* ---------------------------------------------------------------- the week */
-function calShown() { return CAL.data.items.filter((it) => CAL.layers[it.kind]); }
+/* an agent's event is its own layer, and the whole of the Agents view */
+const calKind = (it) => (it.kind === 'swim' && it.owner === 'agent' ? 'agent' : it.kind);
+function calShown() { return CAL.data.items.filter((it) => (CAL.view === 'agents' ? calKind(it) === 'agent' : CAL.layers[calKind(it)])); }
+function calRan(it) {
+  if (!it.ran) return 'never ran yet';
+  const d = new Date(it.ran);
+  return `last ran ${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}, ${calTime(d)}`;
+}
 
 function calWeek(first) {
   const days = [...Array(7)].map((_, i) => calAdd(first, i)), zones = ['', ...CAL.data.zones], today = calDay(new Date());
@@ -121,7 +131,7 @@ function calBlock(x) {
   const it = x.it, h = Math.max(18, (x.e - x.s) / 60 * HOUR_PX - 2), short = h < 34, mv = calMovable(it) && !it.often;
   return `<button class="calev ${it.kind} ${it.declined ? 'declined' : ''} ${it.done ? 'done' : ''} ${calWhen(it)}" data-pick="${esc(it.id)}" data-occ="${esc(it.occurrence || '')}" ${mv ? `data-drag="1" data-s="${x.s}" data-e="${x.e}"` : ''}
     style="top:${x.s / 60 * HOUR_PX}px;height:${h}px;left:calc(${x.lane / x.n * 100}% + 1px);width:calc(${100 / x.n}% - 3px);--c:${calColour(it)}" title="${esc(it.title)}">
-    <b>${esc(it.title)}</b>${short ? '' : `<span>${esc(calTime(calAt(it.start)))}${it.end ? '–' + esc(calTime(calAt(it.end))) : ''}${it.kind === 'swim' && it.owner === 'agent' ? ' · agent' : ''}</span>`}${mv ? '<i class="calgrip" aria-hidden="true"></i>' : ''}</button>`;
+    <b>${esc(it.title)}</b>${short ? '' : `<span>${esc(calTime(calAt(it.start)))}${it.end ? '–' + esc(calTime(calAt(it.end))) : ''}${calKind(it) === 'agent' ? ' · ' + esc(it.who || 'agent') : ''}</span>`}${mv ? '<i class="calgrip" aria-hidden="true"></i>' : ''}</button>`;
 }
 
 function calChip(it) {
@@ -151,7 +161,7 @@ function calDetail(it) {
     <div class="mu">${esc(whenText)}${it.often ? ` · ${esc(it.often)}` : ''}</div>
     ${zero && w ? `<div><span class="caldot"></span>${esc(w.name)}</div>` : ''}
     ${it.kind === 'google' ? `<div class="mu">${esc(it.cal)}${it.declined ? ' · declined' : ''}${rule ? ` · by the rule ${esc(rule.title)}` : ''}</div>` : ''}
-    ${it.kind === 'swim' ? `<div class="mu">Swim's calendar · for ${it.owner === 'agent' ? esc(it.agent || 'the agent') : 'you'}${it.says ? ' · ' + esc(it.says) : it.repeats ? ' · repeats' : ''}</div>` : ''}
+    ${it.kind === 'swim' ? `<div class="mu">Swim's calendar · ${it.owner === 'agent' ? `run by ${esc(it.who || it.agent || 'the agent')} · ${esc(calRan(it))}` : 'for you'}${it.says ? ' · ' + esc(it.says) : it.repeats ? ' · repeats' : ''}</div>` : ''}
     ${it.kind === 'task' ? '<div class="mu">Backlog task due this day</div>' : ''}
     ${it.where ? `<div>${/^https?:\/\//.test(it.where) ? `<a href="${esc(it.where)}" target="_blank" rel="noopener">${esc(it.where)}</a>` : esc(it.where)}</div>` : ''}
     ${(it.guests || []).length ? `<div class="mu">With ${esc(it.guests.join(', '))}</div>` : ''}
@@ -302,6 +312,9 @@ function calBind() {
     if (k === 'refresh') { await api(calPath('/refresh'), 'POST'); return calendar(); }
     if (k === 'suggest') { await api(calPath('/suggest'), 'POST'); d.suggesting = true; calDraw(); return calendar(); }
   }); });
+  m.querySelectorAll('[data-view-cal]').forEach((b) => { b.onclick = () => {
+    CAL.view = b.dataset.viewCal; CAL.open = ''; localStorage.setItem('cal:view', CAL.view); calDraw();
+  }; });
   m.querySelectorAll('[data-layer-cal]').forEach((b) => { b.onclick = () => {
     CAL.layers[b.dataset.layerCal] = !CAL.layers[b.dataset.layerCal];
     localStorage.setItem('cal:layers', JSON.stringify(CAL.layers)); calDraw();

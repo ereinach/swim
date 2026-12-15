@@ -15,6 +15,8 @@ const LAYER = { cmd: MAC ? 'cmd+shift' : 'ctrl+shift', opt: MAC ? 'option' : 'al
 /* ctrl+these are Mac text-editing keys (start of line, delete forward...):
    inside a text field they stay with the field. */
 const EDITING = new Set('abdefhklnoptvy');
+/* how a key that is no letter is written in a hint */
+const KEYNAME = { Backspace: '⌫' };
 function layerOf(e) {
   const cmd = MAC ? e.metaKey : e.ctrlKey;
   if (cmd && e.shiftKey && !e.altKey && (MAC ? !e.ctrlKey : !e.metaKey)) return 'cmd';
@@ -83,7 +85,7 @@ document.addEventListener('mouseover', (e) => {
   tip.owner = el;
   tipTimer = setTimeout(() => {
     const { label, at } = keyAt(el);
-    const k = esc(el.dataset.key);
+    const k = esc(KEYNAME[el.dataset.key] || el.dataset.key);
     tip.innerHTML = `<span class="mods">${LAYER[el.dataset.layer]}+</span>` + (at >= 0
       ? `${esc(label.slice(0, at))}<b>[${k}]</b>${esc(label.slice(at + 1))}`
       : `<b>[${k}]</b> ${esc(label)}`);
@@ -146,7 +148,7 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (layer === 'ctrl' && EDITING.has(k) && inField()) return;
+  if (layer === 'ctrl' && (EDITING.has(k) || k === 'Backspace') && inField()) return;   /* ctrl+backspace deletes a word in a field; elsewhere it goes back */
   const el = [...document.querySelectorAll(`[data-layer="${layer}"][data-key="${CSS.escape(k)}"]`)].find((x) => visible(x) && !x.disabled);
   if (!el) return;
   e.preventDefault();

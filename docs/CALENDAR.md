@@ -27,7 +27,8 @@ Both run on the same clock, the heartbeat, described there.
 - **`owner`** says who it is for: `you` (the owner) or `agent`, the agent of its thread (Main or the
   specialist the thread is with), as on a task.
 - **`alert`**: minutes before the start, 0 at the start. A whole-day event counts from 9 in the morning.
-  With none (null), it is only shown on the calendar.
+  With none (null), an owner's event is only shown on the calendar; an agent's still runs at its start (the alert is
+  the owner's notification, never whether an agent works).
 - A reminder is an event with an alert. There is no separate kind.
 - **`by`**: who made it, the owner or an agent and the thread it came from.
 

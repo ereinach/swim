@@ -53,7 +53,8 @@ contextBridge.exposeInMainWorld('swimDesktop', {
   /* The owner's browsers whose cookies Swim can read here, each with its profiles; sync one now (or all), true when done (cookies.js). */
   cookies: { browsers: () => ipcRenderer.invoke('cookies:browsers'), sync: (id) => ipcRenderer.invoke('cookies:sync', id) },
   browser: {
-    show: send('show'),        /* (rect, url, wid): put the workspace's pane on that rectangle of the page, and go to url if given */
+    show: send('show'),        /* (rect, url, wid, tid, tab): put that place's pane (its thread's, and which tab: panes.js) on that rectangle of the page, and go to url if given */
+    close: send('close'),      /* (wid, tid, tab): a tab closed, its page with it */
     bounds: send('bounds'),    /* (rect): the rectangle moved or changed size */
     hide: send('hide'),        /* the page stays loaded, out of sight */
     go: send('go'),            /* (text): an address, or words to search for */

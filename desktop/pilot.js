@@ -1,5 +1,5 @@
-/* The pilot: an agent acts in a workspace's browser pane (swim/pilot.py). The server says what to do, one thing
-   at a time (GET /api/browser/next, which waits); this file does it in that workspace's pane and hands back the
+/* The pilot: an agent acts in its thread's browser pane (swim/pilot.py). The server says what to do, one thing
+   at a time (GET /api/browser/next, which waits); this file does it in that thread's pane and hands back the
    page as it then stands (POST /api/browser/done).
 
    What runs in the page is `look` and `touch` (swim/page.js), sent as text: they get nothing from Swim or Electron.
@@ -10,6 +10,7 @@
 /* What runs in the page, and what a final step is called: shared with the server's own browser (swim/page.js). */
 const { FINAL, STEP, enterSends, look, touch } = require('../swim/page.js');
 const { through } = require('./devproxy');
+const { placeOf } = require('./panes');
 const final = (label) => FINAL.test(String(label || ''));
 
 const KEYS = { enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape', space: 'Space', backspace: 'Backspace',
@@ -24,17 +25,13 @@ async function settle(wc, most = 15000) {
   await pause(250);
 }
 
-/* The workspace a Swim window's page is in, from its address (`#/w/<id>/…`; any other page is Zero's). */
-function widOf(url) {
-  const m = /#\/w\/([^/?]+)/.exec(String(url || ''));
-  try { return m ? decodeURIComponent(m[1]) : 'zero'; } catch { return 'zero'; }
-}
-/* The window that shows a page the pilot opens in `wid`, or null when that workspace is on no screen. `spots` are the
-   windows in the order they are preferred, each { w, url, wid }: `wid` is set for the one that holds a pane now (its
-   workspace), and it shows the page only when that pane is the workspace's. The others are asked by their address: the
-   main window opens its projector, or passes the page on to the exposed window when its place is exposed. */
-function shower(wid, spots) {
-  const at = spots.find((s) => (s.wid ? s.wid === wid : widOf(s.url) === wid));
+/* The window that shows a page the pilot opens in the pane of `place` (panes.js: a thread, or a workspace outside its
+   threads), or null when that place is on no screen. `spots` are the windows in the order they are preferred, each
+   { w, url, place }: `place` is set for the one that holds a pane now, and it shows the page only when that pane is the
+   place's. The others are asked by their address: the main window opens its projector, or passes the page on to the
+   exposed window when its place is exposed. */
+function shower(place, spots) {
+  const at = spots.find((s) => (s.place ? s.place === place : placeOf(s.url) === place));
   return at ? at.w : null;
 }
 
@@ -113,7 +110,7 @@ function start({ home, token, pane, show, save, logs, useProfile }) {
   (async () => {
     for (;;) {
       try {
-        const cmd = await call('/api/browser/next');
+        const cmd = await call('/api/browser/next?per=thread');   /* per=thread: this window has a pane per thread, so threads need not take turns */
         if (!cmd || !cmd.id) continue;
         let result;
         try {
@@ -121,8 +118,10 @@ function start({ home, token, pane, show, save, logs, useProfile }) {
           const chose = cmd.profile !== undefined && useProfile ? await useProfile(cmd.wid, cmd.profile) : null;
           if (chose && chose.error) result = chose;
           else {
-            const v = pane(cmd.wid);
-            result = await run(cmd, v.webContents, { home, show: (url) => show(cmd.wid, url), save, logs });
+            const { place, v, ready } = pane(cmd.wid, typeof cmd.tid === 'string' ? cmd.tid : '');
+            await ready;   /* a page frozen while out of view carries on first (rest.js) */
+            if (v.restoring) await settle(v.webContents);   /* unloaded: loading again as it was */
+            result = await run(cmd, v.webContents, { home, show: (url) => show(place, url), save, logs });
             if (result && !result.error && !result.image) result = { ...result, profile: v.pid || 'swim' };
           }
         }
@@ -133,4 +132,4 @@ function start({ home, token, pane, show, save, logs, useProfile }) {
   })();
 }
 
-module.exports = { start, run, final, look, touch, widOf, shower };
+module.exports = { start, run, final, look, touch, shower };

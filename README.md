@@ -281,7 +281,7 @@ The nicest way to work on Swim is from inside Swim, in the workspace it creates 
 `swim/web/vendor/` holds code copied from npm, committed so running Swim needs no Node:
 
 - xterm.js (`@xterm/xterm` 5.5.0, `@xterm/addon-fit` 0.10.0), the terminal on screen.
-- `a2ui.js`, the renderer of [A2UI](https://a2ui.org/) (`@a2ui/lit` and `@a2ui/web_core` 0.15.0 and what they need,
+- `a2ui.js`, the renderer of [A2UI](https://a2ui.org/) (`@a2ui/lit` and `@a2ui/web_core`, 0.17.1 and 0.18.0, and what they need,
   in one file; licences in `LICENSE-a2ui`), which draws the interfaces an agent writes in a reply. To upgrade it,
   change the versions in `web-build/package.json`, then:
 

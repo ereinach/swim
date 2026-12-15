@@ -90,6 +90,7 @@ div.hist { flex-direction: column; gap: 4px; }
 .tbar .faces .more { font-size: 12px; padding-left: 2px; }
 .tbar .icon { color: var(--mu); } .tbar .icon:hover { color: var(--fg); }
 .tpage.listed .tbar .tbtlist { display: none; }
+.tbar .tbback { width: 28px; height: 28px; margin-right: -6px; }
 .tbar .pill { min-height: 28px; padding: 0 12px; }
 /* where the day changes in a thread */
 .daysep { display: flex; align-items: center; gap: 12px; margin-bottom: -14px; font-size: 12px; color: var(--mu); }
@@ -115,6 +116,7 @@ div.hist { flex-direction: column; gap: 4px; }
   max-height: calc(100dvh - 130px); overflow-y: auto; scrollbar-width: none; flex-direction: column; gap: 2px; padding: 0 8px 16px 8px; margin-right: 24px; }
 .tlist::-webkit-scrollbar { display: none; }
 .tpage.listed .tlist { display: flex; }
+.tlist.under { max-height: calc(100dvh - 130px - var(--dockh, 53px) - 12px); }   /* the chat reaches over the list (dock.js place) */
 .tlist .label { padding: 10px 10px 10px; font-size: 12px; letter-spacing: .02em; color: var(--mu); }
 .trow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px); border-radius: 8px; text-align: left; font-size: 13px; }
 .trow:hover, .trow.on { background: var(--tint); }
@@ -134,6 +136,9 @@ div.hist { flex-direction: column; gap: 4px; }
 .trow .nm { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trow .time { flex: 0 0 auto; font-size: 12px; }
 .trow.new { margin-top: 6px; }
+/* New thread stays in sight: at the list's end, or held at the bottom of the panel when the list is longer than it. */
+.tlist .trow.new { position: sticky; bottom: 0; z-index: 1; background: var(--bg); box-shadow: 0 -8px 8px var(--bg); }
+.tlist .trow.new:hover { background: linear-gradient(var(--tint), var(--tint)), var(--bg); }
 .tline { position: relative; }
 /* a suggestion, in the workspace's colour: Archive and its icon, right of the line, which keeps its hover */
 .tline .tarch { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--ac); }
@@ -167,3 +172,5 @@ div.hist { flex-direction: column; gap: 4px; }
 /* The head's right edge lines up with the conversation's: Archive sits above the messages, not at the window's edge. */
 .page > .head:has(+ .cols) { max-width: 680px; }
 .archivebtn { display: inline-flex; align-items: center; gap: 8px; }
+.headacts { gap: 4px; flex-wrap: nowrap; }
+#splitoff { color: var(--mu); } #splitoff:hover { color: var(--fg); }

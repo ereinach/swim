@@ -43,14 +43,14 @@ def browser_activity(wid: str, request: Request):
 
 
 @router.get("/api/browser/next")
-def browser_next(request: Request):
+def browser_next(request: Request, per: str = ""):
     """The desktop app asks what to do, and waits a while for it."""
     _desktop(request)
     far = ""
     if not request.state.local:  # the window is on another machine: where it reaches Swim
         scheme = "https" if remote.secure(request.headers, request.url.scheme) else "http"
         far = f"{scheme}://{request.headers.get('host', '')}"
-    return pilot.next(far=far) or {}
+    return pilot.next(far=far, per=per == "thread") or {}
 
 
 @router.post("/api/browser/done")

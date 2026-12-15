@@ -56,6 +56,7 @@ function chat(focus) {
    row, or goes above the chat when the conversation leaves no room beside it. */
 /* The projector, beside Swim: what a thread shows, and the browser (see projector.js). */
 initProjector();
+const MEDIUM = 620;   /* a conversation narrower than this, beside the thread list, has the chat reach over the list */
 function place() {
   const d = $('#dock');
   const innerWidth = window.innerWidth - (B.open ? $('#projector').getBoundingClientRect().width + 16 : 0);   /* the width Swim has */
@@ -67,6 +68,12 @@ function place() {
     const p = page.getBoundingClientRect(), left = p.left + 24, width = Math.min(680, p.width - 24);
     r = { left, width, right: left + width };
   }
+  /* Medium screens: beside the thread list the conversation is narrow, so the chat part reaches left over the list,
+     whose end is lifted above it (thread.css, .tlist.under): New thread stays in sight. */
+  const list = conv && S.tlist && $('#tlist'), lr = list && list.offsetWidth ? list.getBoundingClientRect() : null;
+  const under = !!lr && r.width < MEDIUM;
+  if (list) list.classList.toggle('under', under);
+  if (under) r = { left: lr.left, width: r.right - lr.left, right: r.right };
   d.style.setProperty('--cl', (r ? r.left : $('#main').getBoundingClientRect().left + 40) + 'px');
   d.style.setProperty('--cw', (r ? r.width : Math.max(320, innerWidth / 3)) + 'px');   /* small: never under a third of the width Swim has */
   d.classList.add('fit');
@@ -78,6 +85,7 @@ window.addEventListener('resize', place);
 new ResizeObserver(() => {
   const m = $('#main'), end = m.scrollTop + m.clientHeight >= m.scrollHeight - 40;
   m.style.paddingBottom = Math.max(136, $('#dockrow').offsetHeight + 56) + 'px';
+  document.documentElement.style.setProperty('--dockh', $('#dockrow').offsetHeight + 'px');   /* .tlist.under ends above it */
   if (end) m.scrollTop = m.scrollHeight;
 }).observe($('#dockrow'));
 window.addEventListener('resize', () => $('#rail .list')?.onscroll?.());

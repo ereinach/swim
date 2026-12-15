@@ -69,7 +69,7 @@ async function knowledge() {
   const show = (editing) => {
     const acts = editing
       ? `${isNew ? '' : '<button id="cancel" data-layer="ctrl" data-key="c">Cancel</button>'}<button class="pill" id="save" data-layer="ctrl" data-key="s">Save</button>`
-      : `${mark ? '<button class="pill" id="kopen" title="Open this page in the projector">Open</button>' : ''}<button id="ask" data-layer="ctrl" data-key="t">Edit in a thread</button>${inFolder ? '' : '<button class="adv hard" id="del">Delete</button>'}${isText ? '<button class="pill" id="edit" data-layer="ctrl" data-key="e">Edit</button>' : `<a class="pill" href="${raw}" target="_blank" rel="noopener">Open</a>`}`;
+      : `${mark ? '<button class="pill" id="kopen" title="Open this page in the projector">Open</button>' : ''}<button id="ask" data-layer="ctrl" data-key="h">Edit in a thread</button>${inFolder ? '' : '<button class="adv hard" id="del">Delete</button>'}${isText ? '<button class="pill" id="edit" data-layer="ctrl" data-key="e">Edit</button>' : `<a class="pill" href="${raw}" target="_blank" rel="noopener">Open</a>`}`;
     const body = editing ? '<textarea class="field" id="text" aria-label="Content"></textarea>'
       : !isText ? (/\.(png|jpe?g|gif|webp|svg)$/.test(ext) ? `<img class="kimg" src="${raw}" alt="${esc(shown)}">` : `<div class="mu">This file is kept as it is. The agent can read it; open it to see it.</div>`)
       : ext === '.md' || inFolder ? `<div class="msg"><div class="body doc">${md(text) || '<span class="mu">Empty.</span>'}</div></div>`

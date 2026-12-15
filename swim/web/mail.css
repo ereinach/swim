@@ -45,7 +45,7 @@
 .mailmore { margin: 2px 0 10px; padding: 0 8px; min-height: 0; height: 16px; line-height: 14px; font-size: 11px; letter-spacing: 1px; border-radius: 6px; background: var(--tint); color: var(--soft); border: 0; }
 .mailatts { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 4px; }
 .mailmsg a { font-size: 13px; }
-#mailmodal, #latermodal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+#mailmodal, #latermodal, dialog.mailmodal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
   background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .mailsheet { width: min(760px, 100%); max-height: calc(100vh - 48px); overflow: auto; display: flex; flex-direction: column; gap: 22px;
   padding: 22px 26px 26px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); box-shadow: 0 18px 60px rgb(0 0 0 / .22); }
@@ -71,8 +71,16 @@
 .mailreplybtns .pill { background: transparent; color: var(--fg); border: 1px solid var(--line); font-weight: 400; }
 .mailreplybtns .pill:hover { background: var(--tint); color: var(--fg); }
 
-/* Where the router placed a shared conversation, with Right and Fix (mailPlaced) */
-.mailplaced { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; padding: 12px 14px; border-radius: 10px; background: var(--tint); }
+/* The head of a conversation: back, then where it shows (mailPlacedChip) and its panel by priority (mailPrioChip), each a modal */
+.mailhead { gap: 6px; }
+.mailhead .back { width: 32px; height: 32px; margin-left: -8px; color: var(--mu); }
+.mailhead .back:hover { color: var(--fg); }
+.mailhchip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 999px; font-size: 13px; color: var(--soft, var(--mu)); }
+.mailhchip:hover { background: var(--tint); color: var(--fg); }
+.mailhchip svg { color: var(--mu); }
+.mailhchip.ask { background: var(--tint); color: var(--fg); box-shadow: inset 0 0 0 1px var(--ac); }
+/* Where the router placed a shared conversation, with Right and Fix (mailPlaced), in its modal */
+.mailplaced { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
 .mailplaced .mailchips { flex-wrap: wrap; gap: 6px; align-items: center; }
 .mailplaced .mailchips .pill { min-height: 28px; padding: 0 12px; background: transparent; color: var(--mu); box-shadow: inset 0 0 0 1px var(--line); }
 .mailplaced .mailchips .pill.on { background: var(--fill); color: var(--onfill); box-shadow: none; }
@@ -86,14 +94,12 @@
 .mailline .mailoutrow:hover { color: var(--fg); background: var(--tint); }
 .mailline:hover .mailoutrow, .mailline:focus-within .mailoutrow { display: flex; align-items: center; justify-content: center; }
 .mailline:hover .mailrow .time, .mailline:focus-within .mailrow .time { visibility: hidden; }
-/* Its panel by priority, and Move to (mailPrio) */
-.mailpriopick { position: relative; }
-.mailpriopick .menu { position: absolute; z-index: var(--z-pop); top: calc(100% + 6px); left: 0; min-width: 200px; padding: 6px; display: flex; flex-direction: column;
-  border-radius: 10px; border: 1px solid var(--line); background: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
-.mailpriopick .menu[hidden] { display: none; }
-.mailpriopick .menu button { padding: 7px 10px; border-radius: 8px; text-align: left; }
-.mailpriopick .menu button:hover, .mailpriopick .menu button:focus-visible { background: var(--tint); }
-.mailpriopick .menu button[aria-checked="true"] { font-weight: 600; }
+/* Its panel by priority, and Move to (mailPrio), in its modal */
+.mailprio { display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+.mailpriolist { display: flex; flex-direction: column; gap: 2px; }
+.mailpriolist button { padding: 8px 12px; border-radius: 8px; text-align: left; }
+.mailpriolist button:hover, .mailpriolist button:focus-visible { background: var(--tint); }
+.mailpriolist button[aria-checked="true"] { font-weight: 600; background: var(--tint); }
 .mailpriowhy { position: relative; display: flex; flex-direction: column; }
 .mailpriowhy[hidden] { display: none; }
 .mailprio input { min-height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; }

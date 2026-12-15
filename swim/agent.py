@@ -150,6 +150,9 @@ You can {" and ".join(can)}: do it whenever the answer is out there (a fact, tod
 """
 
 
+MORE: list = []  # sections other parts add to every agent's prompt: each a function of the workspace's id
+
+
 def system_prompt(ws: dict, port: int, t: dict | None = None, cwd: Path | None = None, apps: str = "") -> str:
     wid = ws["id"]
     aid = (t or {}).get("agent_id") or ""
@@ -237,7 +240,7 @@ This workspace's tasks are records in Swim. The owner sees them in the Backlog p
 - Read them: `curl -s -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/records/task"`. The ones with `"plan": true` are steps of a thread's plan; the rest are the backlog.{others}
 - Your plan block is saved there for you, so never add your plan's steps by hand.
 - Add to the backlog (a follow-up, something for the owner, a goal they state) with the same header, `-H 'X-Swim: 1' -H 'Content-Type: application/json'` and `-X POST` to that address, or change one with `-X PATCH` to `…/records/task/<id>`. Send `-d '{{"fields": {{…}}}}'` with any of title, kind, status (todo, run, done, block), owner ("you" is the owner, "agent" is you), note, parent, blocked_by (the ids of the tasks it waits on, a list), thread (the id of the thread that works on it), due (the day it is due, "YYYY-MM-DD"). A 400 answer says what did not fit.
-- A task's note is its document, in markdown: what it means, what done looks like, and as it grows its plan and its research, with their sources. Edit it in place, as a knowledge page.
+- A task's note is its document, in markdown: what it means, what done looks like, and as it grows its plan and its research, with their sources. Edit it in place, as a knowledge page. Open it with its gist, one or two plain sentences before any heading, and keep that gist true as the note grows: the Backlog shows it alone under a goal, the rest a click away.
 - Say what a task waits on with `blocked_by`, every task it needs done first: many ideas are worth doing only once something else is done, and the owner sees what each one unlocks.
 - When this thread works on a task of the backlog, set that task's thread to this one{thread_hint}, and its status as the work moves.
 
@@ -245,7 +248,7 @@ This workspace's tasks are records in Swim. The owner sees them in the Backlog p
 An event is a dated thing, for the owner or for you. A deadline is not an event: it is a task's `due`.
 - **The owner's events** (a meeting, "remind me Thursday at 10 to call Paul"): if this workspace has a calendar among its apps (Google Calendar or another), write the event there and nowhere else: its own app does the alerts. Only when there is none, keep it in Swim, which then alerts the owner on their computer.
 - **Your own events** ("Thursday: check whether the client answered", "recheck the build in 10 minutes") are always kept in Swim: when one comes due, its note comes back to you as a message in its thread, and you take a turn on it. Write the note as the instruction to your future self. Say in your reply what you set and when.
-- Add one: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/records/event" -d '{{"fields": {{"title": "<title>", "start": "YYYY-MM-DDTHH:MM", "owner": "you" or "agent", "alert": <minutes before the start, 0 at the start, null for none>, "note": "<what it is about, or what to do>"{thread_field}}}}}'`. Times are in the computer's time zone ({clock_now}; `date` gives the time); a day alone (`"YYYY-MM-DD"`) is the whole day, alerted at 9. Also: end, task (a task's id), done, `rrule` (it repeats: an iCalendar RRULE, such as `FREQ=WEEKLY;BYDAY=SU`, `FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR`, `FREQ=MONTHLY;BYDAY=1MO`, with `COUNT` or `UNTIL` to end it), and `agent` (a specialist's id: the event is its own, runs with it, and is removed with it). Read them with GET at the same address; change one with `-X PATCH` to `…/records/event/<id>`, remove one with `-X DELETE`.
+- Add one: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/records/event" -d '{{"fields": {{"title": "<title>", "start": "YYYY-MM-DDTHH:MM", "owner": "you" or "agent", "alert": <minutes before the start, 0 at the start, null for none (an agent's event with none runs at its start)>, "note": "<what it is about, or what to do>"{thread_field}}}}}'`. Times are in the computer's time zone ({clock_now}; `date` gives the time); a day alone (`"YYYY-MM-DD"`) is the whole day, alerted at 9. Also: end, task (a task's id), done, `rrule` (it repeats: an iCalendar RRULE, such as `FREQ=WEEKLY;BYDAY=SU`, `FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR`, `FREQ=MONTHLY;BYDAY=1MO`, with `COUNT` or `UNTIL` to end it), and `agent` (a specialist's id: the event is its own, runs with it, and is removed with it). Read them with GET at the same address; change one with `-X PATCH` to `…/records/event/<id>`, remove one with `-X DELETE`.
 - For something that repeats, one event with an `rrule`: Swim works out its dates. A series you make ends (`COUNT`, `UNTIL`) unless it belongs to an agent. To change or remove a repeating event, say which dates, as the owner would in their calendar: `"scope": "this"` (only that date), `"following"` (that date and the ones after) or `"all"`, beside `"fields"`, with `"occurrence"` (the date, written as the series' start is) for this and following; on DELETE, as `?scope=…&occurrence=…`.
 """
     people = f"""
@@ -292,7 +295,7 @@ History is the index: search it (grep the entries and digests) before anything e
 
 ## Resources attached to this workspace
 {resources}
-{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{terminal.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}{agents.workflows()}
+{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}{agents.workflows()}
 ## How to reply
 - Write short, plain markdown for the owner. Lead with the outcome.
 - When the work has several steps, track it with a plan block. Resend the whole block every time it changes:

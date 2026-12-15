@@ -38,7 +38,7 @@ a { color: var(--ac); }
 dialog.overlay:not([open]):not(:popover-open) { display: none !important; }   /* an id's display: flex must not show it closed */
 :root { --vw: 100vw; --bw: 0px; }
 body.projecting { --bw: clamp(336px, var(--pw, 46vw), 100vw - 470px); --vw: calc(100vw - var(--bw)); }
-#app { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
+#app { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
 #bar {
   grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 4px 40px; margin: 16px 16px 0; padding: 7px 24px 7px 16px;
@@ -54,8 +54,8 @@ body.projecting { --bw: clamp(336px, var(--pw, 46vw), 100vw - 470px); --vw: calc
 .icon { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 10px; }
 
 #rail {
-  grid-column: 1; grid-row: 2 / -1; margin: 16px 0 16px 16px; padding: 16px; display: flex; flex-direction: column; gap: 6px;
-  border: .5px solid var(--frame); border-radius: 12px; width: 74px; transition: width .2s; overflow: clip; min-height: 0;
+  grid-column: 1; grid-row: 2 / -1; margin: 16px 0 16px 16px; padding: 16px 8px; display: flex; flex-direction: column; gap: 6px;
+  border: .5px solid var(--frame); border-radius: 12px; width: 58px; transition: width .2s; overflow: clip; min-height: 0;
 }
 /* The workspaces scroll inside the rail when there are too many; the toggle and Settings stay put. */
 #rail .list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px;
@@ -141,8 +141,12 @@ select.field { appearance: none; padding-right: 32px; }
 .hold-cmd .kbadge[data-layer="cmd"] svg, .hold-opt .kbadge[data-layer="opt"] svg, .hold-ctrl .kbadge[data-layer="ctrl"] svg { visibility: hidden; }
 .hold-cmd .kbadge[data-layer="cmd"]::after, .hold-opt .kbadge[data-layer="opt"]::after, .hold-ctrl .kbadge[data-layer="ctrl"]::after {
   content: '[' attr(data-key) ']'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--fg); }
+/* ctrl+backspace (back): an arrow, not a word; beside the text of a button that has one */
+.hold-ctrl .kbadge[data-key="Backspace"]::after { content: '[⌫]'; }
+.hold-ctrl .kbadge[data-key="Backspace"]:not(.icon)::after { position: static; display: inline; margin-left: 4px; color: var(--mu); }
+.hold-ctrl .kbadge[data-key="Backspace"]:not(.icon) svg { visibility: visible; }
 /* option+up/down cycles workspaces, option+left/right cycles tabs */
-.hold-opt #rail::before { content: '[↑↓]'; position: absolute; top: 0; left: 0; width: 74px; text-align: center; font-size: 11px; line-height: 16px; color: var(--fg); }
+.hold-opt #rail::before { content: '[↑↓]'; position: absolute; top: 0; left: 0; width: 58px; text-align: center; font-size: 11px; line-height: 16px; color: var(--fg); }
 .hold-opt #bar .tabs::after { content: '[←→]'; color: var(--mu); }
 #tip {
   position: fixed; z-index: var(--z-pop); pointer-events: none; opacity: 0; transition: opacity .12s;

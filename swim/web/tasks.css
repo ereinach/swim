@@ -49,3 +49,14 @@
 .tkdrag .tkloose { display: flex; }
 .tkbar { display: flex; align-items: center; gap: 16px; margin: 0 14px 16px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--tint); font-size: 13px; }
 .tkbar .inline { margin-left: auto; }
+/* Folding: a goal's or a group's title collapses and expands it; its chevron points down when open. */
+.bk .tt.fold { display: flex; align-items: center; gap: 8px; }
+.bk .tt.fold .chv { flex: 0 0 auto; display: inline-flex; color: var(--mu); transform: rotate(180deg); transition: transform .15s; }
+.bk.shut .tt.fold .chv, .section.goal.shut .goalhead .chv { transform: rotate(90deg); }
+.bk .tt.fold .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section.goal.shut { padding-bottom: 4px; }
+/* A goal's gist: the first paragraph of its note, as Markdown, three lines at most. */
+.tklead { padding: 0 14px 12px 31px; color: var(--mu); font-size: 13px; line-height: 1.5; }
+.tklead > :not(.tkmore) { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
+.tkmore { font-size: 12px; color: var(--mu); min-height: 24px; padding: 0; margin-top: 2px; } .tkmore:hover { color: var(--fg); }
+.pill.danger { background: var(--adv); border-color: var(--adv); }

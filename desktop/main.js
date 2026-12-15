@@ -5,9 +5,10 @@
 
    It adds one thing a browser tab cannot do: a browser pane. The web app draws the pane's frame
    and address bar and tells this file where the page goes; the page itself is a second web view
-   placed on that rectangle. Each workspace has its own pane and its own profile, kept between
-   launches, separate from the owner's Chrome and from the other workspaces: a sign-in stays in the
-   workspace it was made in. A workspace that ticks synced browser profiles has one more partition per profile,
+   placed on that rectangle. Each thread has its own pane (panes.js; a workspace has one more for its
+   pages outside a thread), and each workspace its own profile, kept between launches, separate from the
+   owner's Chrome and from the other workspaces: a sign-in stays in the workspace it was made in, and
+   holds in all its threads. A workspace that ticks synced browser profiles has one more partition per profile,
    shown one at a time (profiles.js). Zero's may be granted to others (sessions.js). Pages in the pane get
    nothing from Swim or from Electron. */
 const { app, BrowserWindow, Menu, Tray, WebContentsView, clipboard, dialog, ipcMain, powerSaveBlocker, session, shell } = require('electron');
@@ -33,6 +34,8 @@ const share = require('./share');
 const mini = require('./mini');
 const windows = require('./windows');
 const profiles = require('./profiles');
+const panes = require('./panes');
+const rest = require('./rest');
 require('./legacy').move(app);   /* the sign-ins kept under the old name, moved once */
 if (process.env.SWIM_DESKTOP_DATA) app.setPath('userData', process.env.SWIM_DESKTOP_DATA);
 /* One window per profile: a second launch (the launcher in the Dock, `swim app` again) shows the one already open and
@@ -82,8 +85,9 @@ app.on('web-contents-created', (e, wc) => {
   });
 });
 
-let win = null, view = null, shown = false, tray = null, current = 'zero';
-const views = new Map();   /* workspace -> its pane, kept loaded while Swim runs */
+let win = null, view = null, shown = false, tray = null, current = 'zero';   /* current: the place whose pane shows (panes.js) */
+const views = new Map();   /* place -> its pane, kept loaded while Swim runs */
+const last = new Map();   /* workspace -> the place whose pane was shown or driven last: the one the owner's phone sees */
 const web = (url) => /^https?:\/\//i.test(url);
 /* The window that holds the projector, and so the pane: its own window when a layout opened one (windows.js), else the main one. */
 let asked = null;   /* the window that showed the pane last: the main one and the exposed projector may each show it (one at a time) */
@@ -91,12 +95,13 @@ const host = () => (asked && !asked.isDestroyed() ? asked : null) || windows.get
 const tell = (name, data) => { const h = host(); if (h) h.webContents.send(name, data); };
 /* Where the pilot may show a page (pilot.shower): the window that holds the pane now, then the main one, then the exposed projector. */
 const spots = () => [shown && view && view.at, win, windows.get('projector')].filter((w) => w && !w.isDestroyed())
-  .map((w) => ({ w, url: w.webContents.getURL(), wid: shown && view && view.at === w ? current : '' }));
+  .map((w) => ({ w, url: w.webContents.getURL(), place: shown && view && view.at === w ? panes.placeOfKey(current) : '' }));   /* whichever of its tabs shows */
 /* The pane out of the window it is in (view.at). */
 function detach() {
   const left = shown ? view : null;
   if (view && shown && view.at && !view.at.isDestroyed()) { annotate.stop(view.webContents); view.at.contentView.removeChildView(view); view.at = null; }
   shown = false;
+  if (left) left.left = Date.now();   /* out of view from now: frozen, then unloaded, after a while (rest.js) */
   if (left) setTimeout(() => afloat(left), 800);   /* not for a blink: the page often hides and shows the pane at once */
 }
 /* A meeting that left the screen floats in a small window of its own (mini.js); closed, Swim shows it again. */
@@ -104,7 +109,7 @@ function detach() {
 const alive = (v) => !!v && !!v.webContents && !v.webContents.isDestroyed();
 /* A pane whose page is gone, out of the lists: the next show makes a new one rather than adding a dead view to a window. */
 function forget(v) {
-  for (const [wid, x] of views) if (x === v) views.delete(wid);
+  for (const [place, x] of views) if (x === v) views.delete(place);
   if (mini.holds(v)) mini.stop();
   if (view === v) {
     if (shown && v.at && !v.at.isDestroyed()) { try { v.at.contentView.removeChildView(v); } catch { /* already out */ } }
@@ -114,18 +119,73 @@ function forget(v) {
 }
 function afloat(v) {
   if ((v === view && shown) || !alive(v) || ![...views.values()].includes(v) || mini.holds(v) || !mini.meeting(v.webContents.getURL())) return;
-  const wid = [...views].find(([, x]) => x === v)?.[0];
-  if (wid) mini.float(v, wid, back);
+  const place = [...views].find(([, x]) => x === v)?.[0];
+  if (place) mini.float(v, place, back);
 }
 /* The same page, whatever its query says (Meet adds ?authuser=…). */
 function same(a, b) {
   try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname.replace(/\/$/, '') === y.pathname.replace(/\/$/, ''); } catch { return false; }
 }
-function back(wid) {
+/* Panes at rest (rest.js). A pane out of view is frozen after a while: its page stops running and keeps everything, by
+   Chromium's own page lifecycle, asked through the pane's debugger (Page.setWebLifecycleState), which stays attached
+   while it is frozen. What is asked of one pane is done in turn (`v.turn`), so a page shown while its freeze is on its
+   way is woken after it, never left frozen on screen. A page that cannot be frozen (its console open) just stays live. */
+/* SWIM_REST, for trying it: other delays than rest.js's, as JSON ({"freeze": ms, "unload": ms, "most": n, "least": ms, "every": ms}). */
+const TUNE = (() => { try { return JSON.parse(process.env.SWIM_REST || '{}') || {}; } catch { return {}; } })();
+const rested = new Map();   /* place -> what its unloaded pane was: { entries, index, url } (rest.remember) */
+const inTurn = (v, fn) => { v.turn = (v.turn || Promise.resolve()).then(fn).catch(() => {}); return v.turn; };
+const busy = (v) => {
+  const wc = v.webContents;
+  return mini.holds(v) || mini.meeting(wc.getURL()) || wc.isCurrentlyAudible() || wc.isDevToolsOpened() || wc.isLoading()
+    || Date.now() - (v.driven || 0) < rest.DRIVEN;
+};
+const lifecycle = async (wc, state) => {
+  if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+  await wc.debugger.sendCommand('Page.setWebLifecycleState', { state });
+};
+function freeze(v) {
+  return inTurn(v, async () => {
+    if (v.frozen || !alive(v) || (v === view && shown) || busy(v)) return;
+    try { await lifecycle(v.webContents, 'frozen'); v.frozen = true; }
+    catch { try { v.webContents.debugger.detach(); } catch { /* never attached */ } }
+  });
+}
+/* Shown again, or an agent acts in it: the page carries on where it stopped. */
+function wake(v) {
+  return inTurn(v, async () => {
+    if (!v.frozen) return;
+    v.frozen = false;
+    if (!alive(v)) return;
+    /* it could not be told to carry on (its debugger refused): loaded again, so the owner never faces a page that stands still */
+    try { await lifecycle(v.webContents, 'active'); } catch { if (alive(v)) v.webContents.reload(); }
+    try { v.webContents.debugger.detach(); } catch { /* detached already */ }
+  });
+}
+/* Unloaded: the page is closed and its memory given back. Its history is kept, each page with its scroll and its
+   form values as Chromium keeps them, and loaded again when the place next asks for its pane (pane). */
+function unload(place, v) {
+  if (!alive(v) || (v === view && shown)) return;
+  const h = v.webContents.navigationHistory;
+  let kept = null;
+  try { kept = rest.remember(h.getAllEntries(), h.getActiveIndex()); } catch { /* an Electron without it: the page's own memory of the address loads it again */ }
+  if (kept && web(kept.url)) { rested.delete(place); rested.set(place, kept); } else rested.delete(place);
+  while (rested.size > 60) rested.delete(rested.keys().next().value);
+  forget(v);
+  v.webContents.close();
+}
+/* Every half minute: which panes to freeze, which to unload (rest.plan). */
+function settle() {
+  const now = Date.now();
+  const list = [...views].filter(([, v]) => alive(v)).map(([place, v]) => ({ place, left: v === view && shown ? 0 : v.left || now, busy: busy(v), frozen: !!v.frozen }));
+  const todo = rest.plan(list, now, TUNE);
+  for (const place of todo.unload) unload(place, views.get(place));
+  for (const place of todo.freeze) freeze(views.get(place));
+}
+function back(place) {
   const fresh = !win;
   open();
   if (fresh) return;
-  win.webContents.executeJavaScript(`browserIn(${JSON.stringify(wid)})`).catch(() => {});
+  win.webContents.executeJavaScript(`browserIn(${JSON.stringify(panes.widOf(place))}, undefined, ${JSON.stringify(panes.tidOf(place))}, ${JSON.stringify(panes.tabOf(place))})`).catch(() => {});
 }
 
 /* An address as typed: a full one, a bare host, or words to search for. */
@@ -152,8 +212,9 @@ async function favicon(ses, url) {
   } catch { return ''; }
 }
 
-function pane(wid = current) {
-  const had = views.get(wid), want = profile(wid);
+/* The pane of a place, made when first asked for. Its profile is its workspace's. */
+function pane(place = current) {
+  const wid = panes.widOf(place), had = views.get(place), want = profile(wid);
   if (alive(had) && had.partition === want) return had;
   /* another profile picked (or the one shown unticked): a pane on its partition takes the place, on the same page */
   const url = alive(had) ? had.webContents.getURL() : '';
@@ -166,7 +227,8 @@ function pane(wid = current) {
   const v = new WebContentsView({ webPreferences: { partition: want, sandbox: true, contextIsolation: true, nodeIntegration: false } });
   v.partition = want;
   v.pid = active(wid);
-  views.set(wid, v);
+  v.left = Date.now();   /* not on screen yet */
+  views.set(place, v);
   v.setBorderRadius(11);
   const wc = v.webContents;
   wc.once('destroyed', () => forget(v));
@@ -174,7 +236,7 @@ function pane(wid = current) {
     if (!host() || wc.isDestroyed() || v !== view) return;
     const o = cookies.offered(wid) || [], p = o.find((x) => x.id === v.pid);
     tell('browser:state', {
-      wid, profiles: o.length,   /* the profile shown, and how many more it could show (web/browserprofile.js) */
+      wid, tid: panes.tidOf(place), tab: panes.tabOf(place), place, profiles: o.length,   /* the profile shown, and how many more it could show (web/browserprofile.js) */
       profile: v.pid ? { id: v.pid, name: p ? p.name : v.pid, account: p ? p.account : '', browser: p ? p.browser : '' } : null,
       url: wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(), icon: iconOf(v),
       back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(),
@@ -229,15 +291,22 @@ function pane(wid = current) {
     if (h) { h.webContents.focus(); h.webContents.send(input.code === 'KeyF' ? 'browser:findkey' : 'browser:want', ''); }
   });
   /* The owner at work in the pane is not away: its window's page is told, every few seconds at most (soup.js). */
-  let active = 0;
+  let told = 0;   /* not `active`: that is the profile shown, asked above */
   wc.on('input-event', (e, input) => {
-    if (!/^(keyDown|mouseDown|mouseMove|mouseWheel|touchStart)$/.test(input.type) || Date.now() - active < 5000) return;
-    active = Date.now();
+    if (!/^(keyDown|mouseDown|mouseMove|mouseWheel|touchStart)$/.test(input.type) || Date.now() - told < 5000) return;
+    told = Date.now();
     tell('browser:active');
   });
   v.push = push;
-  if (at) { at.contentView.addChildView(v); v.at = at; view = v; shown = true; v.setBounds(bounds); }
+  if (at) { at.contentView.addChildView(v); v.at = at; view = v; shown = true; v.left = 0; v.setBounds(bounds); }
+  /* a pane unloaded while out of view (rest.js): back as it was, its history, scroll and form values with it */
+  const was = rested.get(place);
+  rested.delete(place);
   if (web(url)) wc.loadURL(url).catch(() => {});
+  else if (was) {
+    v.restoring = was.url;   /* until it has loaded: the address this pane is on its way to (show) */
+    wc.navigationHistory.restore({ entries: was.entries, index: was.index }).catch(() => {}).finally(() => { v.restoring = ''; });
+  }
   return v;
 }
 
@@ -253,13 +322,14 @@ async function useProfile(wid, pid) {
     }
   }
   profiles.choose(wid, pid);
-  const v = pane(wid);
+  /* the pane on screen when it is this workspace's, else the one it showed last; its other panes follow when next shown */
+  const v = pane(panes.widOf(current) === wid ? current : last.get(wid) || wid);
   if (v === view && v.push) v.push();
   return { profile: v.pid || 'swim' };
 }
 /* The bar's chip: a menu of the profiles this workspace may show, the one shown ticked. */
 async function profileMenu(e, wid) {
-  wid = typeof wid === 'string' && wid ? wid : current;
+  wid = typeof wid === 'string' && wid ? wid : panes.widOf(current);
   await cookies.refresh();
   const o = cookies.offered(wid) || [], now = active(wid);
   const items = [{ label: 'Swim (the sign-ins made here)', type: 'radio', checked: !now, click: () => useProfile(wid, '') }, { type: 'separator' },
@@ -339,17 +409,31 @@ function on(name, fn) {
     fn(...args);
   });
 }
-/* The pane of the workspace on screen: switching workspace puts the other one away, still loaded. */
-on('show', (rect, url, wid) => {
-  current = typeof wid === 'string' && wid ? wid : current;
+/* The pane of the place on screen: going to another thread or workspace puts the other one away, still loaded. */
+on('show', (rect, url, wid, tid, tab) => {
+  if (typeof wid === 'string' && wid) current = panes.key(wid, typeof tid === 'string' ? tid : '', typeof tab === 'string' ? tab : '');
+  last.set(panes.widOf(current), current);
   const next = pane(current), h = host();
   if (shown && (view !== next || view.at !== h)) detach();
   view = next;
   mini.sink(view);   /* a meeting floating: back in the projector */
   if (!shown) { h.contentView.addChildView(view); view.at = h; shown = true; }
+  view.left = 0;
+  wake(view);   /* frozen while out of view (rest.js): it carries on */
   place(rect);
-  if (url && !same(through(address(url), HOME), view.webContents.getURL())) go(url);   /* the page it shows already: not loaded again (a meeting would be left) */
+  if (url && !same(through(address(url), HOME), view.restoring || view.webContents.getURL())) go(url);   /* the page it shows already: not loaded again (a meeting would be left) */
   view.push();
+});
+/* A tab the owner closed: its page is closed with it, and nothing is kept of it. */
+on('close', (wid, tid, tab) => {
+  if (typeof wid !== 'string' || !wid) return;
+  const key = panes.key(wid, typeof tid === 'string' ? tid : '', typeof tab === 'string' ? tab : ''), v = views.get(key);
+  rested.delete(key);
+  if (last.get(wid) === key) last.delete(wid);
+  if (!v) return;
+  if (v === view && shown) detach();
+  forget(v);
+  if (alive(v)) v.webContents.close();
 });
 on('bounds', (rect) => { if (shown) place(rect); });
 on('hide', detach);
@@ -485,12 +569,20 @@ async function start() {
   sessions.start({ home: HOME, profile, token: TOKEN });
   signins.start({ home: HOME, profile, token: TOKEN });   /* the sign-ins shared with the server's own browser, kept in step */
   cookies.start({ home: HOME, profile, token: TOKEN });   /* the owner's browser profiles, lending their cookies to the workspaces ticked */
-  /* An agent acts in a workspace's pane (pilot.js). An address it opens shows in the projector when that workspace is on screen:
-     in the window whose page is in that workspace, never the one that happened to show a pane last. */
-  pilot.start({ home: HOME, token: TOKEN, pane, logs: annotate.logs, useProfile,
-    show: (wid, url) => { const w = pilot.shower(wid, spots()); if (w) w.webContents.send('browser:want', url, 'pilot'); return !!w; },   /* shown, never loaded again: the pilot loads it */
+  /* An agent acts in its thread's pane (pilot.js). An address it opens shows in the projector when that thread is on screen:
+     in the window whose page is at that thread, never the one that happened to show a pane last. */
+  pilot.start({ home: HOME, token: TOKEN, logs: annotate.logs, useProfile,
+    /* an agent's own thread's pane; with no thread (the owner's phone), the one its workspace showed last */
+    pane: (wid, tid) => {
+      const place = tid ? panes.key(wid, tid) : last.get(wid) || wid, v = pane(place);
+      last.set(wid, place);
+      if (tid) v.driven = Date.now();   /* an agent at work in it: not frozen nor unloaded meanwhile (rest.js) */
+      return { place, v, ready: wake(v) };
+    },
+    show: (place, url) => { const w = pilot.shower(place, spots()); if (w) w.webContents.send('browser:want', url, 'pilot'); return !!w; },   /* shown, never loaded again: the pilot loads it */
     save: (png) => { const dir = path.join(app.getPath('temp'), 'swim-shots'); fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `page-${Date.now()}.png`); fs.writeFileSync(file, png); return file; } });
+  setInterval(settle, TUNE.every || 30 * 1000);   /* panes out of view: frozen, then unloaded (rest.js) */
   if (process.env.SWIM_SHOT) proof(process.env.SWIM_SHOT);
 }
 

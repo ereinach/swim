@@ -422,15 +422,10 @@ def setup(wid: str, t: dict) -> dict:
     }
 
 
-def open_session(wid: str, tid: str, now: datetime | None = None) -> dict:
-    """Mint the token the page opens its Live session with, and make the thread a voice thread."""
-    api_key = key(wid)
-    if not api_key:
-        raise NoKey("Add a Gemini API key, named GEMINI_API_KEY, in Settings → Keys to talk with a thread.")
-    t = store.get_thread(wid, tid)
-    now = now or datetime.now(timezone.utc)
+def mint(api_key: str, locked: dict, now: datetime) -> tuple[str, str]:
+    """A token good for one Live session with this setup locked in: (its name, when it expires). Whatever opens a Live session mints it here."""
     token = {"uses": 1, "expireTime": _iso(now + TOKEN_LIFE), "newSessionExpireTime": _iso(now + TOKEN_START),
-             "bidiGenerateContentSetup": setup(wid, t)}
+             "bidiGenerateContentSetup": locked}
     try:  # the body as the API reference has it
         got = _post(f"{API}/v1beta/auth_tokens", {"authToken": token}, api_key)
     except Refused as exc:  # the ephemeral-token guide's example sends the fields bare (docs/VOICE.md)
@@ -440,9 +435,19 @@ def open_session(wid: str, tid: str, now: datetime | None = None) -> dict:
     token_name = got.get("name") or (got.get("authToken") or {}).get("name")
     if not token_name:
         raise Refused("Google answered without a token.")
+    return token_name, token["expireTime"]
+
+
+def open_session(wid: str, tid: str, now: datetime | None = None) -> dict:
+    """Mint the token the page opens its Live session with, and make the thread a voice thread."""
+    api_key = key(wid)
+    if not api_key:
+        raise NoKey("Add a Gemini API key, named GEMINI_API_KEY, in Settings → Keys to talk with a thread.")
+    t = store.get_thread(wid, tid)
+    token_name, expires = mint(api_key, setup(wid, t), now or datetime.now(timezone.utc))
     first = {} if "voice_told" in t else {"voice_told": t["messages"][-1]["id"] if t["messages"] else 0}
     store.update_thread(wid, tid, voice=store.now(), **first)  # from the first session on, Swim knows what the voice told
-    return {"token": token_name, "url": SOCKET, "model": MODEL, "expires": token["expireTime"],
+    return {"token": token_name, "url": SOCKET, "model": MODEL, "expires": expires,
             "setup": {"model": f"models/{MODEL}"}}
 
 

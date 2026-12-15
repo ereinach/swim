@@ -100,6 +100,11 @@ def test_swim_events_and_due_tasks_are_in_the_week_and_a_series_within_the_day_o
     assert len(sweep) == 7 and sweep[0]["often"].startswith("16 times") and sweep[1]["often"].startswith("24 times")
     assert any(i["kind"] == "task" and i["start"] == day for i in items)
     assert any(i["kind"] == "swim" and i["title"] == "Call Paul" for i in calendars.week("zero")["items"])
+    assert (sweep[0]["who"], sweep[0]["ran"]) == ("Main", "")  # the Agents view: who runs it, and that it never ran
+    assert "who" not in next(i for i in items if i["title"] == "Call Paul")
+    s = next(r for r in records.find(cal, "event") if r["fields"]["title"] == "Sweep")
+    store.write_json(store.state_dir(cal) / "runs" / "calendar.json", {f"series:{s['id']}": {"last": "2026-12-15T09:00:00-05:00"}})
+    assert next(i for i in calendars.week(cal)["items"] if i["title"] == "Sweep")["ran"] == "2026-12-15T09:00:00-05:00"
     nxt = calendars.week(cal, (MON + timedelta(days=7)).isoformat())["items"]
     assert [i["start"][:10] for i in nxt if i["title"] == "Standup"] == [(MON + timedelta(days=7 + d)).isoformat() for d in range(3)]
 

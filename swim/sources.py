@@ -95,6 +95,9 @@ def _call(wid: str, path: list[str], span) -> dict:
             "text": _cut(turns, span), "parts": len(turns), "open": {"workspace": "zero", "thread": tid}}
 
 
+QUEUED = "[queued, not sent yet: it comes to the agent when its turn ends]"
+
+
 def _thread(wid: str, path: list[str], span) -> dict:
     if len(path) != 2:
         raise Unknown("a thread is named swim:thread/<workspace>/<thread id>")
@@ -105,7 +108,9 @@ def _thread(wid: str, path: list[str], span) -> dict:
     except KeyError:
         raise Unknown(f"there is no thread {tid} in {other}") from None
     ms = t["messages"]
-    items = [f"{m['who']} ({m['time'][:16].replace('T', ' ')}): {m['text']}" for m in ms]
+    # A message the owner queued is not said yet: its agent takes it in when the turn ends, and reading it here
+    # would have the agent answer it early. Its place is kept, so the numbers stay those of the thread.
+    items = [f"{m['who']} ({m['time'][:16].replace('T', ' ')}): " + (QUEUED if m.get("pending") else m["text"]) for m in ms]
     return {"title": t["title"], "date": t["created"][:10], "text": _cut(items, span), "parts": len(items),
             "open": {"workspace": other, "thread": tid}}
 

@@ -217,7 +217,20 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `desktop/server.js`: the tray's Server entries: which Swim the window shows (kept in `desktop.json`, as `swim app --server`
   keeps it). A switch quits with code 75 and `swim app` (`desktop.main`) starts the window again; `swim app --autostart on` opens it at login.
 - `desktop/`: the desktop window, an Electron shell around the web app, which gives the projector a real browser. Plain
-  JavaScript, no build step. The web app draws the pane's frame; `desktop/main.js` puts the page on it. A right click gives
+  JavaScript, no build step. The web app draws the pane's frame; `desktop/main.js` puts the page on it. Each thread has its own
+  pane, a live page kept loaded when the owner goes elsewhere, and a workspace one more for its pages outside a thread
+  (`desktop/panes.js`, pure, tested: a place is `<workspace>/t/<thread>` or `<workspace>`, as `projPlace` in the web app); all of a
+  workspace's panes share its profile, so a sign-in holds in every thread. The page asks for its place's pane
+  (`browser.show(rect, url, wid, tid)`), keeps where each was under its place (`browserKey`), and drops news of a pane it left (`browserState`).
+  Panes at rest (`desktop/rest.js`, pure, tested: `plan`): a pane out of view 5 minutes is frozen (Chromium's page lifecycle, asked through
+  the pane's debugger: it stops running and keeps everything; `freeze`, `wake` in main.js, woken when shown or when an agent acts
+  in it); out of view an hour, or when more than 8 are loaded (the one left longest ago first), it is unloaded: closed, its history
+  kept with each page's scroll and form values (`navigationHistory.getAllEntries`), and restored when next shown (`unload`, `rested`).
+  Never a busy one: on screen, a meeting, playing sound, its console open, an agent at work in it.
+  The browser has tabs (`web/projector.js`): a place's first (id ''), the one its thread's agent acts in; more from the + button or Cmd+T
+  (`b:<id>`, `newTab`), kept per place in the browser's storage (`btabs:<place>`, `browserTabs`, `browserTab`); and one per site a reply
+  projected (`p:<projection id>`, `openProjection`). Each is a pane of its own (`<place>#<tab>` in panes.js, `paneKey`), closed with its tab
+  (`browserTabClose`, `browser.close`). A right click gives
   a browser's menu (`desktop/contextmenu.js`, pure, tested: by what is under the pointer, a link, an image, a field, text, the page);
   on a link, the owner's own browsers and each of their profiles (`desktop/browsers.js`, one entry of `BROWSERS` per browser).
   The browser's Console button opens the pane's DevTools; Annotate (`desktop/annotate.js`, `web/annotate.js`) lets the owner
@@ -314,8 +327,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   click that looks final (Submit, Pay, Send…, a submit button that is no step of the form, `STEP` in page.js, or Enter outside a search field) is put to the owner as an approval in the thread, whatever the
   preferences; a password field is never typed in. Told to the agents of a workspace with the Administration panel; the others
   are told only open, read, shot and `console` (`pilot.dev_prompt`), to check a page they build. `console` gives what the page
-  wrote in its console since it loaded (kept per pane by `desktop/annotate.js`, `watch`), and every page answer carries its `errors`. One thread at a time holds a workspace's browser (`_take`, until its turn ends); the page is told which (`held`, in
-  /api/state, pulsed when it changes): meanwhile the projector navigates the pane only by the owner's own hands, never by itself
+  wrote in its console since it loaded (kept per pane by `desktop/annotate.js`, `watch`), and every page answer carries its `errors`. In the desktop window an agent acts in its own thread's pane (`tid` on the command; `per=thread` on the window's `next` says it has them), so threads never wait for each other there; a browser that is one for the workspace (the server's own, an older window) is held by one thread at a time (`_take`, by `_which`, until its turn ends). The page is told which threads' agents are at work in their pane (`browsing`, and `held` for the workspace's one, in
+  /api/state, pulsed when it changes): meanwhile the projector navigates that pane only by the owner's own hands, never by itself
   (a place's tab restored, a site a reply projected, the pilot's own `open` shown: `auto` in `web/projector.js`), and names the thread in its bar.
   With the desktop window closed, the pilot acts in the server's own browser instead (`swim/headless.py`: Chromium through
   Playwright, optional, `swim browser install`; one worker thread, one profile per workspace). What runs in a page, `look`
@@ -350,7 +363,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   `change`, `delete`; drag to move, an empty hour to make one); a copy per account in Zero's `runs/calendars/` serves the
   rules and a calendar Google does not answer for. Calendar filters (records type `calfilter`) are
   learned as mail filters are: a step proposes, Python tests, the owner adds or dismisses in the panel. `web/calpanel.js`
-  draws it: Monday first, one hour column per time zone the owner adds, the agenda beside.
+  draws it: Monday first, one hour column per time zone the owner adds, the agenda beside. Its Agents view (a layer too) shows
+  only the agents' events, every workspace's in Zero, each with who runs it and when it last ran (`_ran`, from the clock's ledger).
 - `swim/rings.py`: notifications, the meetings that ring: a Google event the owner is invited to rings at its own reminders
   and always 2 minutes before, wherever the owner is (`GET /api/rings`); the next hours read live by the calendar routine.
   `web/rings.js` shows each above the message box, on the screensaver and as a Mac notification; a click opens the event
@@ -538,6 +552,10 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   a meeting; one step on Haiku writes the words from the owner's `words`, the page says them with the system's voice
   (speechSynthesis). Zero's Main reads the day each turn (`for_agent`). What was shown and said is kept out of git in Zero's
   `.swim/day/`. `web/day.js` draws it all, and "My day" (`#/day`), alone without the rail (`body.solo`), for a window of its own.
+  `web/daypeek.js`: the goals at a glance. Hovering Swim's logo in the bar shows the week's goals and today's; hovering the
+  workspace's name, only that workspace's (a week's goal by the workspace its `#` names, `workspace` in `week_view`). A
+  goal's `#workspace` is a chip in its colour (`dayMarks`). Ctrl+T (Alt+T off a Mac) opens the take-over of the hour, asked:
+  no countdown, not counted as the hour's (`dayHour('', 0)`).
 - `swim/rename.py`: a workspace's slug (its id) renamed from its Danger zone. The new slug waits in config.json
   (`rename`) and is applied when Swim starts, before anything else runs: config, workspace.json, threads, records,
   terminals, and what Zero keeps (started threads, people, interactions, screen time, guardian). Waits while a thread runs.
@@ -714,9 +732,17 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   Swim is local, on one computer: its README, CONCEPTS and SECURITY never send a reader into `private/`.
   `private/publish.py`: a release made public. This repository is private and keeps its history; the public one
   (`~/code/swim-public`, github.com/ereinach/swim) gets each release as one commit of the files alone, `private/` left out,
+  and what is gated (below),
   after a check that no published Markdown links into it, a scan for the words in `~/.swim/publish-blocklist` (outside the
   repository: the list names what is private) and for secrets, then the tests. `--push` pushes it: the owner's Push of
   `main` from the branch menu sets off the habit that runs it (`branch.pushed`). Standard library only.
+- Gated features (`private/gated.json`, `gate` in `private/publish.py`): a feature held back from the public Swim until it is
+  good, while it runs here. Its entry names its own files (left out of a release) and the `words` nothing published may hold
+  (a forgotten hook refuses the release, with its place); its lines in shared files carry a mark in a comment (the word gated,
+  a colon, its name: that line is left out; with `-begin` and `-end`, the lines between). So a gated feature hooks in by
+  lines that can go: an import and `ROUTERS.append` of its own at the end of `routes/__init__.py`, `agent.MORE` for a prompt
+  section, `typeof fn === 'function'` in the page. `python3 private/publish.py --gated` lists them, `--release <name>` takes
+  the marks and the entry off, to commit. A new feature not ready for everyone starts gated; `private/README.md` says how.
 - `scripts/screenshots.py`, `scripts/demo/world.py`: the README's screenshots, taken on a made-up world (four projects, people, threads, mail) in a throwaway home with no agent and no account, light and dark; refused when a page holds a word of the publish blocklist. Keep the world up to date as Swim grows.
 - `tests/`: run with `uv run pytest`. The desktop app's tests are Node's (`tests/desktop/*.test.js`, `node --test`), run by
   `tests/test_desktop.py` when Node is there; their fixtures are in `tests/fixtures/`.

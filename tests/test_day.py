@@ -282,6 +282,7 @@ def test_todos_go_under_the_weeks_goal_that_names_their_workspace(home):
     wid = next(w["id"] for w in store.workspaces() if w["name"] == "Jane Park")
     v = day.set_week(["Avancer #kestrel", "Une offre #jane park", "Sans espace"], NOW)
     ship, offer, _ = v["week"]["goals"]
+    assert [k["workspace"] for k in v["week"]["goals"]] == ["kestrel", wid, ""]  # the hover cards filter by it
     v = day.set_goals(["#kestrel write the notes", f"#{wid} le contenu", "tidy"], NOW)
     assert [g["goal"] for g in v["goals"]] == [ship["id"], offer["id"], ""]
     # a day written before: its todos under no goal are shown under the one naming their workspace

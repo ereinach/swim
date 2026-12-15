@@ -89,3 +89,4 @@
 .calev.past, .calchip.past { opacity: .5; }
 .calev.now { background: color-mix(in srgb, var(--c) 55%, var(--bg)); border-left-width: 4px; font-weight: 600; box-shadow: 0 0 0 1px var(--c); z-index: 1; }
 .calev.now span { color: var(--fg); }
+.calviews { display: inline-flex; gap: 4px; padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--line); }

@@ -15,6 +15,26 @@ const MARK = { run: 'working', block: 'waiting', done: 'done' };
 const TURN = { todo: 'Start it', run: 'Mark done', done: 'Reopen', block: 'Unblock' };
 const hideDone = () => localStorage.getItem('tkdone') === '1';
 const tpath = () => `/ws/${S.route.wid}/records/task`;
+/* Goals and groups fold: a click on the title. A goal folded shows its groups only (its note and its own tasks
+   hidden); a group folded hides its tasks. Kept per workspace in the browser. */
+const foldKey = () => `tkfold:${S.route.wid}`;
+const folded = () => new Set(JSON.parse(localStorage.getItem(foldKey()) || '[]'));
+const isFolded = (id) => folded().has(id);
+function setFold(ids, on) {
+  const f = folded();
+  ids.forEach((id) => (on ? f.add(id) : f.delete(id)));
+  localStorage.setItem(foldKey(), JSON.stringify([...f].filter(byId)));
+}
+const foldable = () => TK.all.filter((r) => r.fields.kind !== 'task').map((r) => r.id);
+const foldTitle = (r) => `<button class="tt fold" data-fold="${r.id}" aria-expanded="${!isFolded(r.id)}" title="${isFolded(r.id) ? 'Expand' : 'Collapse'}"><span class="chv">${ICON.chev}</span><span class="nm">${esc(r.fields.title)}</span></button>`;
+/* A note's gist: its first paragraph that is not a heading, drawn as Markdown. The whole note is a click away. */
+function noteLead(note) {
+  for (const para of String(note || '').split(/\n\s*\n/)) {
+    const text = para.split('\n').filter((l) => !/^\s*#{1,6}\s/.test(l)).join('\n').trim();
+    if (text) return text;
+  }
+  return '';
+}
 
 async function tasksLoad() {
   const [all, threads, archived, events] = await Promise.all([api(tpath()), api(`/ws/${S.route.wid}/threads`), api(`/ws/${S.route.wid}/threads?archived=true`),
@@ -53,7 +73,7 @@ function progress(id) {
 /* The square on the left selects the row (shift for a range); at rest it shows the status, which the row's hover menu changes. */
 const mark = (r) => `<button class="mk" data-pick="${r.id}" role="checkbox" aria-checked="${TK.sel.has(r.id)}" aria-label="Select ${esc(r.fields.title)}" title="${STATUS[r.fields.status]}: click to select">${MARK[r.fields.status] ? Life.icon(MARK[r.fields.status], { size: 10 }) : ''}<i></i></button>`;
 /* what a row's hover menu holds beside its own: change the status, delete */
-const more = (r) => `${r.fields.kind === 'task' ? `<button data-turn="${r.id}">${TURN[r.fields.status]}</button>` : ''}<button class="adv" data-del="${r.id}" title="Delete it, and what is under it">Delete</button>`;
+const more = (r) => `${r.fields.kind === 'task' ? `<button data-turn="${r.id}">${TURN[r.fields.status]}</button>` : ''}<button data-go="${base()}/tasks/${r.id}" title="Edit its title, note, kind and place">Edit</button><button class="adv" data-del="${r.id}" title="Delete it, and what is under it">Delete</button>`;
 /* a due date as the row shows it: "Due Fri 14 Nov", and late when it has passed on a task not done */
 function dueChip(f) {
   if (!f.due) return '';
@@ -77,17 +97,18 @@ function taskRow(r, depth) {
       <span class="cond who">${f.owner === 'agent' ? agentName() : 'You'}</span>${adder(r, 'a subtask')}</div>
     ${kids.map((k) => taskRow(k, depth + 1)).join('')}`;
 }
-function groupBlock(g, depth) {
-  const rows = under(g.id).map((r) => taskRow(r, depth + 1)).join('');
-  return `<div class="bk group" data-id="${g.id}" draggable="true" style="padding-left:${14 + depth * 26}px"><button class="tt" data-go="${base()}/tasks/${g.id}">${esc(g.fields.title)}</button>${progress(g.id)}<span class="out">${more(g)}</span>${adder(g, 'a task')}</div>${rows}`;
+function groupBlock(g, depth, shut) {
+  const rows = shut || isFolded(g.id) ? '' : under(g.id).map((r) => taskRow(r, depth + 1)).join('');
+  return `<div class="bk group${shut || isFolded(g.id) ? ' shut' : ''}" data-id="${g.id}" draggable="true" style="padding-left:${14 + depth * 26}px">${foldTitle(g)}${progress(g.id)}<span class="out">${more(g)}</span>${adder(g, 'a task')}</div>${rows}`;
 }
 function goalBlock(g) {
-  const kids = under(g.id);
-  return `<div class="section goal ${g.fields.status}"><div class="bk goalhead" data-id="${g.id}" draggable="true"><button class="tt" data-go="${base()}/tasks/${g.id}">${esc(g.fields.title)}</button>
+  const kids = under(g.id), shut = isFolded(g.id), lead = noteLead(g.fields.note);
+  const more_ = lead && lead.length < g.fields.note.trim().length;
+  return `<div class="section goal ${g.fields.status}${shut ? ' shut' : ''}"><div class="bk goalhead" data-id="${g.id}" draggable="true">${foldTitle(g)}
       ${g.fields.status === 'done' ? '<span class="cond">Reached</span>' : ''}${progress(g.id)}<span class="out">${more(g)}</span>${adder(g, 'a task')}</div>
-    ${g.fields.note ? `<div class="note" style="padding:0 14px 10px">${esc(g.fields.note)}</div>` : ''}
-    ${kids.filter((r) => r.fields.kind === 'task').map((r) => taskRow(r, 0)).join('')}
-    ${kids.filter((r) => r.fields.kind === 'group').map((r) => groupBlock(r, 0)).join('')}</div>`;
+    ${!shut && lead ? `<div class="tklead doc">${md(lead)}${more_ ? `<button class="tkmore" data-go="${base()}/tasks/${g.id}">Read the whole note</button>` : ''}</div>` : ''}
+    ${shut ? '' : kids.filter((r) => r.fields.kind === 'task').map((r) => taskRow(r, 0)).join('')}
+    ${kids.filter((r) => r.fields.kind === 'group').map((r) => groupBlock(r, 0, shut)).join('')}</div>`;
 }
 
 async function tasks() {
@@ -101,9 +122,10 @@ async function tasks() {
   const goals = top.filter((r) => r.fields.kind === 'goal'), groups = top.filter((r) => r.fields.kind === 'group');
   const loose = top.filter((r) => r.fields.kind === 'task').map((r) => taskRow(r, 0)).join('');
   const done = TK.all.filter((r) => r.fields.kind === 'task' && r.fields.status === 'done').length;
+  const folds = foldable(), allShut = folds.length && folds.every(isFolded);
   $('#main').innerHTML = `<div class="page" style="padding-left:10px">
     <div class="head" style="padding:0 14px 24px"><h1>Backlog</h1>
-      <div class="inline">${done ? `<button id="tkdone" aria-pressed="${hideDone()}">${hideDone() ? `Show done (${done})` : 'Hide done'}</button>` : ''}
+      <div class="inline">${folds.length ? `<button id="tkfold" aria-pressed="${!!allShut}">${allShut ? 'Expand all' : 'Collapse all'}</button>` : ''}${done ? `<button id="tkdone" aria-pressed="${hideDone()}">${hideDone() ? `Show done (${done})` : 'Hide done'}</button>` : ''}
         <button data-new="group">Add group</button><button data-new="goal">Add goal</button>
         <button class="pill" data-new="task" data-layer="ctrl" data-key="n">Add task</button></div></div>
     <div id="tksel"></div>
@@ -120,6 +142,7 @@ async function tasks() {
     await api(tpath(), 'POST', { fields: { title, order: nextOrder(null) } });
     await tasks(); $('#tkq')?.focus();
   }); };
+  if ($('#tkfold')) $('#tkfold').onclick = () => { setFold(foldable(), !allShut); tasks(); };
   if ($('#tkdone')) $('#tkdone').onclick = () => { localStorage.setItem('tkdone', hideDone() ? '0' : '1'); tasks(); };
 }
 /* An item leaves the backlog as a thread: its title and its note are the thread's first message. */
@@ -134,6 +157,12 @@ document.addEventListener('click', (e) => {
   if (S.route.page !== 'tasks') return;
   const turn = e.target.closest('[data-turn]'), add = e.target.closest('[data-add]'), fresh = e.target.closest('[data-new]'), start = e.target.closest('[data-start]');
   if (start) guard(() => startThread(byId(start.dataset.start)));
+  const fold = e.target.closest('[data-fold]');
+  if (fold) {   /* a group shown shut under a goal folded opens with its goal */
+    const id = fold.dataset.fold, up = byId(id)?.fields.parent;
+    if (up && isFolded(up)) setFold([up, id], false); else setFold([id], !isFolded(id));
+    tasks();
+  }
   const sched = e.target.closest('[data-sched]');
   if (sched) { TK.when = true; go(`${base()}/tasks/${sched.dataset.sched}`); }
   if (turn) guard(async () => {
@@ -177,6 +206,24 @@ function pickRow(id, range) {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && S.route.page === 'tasks' && !S.route.arg && TK.sel.size && !e.target.closest('input, textarea')) { TK.sel.clear(); picked(); }
 });
+/* A confirm modal: resolves to true when the owner says yes. `verb` names the button; `danger` paints it red. */
+function tkAsk(title, text, verb, danger = true) {
+  return new Promise((done) => {
+    const box = overlay('tkask');
+    box.innerHTML = `<div class="mailsheet small" role="dialog" aria-modal="true" aria-labelledby="tkasktitle">
+      <h2 id="tkasktitle">${esc(title)}</h2><p class="note">${esc(text)}</p>
+      <div class="inline" style="justify-content:flex-end"><button data-ask="no">Cancel</button><button class="pill${danger ? ' danger' : ''}" data-ask="yes">${esc(verb)}</button></div></div>`;
+    const close = (ok) => { box.remove(); document.removeEventListener('keydown', key, true); done(ok); };
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); } };
+    document.addEventListener('keydown', key, true);
+    box.onclick = (e) => {
+      if (e.target === box) return close(false);
+      const b = e.target.closest('[data-ask]');
+      if (b) close(b.dataset.ask === 'yes');
+    };
+    box.querySelector('[data-ask=yes]').focus();
+  });
+}
 /* what is below one, however deep, itself first */
 const tree = (id) => [id, ...under(id).flatMap((r) => tree(r.id))];
 /* of the ids, the ones not already below another of them: moving or deleting those takes the rest along */
@@ -187,13 +234,15 @@ const tops = (ids) => ids.filter((id) => !ids.some((o) => o !== id && tree(o).sl
 async function removeAll(ids) {
   const gone = [...new Set(tops(ids).flatMap(tree))], dates = TK.events.filter((e) => gone.includes(e.fields.task));
   const one = gone.length === 1 ? `"${byId(gone[0]).fields.title}"` : `these ${gone.length} items`;
-  if (!confirm(`Delete ${one}${gone.length > ids.length ? ' (with what is under them)' : ''}${dates.length ? ` and ${dates.length === 1 ? 'its date' : `their ${dates.length} dates`} on the calendar` : ''}? This cannot be undone here.`)) return;
+  const what = `${gone.length > ids.length ? `${gone.length - tops(ids).length === 1 ? 'One item' : `${gone.length - tops(ids).length} items`} under it go too. ` : ''}${dates.length ? `${dates.length === 1 ? 'Its date' : `${dates.length} dates`} on the calendar go too. ` : ''}This cannot be undone.`;
+  if (!(await tkAsk(`Delete ${one}?`, what, 'Delete'))) return false;
   for (const r of TK.all.filter((x) => (x.fields.blocked_by || []).some((b) => gone.includes(b))))
     await api(`${tpath()}/${r.id}`, 'PATCH', { fields: { blocked_by: r.fields.blocked_by.filter((b) => !gone.includes(b)) } });
   for (const e of dates) await api(`/ws/${S.route.wid}/records/event/${e.id}?scope=all`, 'DELETE');
   for (const id of gone.reverse()) await api(`${tpath()}/${id}`, 'DELETE');   /* below first */
   gone.forEach((id) => TK.sel.delete(id));
   await tasks();
+  return true;
 }
 
 /* May these go under that one (null: stand on their own)? As the gate has it: a goal on its own, a group under a
@@ -223,7 +272,7 @@ async function move(ids, parent, at) {
    what waits on them, their children, their thread and their dates become its own, and they go. */
 async function tkMerge(ids, into) {
   const t = byId(into), f = t.fields, them = ids.map(byId);
-  if (!confirm(`Merge ${them.length === 1 ? `"${them[0].fields.title}"` : `${them.length} items`} into "${f.title}"? ${them.length === 1 ? 'Its' : 'Their'} notes go into its note.`)) return;
+  if (!(await tkAsk(`Merge ${them.length === 1 ? `"${them[0].fields.title}"` : `${them.length} items`} into "${f.title}"?`, `${them.length === 1 ? 'Its' : 'Their'} notes go into its note, and ${them.length === 1 ? 'it goes' : 'they go'}.`, 'Merge', false))) return;
   const note = [f.note, ...them.map((r) => `## ${r.fields.title}${r.fields.note ? `\n\n${r.fields.note}` : ''}`)].filter(Boolean).join('\n\n');
   const waits = [...new Set([...(f.blocked_by || []), ...them.flatMap((r) => r.fields.blocked_by || [])])].filter((x) => x !== into && !ids.includes(x));
   const dues = [f.due, ...them.map((r) => r.fields.due)].filter(Boolean).sort();
@@ -348,7 +397,7 @@ function taskForm(r) {
     ${!r ? '' : `<div class="inline" style="justify-content:space-between">
       <span class="inline">${t ? `<button class="outline" data-go="${base()}/t/${t.id}">Open its thread</button>` : f.kind === 'goal' || f.thread ? '' : '<button class="outline" id="start">Start a thread on it</button>'}
         ${f.origin && TK.threads[f.origin] ? `<button class="outline" data-go="${base()}/t/${f.origin}" title="${esc(TK.threads[f.origin].title)}">The thread it came from</button>` : ''}</span>
-      <button class="adv" id="remove">Remove</button></div>
+      <button class="adv" id="remove">Delete</button></div>
       <div class="note">Added by ${esc(r.created.by === 'you' ? 'you' : r.created.by)}${r.updated.at !== r.created.at ? `, last changed by ${esc(r.updated.by === 'you' ? 'you' : r.updated.by)}` : ''}.</div>`}</div>`;
   $('#f_note').value = f.note;
   if (r) linksDraw($('#f_links'), lkRecord('task', r.id));
@@ -394,12 +443,6 @@ function taskForm(r) {
     return api(tpath(), 'POST', { fields: { ...fields, order: nextOrder(fields.parent) } });
   };
   $('#save').onclick = () => guard(async () => { if (await save()) back(); });
-  if ($('#remove')) $('#remove').onclick = () => guard(async () => {
-    const kids = under(r.id).length;
-    if (kids) return alert(`${kids === 1 ? 'One thing is' : `${kids} things are`} under it. Move or remove ${kids === 1 ? 'it' : 'them'} first.`);
-    if (!confirm(`Remove "${r.fields.title}"? This cannot be undone here.`)) return;
-    await api(`${tpath()}/${r.id}`, 'DELETE');
-    back();
-  });
+  if ($('#remove')) $('#remove').onclick = () => guard(async () => { if (await removeAll([r.id])) back(); });
   if ($('#start')) $('#start').onclick = () => guard(async () => { const now = await save(); if (now) await startThread(now); });
 }

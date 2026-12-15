@@ -1,0 +1,23 @@
+/* The owner's goals at a glance (daypeek.js): the week's goals as rows, a workspace's `#` as a chip; the card that
+   hovering the logo or the workspace's name shows. */
+.daymark { display: inline-block; padding: 0 7px; margin: 0 1px; border-radius: 999px; font-size: .86em; font-weight: 500; line-height: 1.6;
+  color: var(--mk, var(--ac)); background: color-mix(in srgb, var(--mk, var(--ac)) 14%, transparent); vertical-align: 1px; }
+.dayweekcard { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--tint); }
+.dayweeks, .daypeekday { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.dayweeks li, .daypeekday li { display: flex; align-items: flex-start; gap: 10px; line-height: 1.45; }
+.dayweeks .txt, .daypeekday .txt { flex: 1; min-width: 0; }
+.dayweeks .num { padding-top: 2px; }
+.dayweeks .ring, .daypeekday .ring { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; border: 1.5px solid var(--ac);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; color: var(--onfill, var(--bg)); }
+.daypeekday .ring { border-radius: 4px; border-color: var(--mu); }
+.dayweeks li.done .ring, .daypeekday li.done .ring { background: var(--ac); border-color: var(--ac); }
+.dayweeks li.done .txt, .daypeekday li.done .txt { text-decoration: line-through; color: var(--mu); }
+.dayweeks li.done .daymark { opacity: .6; }
+
+#daypeek { position: fixed; z-index: var(--z-pop); width: 360px; max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
+  padding: 14px 16px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 10px 34px rgb(0 0 0 / .16);
+  font-size: 13px; opacity: 0; pointer-events: none; transform: translateY(-4px); transition: opacity .12s, transform .12s; }
+#daypeek.show { opacity: 1; pointer-events: auto; transform: none; }
+#daypeek section { display: flex; flex-direction: column; gap: 8px; }
+.daypeekhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.daypeekhead b { font-weight: 600; }

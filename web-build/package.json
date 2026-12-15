@@ -7,8 +7,8 @@
     "build": "node build.mjs"
   },
   "devDependencies": {
-    "@a2ui/lit": "0.15.0",
-    "@a2ui/web_core": "0.15.0",
+    "@a2ui/lit": "0.17.1",
+    "@a2ui/web_core": "0.18.0",
     "esbuild": "^0.25.0"
   }
 }

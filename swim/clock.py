@@ -41,11 +41,19 @@ def _ledger(wid: str) -> dict:
     return store.read_json(_ledger_path(wid)) or {}
 
 
+def lead(f: dict) -> int | None:
+    """Minutes before its start an event fires. An agent's event with no alert fires at its start: its alert is the
+    owner's notification, never whether the agent works. An owner's event with no alert never fires."""
+    if f["alert"] is not None:
+        return f["alert"]
+    return None if f["owner"] == "you" else 0
+
+
 def due_at(f: dict) -> datetime | None:
     """When an event fires: its start less its alert. None for one that never does, and for a series, whose dates do."""
-    if f["done"] or f["cancelled"] or f["rrule"] or f["alert"] is None:
+    if f["done"] or f["cancelled"] or f["rrule"] or lead(f) is None:
         return None
-    return records.when(f["start"]) - timedelta(minutes=f["alert"])
+    return records.when(f["start"]) - timedelta(minutes=lead(f))
 
 
 def tick(now: datetime | None = None, port: int = 4747) -> int:
@@ -73,9 +81,9 @@ def _record(ledger: dict, rid: str, at: datetime, now: datetime, owner: str) -> 
 def _due_dates(wid: str, s: dict, ledger: dict, now: datetime) -> list[str]:
     """The series' dates that came due since it last fired (or since it was made), not taken off nor moved."""
     f, key = s["fields"], f"series:{s['id']}"
-    if f["done"] or f["alert"] is None:
+    if f["done"] or lead(f) is None:
         return []
-    alert = timedelta(minutes=f["alert"])
+    alert = timedelta(minutes=lead(f))
     floor = datetime.fromisoformat(ledger[key]["last"]) if key in ledger else records.when(s["created"]["at"]) - timedelta(seconds=LATE)
     naive = lambda d: d.astimezone().replace(tzinfo=None)  # noqa: E731
     found = rrule.dates(rrule.parse(f["rrule"]), f["start"], after=naive(floor) + alert - timedelta(days=1),
@@ -115,7 +123,7 @@ def _tick(wid: str, now: datetime, port: int) -> int:
             occs = _due_dates(wid, s, ledger, now)
             if not occs:
                 continue
-            at = records.when(occs[-1]) - timedelta(minutes=s["fields"]["alert"])
+            at = records.when(occs[-1]) - timedelta(minutes=lead(s["fields"]))
             ledger[f"series:{s['id']}"] = {"last": at.isoformat(), "missed": len(occs) - 1}
             if (now - at).total_seconds() > STALE:
                 continue

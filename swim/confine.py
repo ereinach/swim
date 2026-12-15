@@ -6,8 +6,9 @@ fills its memory is slowed or stopped there, and never slows the server, its pag
 runs the command itself, so its PID, environment, folder and files are the ones Swim gave it.
 
 Elsewhere (the Mac, a test) nothing is set and a command runs as it is; so it does when systemd-run cannot reach the user's
-manager, tried again a minute later. Read once at import and taken out of the environment: what an agent runs never inherits
-it (Swim run by an agent working on Swim, its tests). Standard library only.
+manager, tried again a minute later. It stays in Swim's own environment, so "Restart Swim" (an `os.execv` with it) keeps it;
+what runs in the slice gets it taken out (`env -u`, the same PID): an agent never inherits it (Swim run by an agent working on
+Swim, its tests). Standard library only.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import subprocess
 import sys
 import time
 
-SLICE = os.environ.pop("SWIM_SLICE", "").strip()
+SLICE = os.environ.get("SWIM_SLICE", "").strip()
 if SLICE and not re.fullmatch(r"[A-Za-z0-9_.-]+\.slice", SLICE):
     print(f"SWIM_SLICE={SLICE!r} is not a slice's name: agents run in Swim's own group.", file=sys.stderr)
     SLICE = ""
@@ -50,4 +51,5 @@ def wrap(cmd: list, name: str = "") -> list:
     if not SLICE or not _usable():
         return list(cmd)
     say = [f"--description=Swim: {name}"] if name else []
-    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--slice={SLICE}", *say, "--", *cmd]
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--slice={SLICE}", *say, "--",
+            "env", "-u", "SWIM_SLICE", *cmd]

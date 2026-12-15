@@ -97,7 +97,7 @@ function dayGoals(d, pick) {
     const under = d.goals.filter((g) => g.goal === k.id);
     if (pick && !under.length) return '';
     const n = under.filter((g) => g.done).length;
-    return `<div class="daygroup${k.done ? ' done' : ''}"><div class="dayweek">${pick ? `<b>${esc(k.text)}</b>` : `<label title="Tick it when the week's goal is reached"><input type="checkbox" data-week="${esc(k.id)}" ${k.done ? 'checked' : ''}><b>${esc(k.text)}</b></label>`}
+    return `<div class="daygroup${k.done ? ' done' : ''}"><div class="dayweek">${pick ? `<b>${dayMarks(k.text)}</b>` : `<label title="Tick it when the week's goal is reached"><input type="checkbox" data-week="${esc(k.id)}" ${k.done ? 'checked' : ''}><b>${dayMarks(k.text)}</b></label>`}
       <span class="mu small num">${under.length ? `${n}/${under.length} today` : 'nothing today'}</span>
       ${pick ? '' : `<span class="dayweekdo"><button data-weekadd="${esc(k.text)}" title="Add a todo under this goal" aria-label="Add a todo under this goal">+</button><button data-weekdrop="${esc(k.id)}" title="Remove this goal of the week" aria-label="Remove this goal of the week">×</button></span>`}</div>
       ${list(under)}</div>`;
@@ -105,8 +105,7 @@ function dayGoals(d, pick) {
   const rest = d.goals.filter((g) => !ids.has(g.goal));
   return groups + (rest.length ? `<div class="daygroup">${week.length ? '<div class="dayweek"><b class="mu">Other</b></div>' : ''}${list(rest)}</div>` : '');
 }
-/* The week's goals as a line to read, in a sheet. */
-const dayWeekLine = (d) => (d.week?.goals.length ? `<div class="mu small">This week: ${d.week.goals.map((k) => `<span class="${k.done ? 'dayweekdone' : ''}">*${esc(k.text)}</span>`).join(' · ')}</div>` : '');
+/* The week's goals in a sheet: dayWeekLine, in daypeek.js. */
 
 /* ------------------------------------------------------------ the morning box */
 async function dayMorning() {
@@ -179,20 +178,21 @@ async function dayEvening(asked, on = '') {
 }
 
 /* ------------------------------------------------------------ the take-over at :55 */
+/* `hour` '': asked by the owner (Ctrl+T, daypeek.js): no countdown, not counted as the hour's, Escape closes it. */
 async function dayHour(hour, hold) {
   if (DAY.open) return;
   DAY.open = 'hour';
   const d = await api('/day').catch(() => null);
   if (!d) { DAY.open = ''; return; }
-  api('/day/shown', 'POST', { hour }).catch(() => {});
+  if (hour) api('/day/shown', 'POST', { hour }).catch(() => {});
   const box = overlay('dayover');
   box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
-    <div class="mu cond">${esc(hour)}:55 · Today's goals</div>
+    <div class="mu cond">${hour ? esc(hour) + ':55' : new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} · Today's goals</div>
     <h2 id="daytitle">Where are you?</h2>
     <div class="stack">${dayGoals(d, true)}</div>
     <textarea class="field" id="dayanswer" rows="2" placeholder="A few words: done, stuck, switched to something else…"></textarea>
     <div class="inline"><button class="pill" id="daysave" disabled>Save</button><button id="dayclose" disabled>Close</button><span class="mu" id="dayhold"></span></div></div>`;
-  const done = () => { box.remove(); DAY.open = ''; clearInterval(timer); };
+  const done = () => { box.remove(); DAY.open = ''; clearInterval(timer); if (typeof PEEK === 'object') PEEK.d = null; };
   let left = hold;
   const count = () => {
     $('#dayhold').textContent = left > 0 ? `${left} s` : '';
@@ -203,7 +203,7 @@ async function dayHour(hour, hold) {
   count();
   $('#dayanswer').focus();
   /* Escape does nothing while it holds */
-  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && left > 0) e.preventDefault(); });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && left > 0) e.preventDefault(); else if (e.key === 'Escape' && !hour) done(); });
   $('#daysave').onclick = () => guard(async () => {
     const ticked = [...box.querySelectorAll('[data-goal]:checked:not(:disabled)')].map((x) => x.dataset.goal);
     await api('/day/checkin', 'POST', { text: $('#dayanswer').value.trim(), done: ticked, on: d.date });
