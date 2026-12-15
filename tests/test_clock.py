@@ -137,3 +137,19 @@ def test_an_agents_event_with_no_alert_still_fires_at_its_start(home, monkeypatc
     assert clock.tick(at("2026-11-14T18:01")) == 0
     records.create("zero", "event", {"title": "Mine", "start": "2026-11-14T19:00", "alert": None})
     assert clock.tick(at("2026-11-14T19:05")) == 0  # the owner's own event with no alert stays quiet
+
+
+def test_a_series_that_cannot_fire_stops_no_other(home, monkeypatch):
+    """A specialist removed by hand leaves its series behind: it fails alone, and the workspace's other events still run."""
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: None)
+    monkeypatch.setattr(store, "now", lambda: at("2026-11-14T09:00").isoformat(timespec="seconds"))
+    records.create("zero", "event", {"title": "Broken", "start": "2026-11-14T10:00", "owner": "agent", "rrule": "FREQ=DAILY;COUNT=3"})
+    records.create("zero", "event", {"title": "Fine", "start": "2026-11-14T10:00", "owner": "agent", "rrule": "FREQ=DAILY;COUNT=3"})
+    real = clock.series.occur
+    def occur(wid, sid, occ, by=""):
+        if records.get(wid, "event", sid)["fields"]["title"] == "Broken":
+            raise records.Refused("agent: there is no agent 'gone' here")
+        return real(wid, sid, occ, by=by)
+    monkeypatch.setattr(clock.series, "occur", occur)
+    assert clock.tick(at("2026-11-14T10:00")) == 1
+    assert clock.tick(at("2026-11-14T10:01")) == 0  # the broken one is not tried again for the same date

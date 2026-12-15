@@ -98,7 +98,7 @@ function dayGoals(d, pick) {
     if (pick && !under.length) return '';
     const n = under.filter((g) => g.done).length;
     return `<div class="daygroup${k.done ? ' done' : ''}"><div class="dayweek">${pick ? `<b>${dayMarks(k.text)}</b>` : `<label title="Tick it when the week's goal is reached"><input type="checkbox" data-week="${esc(k.id)}" ${k.done ? 'checked' : ''}><b>${dayMarks(k.text)}</b></label>`}
-      <span class="mu small num">${under.length ? `${n}/${under.length} today` : 'nothing today'}</span>
+      <span class="mu small num daytally">${under.length ? `${n}/${under.length} today` : 'nothing today'}</span>
       ${pick ? '' : `<span class="dayweekdo"><button data-weekadd="${esc(k.text)}" title="Add a todo under this goal" aria-label="Add a todo under this goal">+</button><button data-weekdrop="${esc(k.id)}" title="Remove this goal of the week" aria-label="Remove this goal of the week">×</button></span>`}</div>
       ${list(under)}</div>`;
   }).join('');

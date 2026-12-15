@@ -16,13 +16,22 @@
 .daygoals .dayseen { color: var(--ac); }
 .daychecks li { display: flex; gap: 12px; }
 /* the day's list grouped under the goals of the week; a row with its buttons; the postponed, counted */
-.daygroup { display: flex; flex-direction: column; gap: 10px; }
+.daygroup { display: flex; flex-direction: column; gap: 10px; container-type: inline-size; }
 .daygroup > .daygoals { padding-left: 14px; border-left: 1px solid var(--line); }
-.dayweek { display: flex; align-items: center; gap: 10px; }
-.dayweek label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.dayweek { display: flex; align-items: flex-start; gap: 4px 10px; }
+.dayweek label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; min-width: 0; }
+.dayweek label input { margin: 4px 0 0; flex: none; width: 14px; height: 14px; }
+.dayweek .daytally { flex: none; white-space: nowrap; font-size: 12px; line-height: 1.6; padding-top: 1px; }
+/* narrow (a small window, a sheet on a phone): the tally goes under the goal's title, level with its text */
+@container (max-width: 440px) {
+  .dayweek { flex-wrap: wrap; }
+  .dayweek > label, .dayweek > b { flex: 1 1 100%; }
+  .dayweek .daytally { padding-left: 24px; }   /* the box, 14px, and the label's gap */
+  .dayweek > b + .daytally { padding-left: 0; }
+}
 .dayweek b { font-weight: 600; }
 .daygroup.done .dayweek label b { text-decoration: line-through; color: var(--mu); }
-.dayweekdo { display: inline-flex; gap: 2px; opacity: 0; }
+.dayweekdo { display: inline-flex; gap: 2px; opacity: 0; margin-top: -3px; }
 .dayweek:hover .dayweekdo, .dayweekdo:focus-within { opacity: 1; }
 .dayweekdo button { width: 24px; height: 24px; border-radius: 6px; color: var(--mu); }
 .dayweekdo button:hover { background: var(--tint); color: var(--fg); }

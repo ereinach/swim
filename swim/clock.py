@@ -127,7 +127,12 @@ def _tick(wid: str, now: datetime, port: int) -> int:
             ledger[f"series:{s['id']}"] = {"last": at.isoformat(), "missed": len(occs) - 1}
             if (now - at).total_seconds() > STALE:
                 continue
-            r = series.occur(wid, s["id"], occs[-1], by=WHO)  # the date becomes a record of its own
+            try:
+                r = series.occur(wid, s["id"], occs[-1], by=WHO)  # the date becomes a record of its own
+            except (records.Refused, KeyError, ValueError) as exc:  # one series that cannot fire (its agent gone) stops no other
+                print(f"{s['fields']['title']} ({s['id']}) of {wid} did not fire: {exc}", file=sys.stderr)
+                ledger[f"series:{s['id']}"]["failed"] = str(exc)
+                continue
             _record(ledger, r["id"], at, now, r["fields"]["owner"])
             todo.append(r)
         if json.dumps(ledger, sort_keys=True) != before:  # written only when it changed: each write makes every open page refresh

@@ -4,7 +4,18 @@
    Loaded before core.js, whose helpers it uses when it draws. */
 'use strict';
 
-const RG = { list: [], told: new Set(JSON.parse(localStorage.getItem('rung') || '[]')), heard: new Set(JSON.parse(localStorage.getItem('rung-heard') || '[]')) };
+const RG = { list: [] };
+
+/* Once per reminder across every window of Swim (the main one, the projector's, the day's, a tab): each runs this file and
+   shares the browser's storage, so what was done is read there afresh each time, never from a copy made when the page loaded.
+   True the first time a key is claimed under that name. */
+function ringOnce(name, k) {
+  let had;
+  try { had = JSON.parse(localStorage.getItem(name) || '[]'); } catch (err) { had = []; }
+  if (had.includes(k)) return false;
+  localStorage.setItem(name, JSON.stringify([...had, k].slice(-200)));
+  return true;
+}
 const RG_CAM = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-4v12l-6-4z"/></svg>';
 const RG_LINK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v7H3V3h7"/></svg>';
 
@@ -57,20 +68,17 @@ function ringsDraw() {
 
 function ringTell(r) {
   const k = `${r.id}#${r.at}`;
-  if (RG.told.has(k) || !('Notification' in window) || Notification.permission !== 'granted') return;
-  RG.told.add(k);
-  localStorage.setItem('rung', JSON.stringify([...RG.told].slice(-200)));
-  const n = new Notification(r.title, { body: `${ringWhen(r)}${r.join ? ' · click to open, then Join' : ''}`, tag: k, requireInteraction: r.at <= 2 });
+  if (!('Notification' in window) || Notification.permission !== 'granted' || !ringOnce('rung', k)) return;
+  /* silent: the chime below is the one sound; the system's own would ring a second time */
+  const n = new Notification(r.title, { body: `${ringWhen(r)}${r.join ? ' · click to open, then Join' : ''}`, tag: k, silent: true, requireInteraction: r.at <= 2 });
   n.onclick = () => { window.focus(); ringOpen(r); n.close(); };
 }
 
-/* Each reminder rings once out loud (chime.js), notifications allowed or not, and not again after a reload. */
+/* Each reminder rings once out loud (chime.js), notifications allowed or not, in one window only, and not again after a
+   reload. Several reminders come at once: one chime. */
 function ringSound() {
-  const fresh = RG.list.map((r) => `${r.id}#${r.at}`).filter((k) => !RG.heard.has(k));
-  if (!fresh.length) return;
-  fresh.forEach((k) => RG.heard.add(k));
-  localStorage.setItem('rung-heard', JSON.stringify([...RG.heard].slice(-200)));
-  if (typeof chimePlay === 'function') chimePlay('meeting');
+  const fresh = RG.list.map((r) => `${r.id}#${r.at}`).filter((k) => ringOnce('rung-heard', k));
+  if (fresh.length && typeof chimePlay === 'function') chimePlay('meeting');
 }
 
 /* the event, opened on the right of its workspace's Calendar (calpanel.js picks it up) */

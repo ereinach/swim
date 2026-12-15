@@ -63,7 +63,7 @@ function emailCard(t, m, e, k) {
     return `<div class="block email ${e.sent ? 'asked' : ''}" role="group" aria-label="A ${esc(name)} message ${esc(m.who)} wrote" data-block="${esc(bkey(t, m))}" data-em="${k}" data-ekey="${esc(key)}">
       <div class="lab">${esc(name)} message${e.with ? ` to ${esc(e.with)}` : ''}${ed || e.edited ? ' · edited' : ''}</div>
       <textarea data-ef="body" rows="${Math.min(30, lines + 1)}" ${off} aria-label="The message's text">${esc(v('body'))}</textarea>
-      <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">Save as draft</button><button type="button" class="pill yes" data-emgo="send">Send</button>`}
+      <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">Save as draft</button><button type="button" class="pill yes" data-emgo="send">${emSendLabel(key)}</button>`}
         ${(ed || e.edited) && !e.sent ? '<button type="button" class="pill" data-emundo>Undo my changes</button>' : ''}<span class="mu emstate">${st}</span></div></div>`;
   }
   return `<div class="block email ${e.sent ? 'asked' : ''}" role="group" aria-label="An email ${esc(m.who)} wrote" data-block="${esc(bkey(t, m))}" data-em="${k}" data-ekey="${esc(key)}">
@@ -74,7 +74,7 @@ function emailCard(t, m, e, k) {
     ${e.sent ? '' : emBar()}
     <div class="emed" data-ef="body" role="textbox" aria-multiline="true" ${e.sent ? '' : 'contenteditable="true"'} aria-label="The email's text">${emHtml(v('body'))}</div>
     ${emFiles(e, ed)}<div class="emwarn emsays" role="status">${e.sent ? '' : esc(emWarn(v('body'), emAttach(e, ed)))}</div>
-    <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">${e.drafted ? 'Save the draft again' : 'Save as draft'}</button><button type="button" class="pill yes" data-emgo="send">Send</button><button type="button" class="pill" data-emlater>${e.scheduled ? 'Change the time' : 'Later…'}</button>${e.scheduled ? '<button type="button" class="pill" data-emgo="unlater">Cancel the send</button>' : ''}`}
+    <div class="inline">${e.sent ? '' : `<button type="button" class="pill" data-emgo="draft">${e.drafted ? 'Save the draft again' : 'Save as draft'}</button><button type="button" class="pill yes" data-emgo="send">${emSendLabel(key)}</button><button type="button" class="pill" data-emlater>${e.scheduled ? 'Change the time' : 'Later…'}</button>${e.scheduled ? '<button type="button" class="pill" data-emgo="unlater">Cancel the send</button>' : ''}`}
       ${(ed || e.edited) && !e.sent ? '<button type="button" class="pill" data-emundo title="Back to the text as it was written">Undo my changes</button>' : ''}<span class="mu emstate">${state}</span></div></div>`;
 }
 /* The style bar: each button writes a little Markdown around the selection (swim/richtext.py makes it HTML when the mail goes). */
@@ -159,6 +159,9 @@ const emFields = (card) => Object.fromEntries([...card.querySelectorAll('[data-e
 /* What the owner types is kept as they type it: in the browser at once, on the message a moment after the last key
    (or when the card loses focus). The browser's copy goes once the message holds the same, so the card then draws
    from the message; a key typed while it was saving keeps it, and is saved next. */
+const EMSEND = {};   /* each card's Send counting down: {left, timer, path, message, item, fields} */
+const emSendLabel = (key) => EMSEND[key] ? `Sending in ${EMSEND[key].left}s · Cancel` : 'Send';
+const emCardOf = (key) => [...document.querySelectorAll('.block.email')].find((c) => c.dataset.ekey === key);
 const EMWAIT = {};   /* each card's save to come: {timer, path, message, item} */
 function emSave(key) {
   const w = EMWAIT[key];
@@ -222,33 +225,39 @@ document.addEventListener('click', (e) => {
     localStorage.removeItem(card.dataset.ekey);
     try { await api(bpath() + '/emails', 'POST', { message: m.id, item: +card.dataset.em, do: 'undo' }); } finally { S.last = ''; await thread(false); }
   });
-  const send = x.dataset.emgo === 'send', how = x.dataset.emgo;
-  /* Send counts down 10 seconds on the button itself: it goes out of this computer, and a click on it again cancels */
+  const send = x.dataset.emgo === 'send', how = x.dataset.emgo, key = card.dataset.ekey;
+  /* Send counts down 10 seconds: it goes out of this computer, and a click on it again cancels. The count is kept by the
+     card's key, not on the button: the card may be drawn again meanwhile (the thread changed), and it still goes. */
   if (send) {
-    if (x.dataset.count) { clearInterval(+x.dataset.count); delete x.dataset.count; x.textContent = 'Send'; return; }
-    let left = 10;
-    x.textContent = `Sending in ${left}s · Cancel`;
-    x.dataset.count = setInterval(() => {
-      if (!x.isConnected) return clearInterval(+x.dataset.count);
-      if (--left > 0) { x.textContent = `Sending in ${left}s · Cancel`; return; }
-      clearInterval(+x.dataset.count); delete x.dataset.count; x.textContent = 'Send'; go();
+    if (EMSEND[key]) { clearInterval(EMSEND[key].timer); delete EMSEND[key]; x.textContent = emSendLabel(key); return; }
+    const w = EMSEND[key] = { left: 10, path: bpath(), message: m.id, item: +card.dataset.em, fields: emFields(card) };
+    x.textContent = emSendLabel(key);
+    w.timer = setInterval(() => {
+      const c = emCardOf(key);
+      if (c) w.fields = emFields(c);   /* the owner's last word, from the card on screen */
+      if (--w.left > 0) { const b = c && c.querySelector('[data-emgo="send"]'); if (b) b.textContent = emSendLabel(key); return; }
+      clearInterval(w.timer); delete EMSEND[key];
+      go(w);
     }, 1000);
     return;
   }
-  go();
-  function go() {
-  const f = emFields(card);
+  go({ path: bpath(), message: m.id, item: +card.dataset.em, fields: emFields(card) });
+  function go(w) {
+  const on = () => emCardOf(key);   /* the card as drawn now, if it is on screen */
+  const state = (c, text) => { const s = c && c.querySelector('.emstate'); if (s) s.textContent = text; };
   guard(async () => {
-    card.querySelectorAll('button, input, select, textarea').forEach((b) => { b.disabled = true; }); card.querySelectorAll('.emed').forEach((b) => { b.contentEditable = 'false'; });
-    card.querySelector('.emstate').textContent = send ? 'Sending…' : how === 'unlater' ? 'Cancelling…' : 'Saving the draft…';
+    const c = on();
+    if (c) { c.querySelectorAll('button, input, select, textarea').forEach((b) => { b.disabled = true; }); c.querySelectorAll('.emed').forEach((b) => { b.contentEditable = 'false'; }); }
+    state(c, send ? 'Sending…' : how === 'unlater' ? 'Cancelling…' : 'Saving the draft…');
     try {
-      await api(bpath() + '/emails', 'POST', { message: m.id, item: +card.dataset.em, do: how, ...f });
-      localStorage.removeItem(card.dataset.ekey);
+      await api(w.path + '/emails', 'POST', { message: w.message, item: w.item, do: how, ...w.fields });
+      localStorage.removeItem(key);
     } finally {
       S.last = ''; await thread(false);
-      if (card.isConnected) {   /* refused: the card was not drawn again, and is the owner's again */
-        card.querySelectorAll('button, input, select, textarea').forEach((b) => { b.disabled = false; }); card.querySelectorAll('.emed').forEach((b) => { b.contentEditable = 'true'; });
-        card.querySelector('.emstate').textContent = '';
+      const d = on();
+      if (d) {   /* refused: the card was not drawn again, and is the owner's again */
+        d.querySelectorAll('button, input, select, textarea').forEach((b) => { b.disabled = false; }); d.querySelectorAll('.emed').forEach((b) => { b.contentEditable = 'true'; });
+        state(d, '');
       }
     }
   });
