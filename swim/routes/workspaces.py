@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from .. import pulse, runners
-from .. import access, cookiesync, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, mail, mcpcheck, people, permissions, pilot, settings, setup, store, terminal, usage
+from .. import access, cookiesync, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, h2h, mail, mcpcheck, people, permissions, pilot, settings, setup, store, terminal, usage
 from .common import PORT, DEV, fast, web_version, Text
 
 router = APIRouter()
@@ -37,6 +37,7 @@ class WorkspacePatch(BaseModel):
     people: bool | None = None  # whether its agents reach the address book (store.people_on)
     mail_about: str | None = None  # what mail belongs in it: the router sorts by it (mail.about)
     guardian: dict | None = None  # when it steps in, and why the owner turned it on (guardian.py)
+    h2h: str | None = None  # what its agent does toward people by itself: "off" or "drafts" (h2h.py)
     accountability: dict | None = None  # the day's goals, the hourly take-over and the guardian's voice: Zero's only (day.py)
 
 
@@ -97,7 +98,9 @@ def state(request: Request):
     return Response(body, media_type="application/json")
 
 
-KEPT = 5.0  # seconds a part of the state is given again while nothing was announced for it
+KEPT = 60.0  # seconds a part of the state is given again while nothing was announced for it: a safety net only.
+# What changes without an announcement (a terminal ending, git touched from outside, the browser's holder) is _quick, made
+# at every answer. Kept 5 seconds before, every window's refresh every 10 seconds made the whole state again.
 _ws_kept: dict[str, tuple[tuple, float, dict]] = {}  # workspace -> (pulse.mark, when it was made, its entry)
 _all_kept: dict[bool, tuple[int, float, dict]] = {}  # local or not -> (pulse.rest, when it was made, what no workspace holds)
 
@@ -110,7 +113,7 @@ def _state(local: bool):
         mark, kept = pulse.mark(ws["id"]), _ws_kept.get(ws["id"])
         if not (kept and kept[0] == mark and now - kept[1] < KEPT):
             kept = _ws_kept[ws["id"]] = (mark, now, _entry(ws))
-        out.append({**ws, **kept[2]})
+        out.append({**ws, **kept[2], **_quick(ws)})
     rest, kept = pulse.rest(), _all_kept.get(local)
     if not (kept and kept[0] == rest and now - kept[1] < KEPT):
         kept = _all_kept[local] = (rest, now, _all(local))
@@ -119,7 +122,7 @@ def _state(local: bool):
 
 def _entry(ws: dict) -> dict:
     """What the rail shows of one workspace, beside what workspace.json says."""
-    every = store.thread_heads(ws["id"])  # no messages: the rail only counts
+    every = store.thread_heads(ws["id"], shared=True)  # no messages, no copy: the rail only counts
     threads = [t for t in every if not t["archived"] and not t.get("quick")]
     return {"unread": sum(1 for t in threads if t["unread"]),
             "open": len(threads), "latest": max((t.get("updated") or "" for t in threads), default=""),  # Zero's Projects list
@@ -128,20 +131,25 @@ def _entry(ws: dict) -> dict:
             "working": sum(1 for t in threads if agent.running(t)),
             "busy": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
             "runs": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
-            "browser": pilot.held(ws["id"]),  # the thread driving its browser: the projector leaves it be
             "asking": sum(1 for t in threads if permissions.pending(t)),
             "asked": [a["id"] for t in threads for a in permissions.pending(t)],  # chime.js: a new one rings
+            "own_keys": settings.workspace_keys(ws["id"]), "models": settings.model_sources(ws)}
+
+
+def _quick(ws: dict) -> dict:
+    """What a workspace's entry holds that may change with no announcement, cheap enough to make at every answer."""
+    return {"browser": pilot.held(ws["id"]),  # the thread driving its browser: the projector leaves it be
             "shortcuts": terminal.shortcuts(ws), "terminals": terminal.listing(ws["id"]),
-            "own_keys": settings.workspace_keys(ws["id"]), "models": settings.model_sources(ws),
             "git": store.git_info(ws["path"])}
 
 
 def _all(local: bool) -> dict:
     """What no workspace holds: the settings, who may use what, the agents. No thread's turn changes it."""
+    listed = access.accounts()  # once: the table reads it too
     return {"permission_modes": store.PERMISSION_MODES, "colours": store.BANK, "auth": auth.state(),
             "tools": {"known": permissions.known(), "global": permissions.global_prefs()},
-            "settings": {**settings.public(), "accounts": access.accounts(), "catalog": catalog.public(), "browsers": cookiesync.profiles()},
-            "access": access.table(),
+            "settings": {**settings.public(), "accounts": listed, "catalog": catalog.public(), "browsers": cookiesync.profiles()},
+            "access": access.table(listed),
             "models": settings.model_sources(), "runners": runners.listing(),
             "general": {"agents": agents.listing("zero"), "skills": agents.library("zero")},
             "apps": apps.installed() if local else [],  # "Open in" opens on the server: only for the page on it
@@ -270,6 +278,14 @@ def patch_workspace(wid: str, body: WorkspacePatch, request: Request):
         if wid != "zero":
             raise HTTPException(400, "the day's goals and reminders are set in Settings, for every workspace")
         changes["accountability"] = day.clean(changes["accountability"])
+    level = changes.pop("h2h")
+    if level is not None:
+        if getattr(request.state, "agent", None):
+            raise HTTPException(403, "only the owner sets what an agent does in their name")
+        try:
+            h2h.turn(wid, level)
+        except h2h.Error as exc:
+            raise HTTPException(400, str(exc))
     if changes["under"] is not None and getattr(request.state, "agent", None):
         raise HTTPException(403, "only the owner moves a workspace under Zero or graduates a project")
     ws = store.update_workspace(wid, changes)

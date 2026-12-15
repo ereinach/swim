@@ -40,6 +40,7 @@ ACTIONS = {
     "task.blocked": "a task is blocked",
     "event.due": "an event of the calendar comes due",
     "command.run": "an agent runs a shell command",
+    "mail.waiting": "someone of the workspace waits for a reply to their email, where the H2H slider is on Drafts",
 }
 WHO = "Habit"  # what a habit writes is signed so; nothing signed so sets off a habit
 _quiet = threading.local()  # set while a habit acts: what it does sets off nothing

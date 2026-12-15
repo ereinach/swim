@@ -55,7 +55,8 @@ def copies(t: dict, wid: str | None = None) -> bool:
     return bool(t.get("session_id")) and not agent.running(t) and frac < COMPACT_AT and (wid is None or agent.can(wid, "fork"))
 
 
-def branch_off(wid: str, tid: str, text: str, files: list[dict], port: int, cmds: list[str] | None = None) -> dict:
+def branch_off(wid: str, tid: str, text: str, files: list[dict], port: int, cmds: list[str] | None = None,
+               go: bool = False) -> dict:
     """Start a sub-thread of `tid` with the owner's message, carrying the conversation over. Returns the new thread."""
     t = store.get_thread(wid, tid)
     new = store.create_thread(wid, text, tid, files, model=t.get("model") or "", effort=t.get("effort") or "",
@@ -63,6 +64,8 @@ def branch_off(wid: str, tid: str, text: str, files: list[dict], port: int, cmds
     copy = copies(t, wid)
     with store.lock:
         new = store.get_thread(wid, new["id"])
+        if go:  # the owner's !!go (commands.given)
+            new["messages"][0]["go"] = True
         if cmds:  # !! commands, as a reply keeps them (routes/threads.py `_send`)
             new["messages"][0]["commands"] = cmds
             new["messages"][0]["off"] = [n for n in cmds if n in commands.off(wid)] or None

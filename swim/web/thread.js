@@ -28,11 +28,11 @@ function wrote(t, m, i) {
 /* One message of the thread. */
 function message(t, m, i, last) {
   if (m.call) return callChat(t, m, last);
-  if (m.role === 'user') return `<div class="msg you ${last}">${cmdTags(m.commands, m.off)}${m.text ? `<div class="body">${md(m.text)}</div>` : ''}${attached(m.files)}
+  if (m.role === 'user') return `<div class="msg you ${last}" data-i="${i}">${cmdTags(m.commands, m.off)}${m.text ? `<div class="body">${md(m.text)}</div>` : ''}${attached(m.files)}
     <div class="who mu">${typeof youActs === 'function' ? youActs(t, m, i) : ''}${esc(acrossWho(t, m, acrossSeat(t), zeroName()))} · ${hour(m.time)}${m.edited ? ' · edited' : ''}</div></div>`;   /* rewind.js: fork, edit, delete */
-  return `<div class="msg agent ${isMain(t, m.who) ? 'main' : ''} ${last}" style="--rail:${rail(m.who, isMain(t, m.who))}">
+  return `<div class="msg agent ${isMain(t, m.who) ? 'main' : ''} ${last}" data-i="${i}" style="--rail:${rail(m.who, isMain(t, m.who))}">
     <div class="who">${Life.face(m.who, { size: 20 })}<b>${esc(m.who)}</b>${wrote(t, m, i)}<span class="mu">${hour(m.time)}</span></div>
-    <div class="body">${md(m.text)}</div>${blockCard(t, m, i)}${projected(t, m)}${consultedBlock(m)}${(m.learned || []).length && t.agent_id ? `<div class="learned cond">${esc(m.who)} updated <a href="${base()}/agents/${esc(t.agent_id)}" title="See what it changed, or undo it">${esc(m.learned.slice(0, 4).join(', '))}${m.learned.length > 4 ? ` and ${m.learned.length - 4} more` : ''}</a></div>` : ''}</div>`;
+    <div class="body">${md(m.text)}</div>${blockCard(t, m, i)}${projected(t, m)}${consultedBlock(m)}${(m.learned || []).length && t.agent_id ? `<div class="learned cond">${esc(m.who)} updated <a href="${base()}/agents/${esc(t.agent_id)}" title="See what it changed, or undo it">${esc(m.learned.slice(0, 4).join(', '))}${m.learned.length > 4 ? ` and ${m.learned.length - 4} more` : ''}</a></div>` : ''}${typeof replyActs === 'function' && m.text ? replyActs(i) : ''}</div>`;   /* reply.js */
 }
 /* A thin line where the day changes, with that day beside it. */
 function daySep(iso) {
@@ -198,9 +198,10 @@ function workLine(t) {
   lines.push(`<button data-go="${base()}/new/${t.id}">Split off a sub-thread</button>`);
   return lines.map((l) => `<div class="inline">${l}</div>`).join('');
 }
-async function thread(fresh) {
+async function thread(fresh, given) {   /* given: the thread as the page holds it, changed by what its turn said (pulse.js) */
   const path = `/ws/${S.route.wid}/threads/${S.route.arg}`;
-  const t = await api(path);
+  if (given && given.id !== S.route.arg) return;
+  const t = given || await api(path);
   S.thread = t; sendLabel();   /* "Add to queue" while the agent works */
   /* The projector's own window (windows.js) shows no conversation: it takes the thread's projections and draws nothing
      else, so it follows the main window as fast as the thread is read. */
@@ -262,7 +263,7 @@ async function thread(fresh) {
   }
   picker();   /* the thread's model and how full its context is */
   if (fresh) threadList().catch(() => {});   /* the conversation shows without waiting for the list beside it */
-  else await threadList();
+  else if (!given) await threadList();
   if (!$('#msgs') || S.thread !== t) return;   /* left, or read again, while the list loaded */
   /* worked out only now, after the waits: what the owner typed in a questions card meanwhile is in it. Worked out
      before, it drew the card without the last letters, and the next refresh put them back. */

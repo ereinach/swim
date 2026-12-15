@@ -105,7 +105,7 @@ def test_permission_modes_become_codex_sandboxes(mode, flag):
     assert ("sandbox_workspace_write.network_access=true" in cmd) == (flag == "workspace-write")
 
 
-def test_chaotic_evil_runs_with_no_sandbox():
+def test_free_runs_with_no_sandbox():
     cmd, _ = codex.command({**JOB, "mode": "evil"})
     assert "--dangerously-bypass-approvals-and-sandbox" in cmd and "--sandbox" not in cmd
 

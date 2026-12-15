@@ -8,15 +8,16 @@ the tool preferences or shows approval buttons in the thread, and waits for the 
 It is a minimal MCP server over stdin and stdout, and runs on its own: standard library
 only, no import from Swim. It finds its thread in SWIM_URL, SWIM_WS and SWIM_THREAD.
 
-In the "Chaotic good" mode (Claude Code's `auto`), Claude Code's own classifier lets routine
+In the "Balanced" mode (Claude Code's `auto`), Claude Code's own classifier lets routine
 work through and stops what looks out of line. This file adds a floor under it: run as
-`gate.py hook`, it is a PreToolUse hook that turns every call on the list in `risk()` (what
-cannot be taken back: deleting, pushing, publishing, sending, writing outside the thread's
-folders, a change sent to another server that sends, pays, publishes, shares or deletes there, or carries a file of this
-computer: `_away`; creating something through a service's API is not asked) into a question, which Claude Code then passes
-to the gate. The gate marks those
-questions as risky (SWIM_RISKY), and Swim always puts them to the owner. It asks only for
-what loses something: a command is read as the shell runs it, so a heredoc's body, a commit message
+`gate.py hook`, it is a PreToolUse hook that turns every call on the list in `risk()` into a
+question, which Claude Code then passes to the gate. The gate marks those questions as risky
+(SWIM_RISKY), and Swim always puts them to the owner. The list is what is critical (`critical()`:
+money spent, production data deleted, what would let an agent lift this floor) and what loses the
+owner's own work here: deleting files or git work outside the thread's folders, writing over a file
+outside them, a file of this computer or a secret sent out (`_away`). Deploying, installing, pushing,
+publishing, calling an API, a mail the owner asked for are not asked: the owner's message is their
+go-ahead. A command is read as the shell runs it, so a heredoc's body, a commit message
 or a link cited in a payload is text, a `curl -G` only asks, and deleting or discarding edits in a temp
 folder, a cache or the thread's own worktree loses nothing of the owner's.
 
@@ -24,13 +25,14 @@ Under that floor, a shell command that stays in the thread's own worktree (`cont
 thread's, a temp folder or the system's programs, and it runs nothing that reaches another machine) is let through
 without the classifier: what it does there stays on the thread's branch until the merge.
 
-In the "Chaotic neutral" mode (Claude Code's `bypassPermissions`), nothing is asked but what
-deletes data that lives beyond this computer's working copies (`production()`): a database's
-rows or tables, infrastructure, a remote's history or a repository, a DELETE sent to another
-server, a connection's delete, a disk erased, something removed from Swim. And, as in every mode,
-what would let an agent lift that floor itself (answering an approval, changing what is asked).
+In the "Broad" mode (Claude Code's `bypassPermissions`), nothing is asked but what is critical
+(`critical()`): a payment (`paying()`), and deleting data that lives beyond this computer's working copies
+(`production()`): a database's rows or tables, infrastructure, a remote's history or a repository, a DELETE
+sent to another server, a connection's delete, a disk erased, something removed from Swim. And, as in every
+mode, what would let an agent lift that floor itself (answering an approval, changing what is asked).
 Files on this computer are not production data: deleting them is not asked. SWIM_RISKY is "1"
-for Chaotic good, "prod" for Chaotic neutral.
+for Balanced, "prod" for Broad, and "go" for a turn the owner sent with `!!go` (commands.py): whatever the
+mode, only what is critical is asked then, organizing an account included.
 
 Run as `gate.py news`, it is a PostToolUse hook on every run: it hands the agent what the owner
 sent "immediately" while it works, so it is taken in after the tool call that just ended.
@@ -41,7 +43,7 @@ removing a workspace, a key, a terminal, and above all answering an approval
 or setting what is asked, so that an agent cannot lift the floor itself. A call added to the
 server is asked about until it is put on that list.
 
-Whatever the mode and the preferences, a call that would organize one of the owner's accounts
+Whatever the mode and the preferences but `!!go` and Free, a call that would organize one of the owner's accounts
 (archive, label, move, mark, delete: `organizes()`) is put to the owner, one call at a time. Those
 accounts serve all the owner's projects; a workspace reads from them and does not tidy them.
 
@@ -88,15 +90,6 @@ def _http(method: str, path: str, body: dict | None = None, agent: bool = False)
 _DELETE = re.compile(r"(^|[\s;&|(`'\"])(sudo\s+)?(rm|rmdir|unlink|shred|trash)(\s|$)|\bfind\b[^;&|]*\s-delete\b")
 _GIT_LOSS = re.compile(r"\bgit\b[^;&|]*\s(reset\s+--hard|clean\s+-\w*f|checkout\s+--\s|restore\b|stash\s+(drop|clear)"
                        r"|branch\s+-D|tag\s+-d|filter-branch|filter-repo|update-ref\s+-d)")
-_PUSH = re.compile(r"\bgit\b(?:(?!\sstash\b)[^;&|])*\spush\b")  # `git stash push` stays on this computer
-_PUBLISH = re.compile(r"\b(npm|pnpm|yarn)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b"
-                      r"|\bgh\s+(pr\s+merge|release\s+create|repo\s+delete|repo\s+edit)\b|\b(vercel|netlify)\b[^;&|]*--prod"
-                      r"|\bfly(ctl)?\s+deploy\b|\brailway\s+(up|down|delete|redeploy)\b|\bheroku\b[^;&|]*\b(destroy|releases:rollback)\b"
-                      r"|\bwrangler\b[^;&|]*\s(deploy|publish|rollback)\b|\bsupabase\s+(db\s+(push|reset)|functions\s+deploy)\b"
-                      r"|\bvercel\s+(promote|rollback)\b")
-_INFRA = re.compile(r"\bterraform\s+(apply|destroy)\b|\bkubectl\s+(delete|apply|drain)\b|\bhelm\s+(uninstall|delete)\b"
-                    r"|\bdocker\s+(system\s+prune|volume\s+(rm|prune)|rm|rmi)\b|\baws\s+\S+\s+(delete|rm|terminate)\S*"
-                    r"|\bgcloud\b[^;&|]*\sdelete\b")
 _DATA = re.compile(r"\b(drop\s+(table|database|schema|index)|truncate\s+(table\s+)?\w|delete\s+from)\b", re.I)
 _DB = re.compile(r"\b(psql|mysql|mariadb|sqlite3|duckdb|mongosh?|clickhouse(-client)?|bq|supabase|prisma|turso|cockroach)\b")
 _DISK = re.compile(r"(^|[\s;&|(])(dd|mkfs\S*|diskutil\s+erase\w*)\s")
@@ -130,10 +123,6 @@ _FIELD = re.compile(r'"(\w+)"\s*:')
 _REMOVE = re.compile(r"\s(-X\s*|--request\s+)DELETE\b")
 _ANSWER = re.compile(r"/api/ws/[^/]+/threads/[^/]+/approvals/[^/?#]")  # with an id: asking has none
 _ASKED = re.compile(r"/api/(ws/[^/]+/)?tools\b")
-# Words in a connection's tool name that mean it acts outside this computer for good.
-_ACTS = {"send", "delete", "remove", "trash", "publish", "post", "reply", "forward", "pay", "charge", "transfer",
-         "refund", "cancel", "merge", "deploy", "drop", "purge", "revoke", "destroy", "invite", "share", "sharing", "archive",
-         "sends", "deletes"}
 # Words in a connection's tool name that mean it rearranges what the owner's account holds: always the owner's own say.
 _ORGANIZES = {"archive", "unarchive", "move", "modify", "mark", "trash", "untrash", "delete", "remove", "spam", "star",
               "unstar", "flag", "rename", "categorize", "mute", "snooze"}
@@ -191,6 +180,13 @@ def _free(url: str, cmd: str) -> bool:
     return any(p.match(path) and (only is None or (named and named <= only)) for p, only in _FREE)
 
 
+# The first part of the paths Swim's server changes things at: an address elsewhere with one of them is Swim under another
+# name. Any other `/api/` is another service's (Slack's `/api/chat.postMessage`), unless the call carries Swim's header.
+_SWIMS = re.compile(r"https?://[^/?#]+/api/(ws|day|people|accounts|calls|auth|sessions|mail|google|connections|browsers|keys"
+                    r"|interactions|workspaces|tools|rings|reports|preferences|folders|catalog|calendar|browser|restart"
+                    r"|settings|threads|agents|records|approvals)\b")
+
+
 def _own(cmd: str, urls: list[str]) -> str:
     """Why a change made through Swim's own server is the owner's to make, or "".
 
@@ -201,7 +197,7 @@ def _own(cmd: str, urls: list[str]) -> str:
     """
     port = re.search(r":\d+$", os.environ.get("SWIM_URL", ""))
     mine = [u for u in urls if (port and (m := _LOCAL.match(u)) and m.group(2) == port.group())
-            or (not _LOCAL.match(u) and re.match(r"https?://[^/?#]+/api/", u))]
+            or (not _LOCAL.match(u) and (_SWIMS.match(u) or ("X-Swim" in cmd and re.match(r"https?://[^/?#]+/api/", u))))]
     if any(_ANSWER.search(u) for u in mine):
         return "It answers an approval, which only the owner does."
     if any(_ASKED.search(u) for u in mine) or (mine and "permission_mode" in cmd):
@@ -216,15 +212,12 @@ def _own(cmd: str, urls: list[str]) -> str:
 
 
 # What a change sent to another server must say to be asked about. Sending data out is not a risk in itself: creating
-# a page, a record or a folder through a service's API loses nothing. What is asked is what touches what matters: a
-# deletion, something sent, paid, published or shared with others, and a file of this computer or a secret going out.
-_OUTWARD = {"send", "sends", "message", "messages", "mail", "mails", "email", "emails", "sms", "chat", "post", "posts",
-            "tweet", "tweets", "reply", "replies", "comment", "comments", "publish", "publications", "release", "releases",
-            "deploy", "deploys", "deployments", "invite", "invites", "invitations", "share", "shares", "sharing",
-            "permission", "permissions", "collaborators", "members", "pay", "payment", "payments", "payouts", "charge",
-            "charges", "transfer", "transfers", "refund", "refunds", "order", "orders", "checkout", "purchase", "cancel",
-            "delete", "remove", "destroy", "revoke", "trash", "purge", "merge", "merges", "webhook", "webhooks", "hooks",
-            "notify", "notifications", "broadcast", "campaigns"}
+# a page, a record or a folder through a service's API, deploying, a mail the owner asked for, a one-click unsubscribe
+# lose nothing. What is asked is what is critical: money spent, data deleted, and a file of this computer or a secret
+# going out.
+_MONEY = {"pay", "pays", "payment", "payments", "payout", "payouts", "charge", "charges", "transfer", "transfers", "refund",
+          "refunds", "checkout", "purchase", "purchases", "buy", "order", "orders", "donate", "donation", "donations", "wire"}
+_OUTWARD = _MONEY | {"delete", "remove", "destroy", "revoke", "trash", "purge", "drop", "wipe", "erase", "truncate"}
 _UPLOAD = re.compile(r"""(?:\s-d|\s--data[\w-]*|\s--json|\s-F|\s--form|\s--post-file|\s--body-file)[=\s]*['"]?(?:[\w.\-\[\]]+=)?@([^\s'";&|]+)"""
                      r"|\s(?:-T|--upload-file)\s+['\"]?([^\s'\";&|]+)")
 _SECRET = re.compile(r"(^|/)(\.env[\w.]*|id_\w+|[^/]*\.(pem|key|p12)|credentials[^/]*|secrets?[^/]*|\.netrc|token[^/]*)$", re.I)
@@ -261,8 +254,10 @@ def _away(cmd: str, told: list[str] | None, urls: list[str], dirs: list[str], cw
         text = re.sub(r"\s(-X\s*|--request[=\s]+|--method[=\s]+)[A-Za-z]+", " ", cmd)
     else:
         text = " ".join(re.split(r"[?#]", u)[0] for u in far) + " " + " ".join(_MUTATION.findall(cmd))
+    if hit := _terms(text) & _MONEY:
+        return f"It pays or moves money through another server ({sorted(hit)[0]})."
     if hit := _terms(text) & _OUTWARD:
-        return f"It sends, pays, publishes, shares or deletes through another server ({sorted(hit)[0]})."
+        return f"It deletes data through another server ({sorted(hit)[0]})."
     return ""
 
 
@@ -479,16 +474,8 @@ def risk(tool: str, tool_input: dict, dirs: list[str], cwd: str | None = None) -
             return "It deletes files, which cannot be undone."
         if _GIT_LOSS.search(cmd) and not _harmless(cmd, cwd, dirs, "git"):
             return "It throws away git work, which cannot be undone."
-        if _PUSH.search(cmd):
-            return "It pushes to a remote: the change leaves this computer."
-        if _PUBLISH.search(cmd):
-            return "It publishes, merges or deploys: others see it at once."
-        if _INFRA.search(cmd):
-            return "It changes or removes infrastructure."
-        if _DATA.search(cmd) and _DB.search(cmd):  # SQL words in a grep or an echo delete nothing
-            return "It deletes data from a database."
-        if _DISK.search(cmd):
-            return "It writes to a disk directly."
+        if why := critical(tool, tool_input):  # money spent, production data deleted, the floor under every mode
+            return why
         if _SEND.search(cmd):
             told = _targets(_SELF.sub(lambda _: os.environ.get("SWIM_URL", ""), cmd)) if "SWIM_URL" not in \
                 _SELF.sub("", cmd) else None
@@ -508,14 +495,12 @@ def risk(tool: str, tool_input: dict, dirs: list[str], cwd: str | None = None) -
             return "It changes a file outside this thread's folder."
         return ""
     if tool.startswith("mcp__") and not tool.startswith("mcp__swim__"):
-        if why := organizes(tool, tool_input):
+        if why := organizes(tool, tool_input) or critical(tool, tool_input):
             return why
         for inner, _ in calls(tool, tool_input):
             server, _, name = inner[5:].partition("__")
             if name in _WIDE:
                 return f"It can act on any account connected to {server}, in ways Swim cannot check call by call."
-            if _words(name) & _ACTS:
-                return f"It acts through {server} outside this computer, and cannot be taken back."
     return ""
 
 
@@ -530,7 +515,7 @@ _LOSES = {"delete", "deletes", "remove", "trash", "drop", "purge", "destroy", "t
 
 
 def production(tool: str, tool_input: dict) -> str:
-    """Why this call deletes production data, or "": all the "Chaotic neutral" mode asks about.
+    """Why this call deletes production data, or "": with `paying()`, all the "Broad" mode asks about.
 
     Production data is what lives beyond this computer's working copies: a database, a service, a remote,
     an account, Swim's own records. Removing a file here is not: git, a branch and the owner's backups keep it."""
@@ -567,22 +552,62 @@ def production(tool: str, tool_input: dict) -> str:
     return ""
 
 
+_STRIPE = re.compile(r"\bstripe\s+(charges|payment_intents|payouts|transfers|refunds|invoices)\s+(create|capture|pay|confirm)\b"
+                     r"|\bstripe\s+post\b")
+
+
+def paying(tool: str, tool_input: dict) -> str:
+    """Why this call spends or moves money, or "". Asked in every mode but Free, `!!go` included."""
+    if tool == "Bash":
+        cmd = _plain(_renamed(str(tool_input.get("command") or "")))
+        if _STRIPE.search(cmd):
+            return "It pays or moves money (Stripe)."
+        if not _SEND.search(cmd):
+            return ""
+        told = _targets(_SELF.sub(lambda _: os.environ.get("SWIM_URL", ""), cmd)) if "SWIM_URL" not in \
+            _SELF.sub("", cmd) else None
+        far = [u for u in (_urls(cmd) if told is None else told) if not _LOCAL.match(u)]
+        if told is not None and not far:
+            return ""
+        if told is None:  # an address it cannot read: any word of the command counts
+            text = re.sub(r"\s(-X\s*|--request[=\s]+|--method[=\s]+)[A-Za-z]+", " ", cmd)
+        else:
+            text = " ".join(re.split(r"[?#]", u)[0] for u in far) + " " + " ".join(_MUTATION.findall(cmd))
+        if hit := _terms(text) & _MONEY:
+            return f"It pays or moves money through another server ({sorted(hit)[0]})."
+        return ""
+    if tool.startswith("mcp__") and not tool.startswith("mcp__swim__"):
+        for inner, _ in calls(tool, tool_input):
+            server, _, name = inner[5:].partition("__")
+            if _words(name) & _MONEY:
+                return f"It pays or moves money through {server}."
+    return ""
+
+
+def critical(tool: str, tool_input: dict) -> str:
+    """Why this call is critical, or "": it spends money, deletes production data, or would let an agent lift what is
+    asked. All the "Broad" mode asks (with organizing an account), and all a turn sent with `!!go` asks."""
+    return production(tool, tool_input) or paying(tool, tool_input)
+
+
 def _dirs() -> list[str]:
     return [d for d in os.environ.get("SWIM_DIRS", "").split(os.pathsep) if d]
 
 
 def _why(tool: str, tool_input: dict, dirs: list[str], cwd: str | None = None) -> str:
-    """Why the owner must be asked: every risk in the "Chaotic good" mode, deleting production data in "Chaotic
-    neutral", organizing an account in any mode."""
+    """Why the owner must be asked: every risk in the "Balanced" mode, what is critical in "Broad",
+    organizing an account in both; with `!!go`, what is critical alone."""
     mode = os.environ.get("SWIM_RISKY")
+    if mode == "go":  # the owner's `!!go`: this turn, only what is critical
+        return critical(tool, tool_input)
     if mode == "prod":
-        return production(tool, tool_input) or organizes(tool, tool_input)
+        return critical(tool, tool_input) or organizes(tool, tool_input)
     return risk(tool, tool_input, dirs, cwd) if mode else organizes(tool, tool_input)
 
 
 # ------------------------------------------------------------------- the thread's own copy
 # A thread's worktree is its own copy of the folder: what a command does there stays on its branch, and the folder
-# changes only at the merge. So in Chaotic good a shell command that stays there (and in temp folders) is let through
+# changes only at the merge. So in Balanced a shell command that stays there (and in temp folders) is let through
 # without Claude Code's classifier, which takes a server started there or a commit for something out of line. What
 # names a place elsewhere, or a program that reaches another machine or the system, is left to the classifier.
 
@@ -621,6 +646,8 @@ def contained(cmd: str, cwd: str | None, dirs: list[str]) -> bool:
         prog = os.path.basename(seg[0])
         if prog in _OUTWARD_PROGS or "-g" in seg or "--global" in seg or "--system" in seg:
             return False
+        if prog == "git" and "push" in seg[1:] and "stash" not in seg[1:]:
+            return False  # it reaches the remote: left to the classifier (and the floor, for a force push)
         if prog in ("cd", "pushd"):
             here = _place(seg[1] if len(seg) > 1 else "~", here)
             if not here or not (_inside(here, dirs) or _temp(here)):
@@ -643,7 +670,7 @@ def contained(cmd: str, cwd: str | None, dirs: list[str]) -> bool:
 
 
 def hook() -> None:
-    """PreToolUse: a risky call becomes a question for the owner. In Chaotic good, a shell command that stays in the
+    """PreToolUse: a risky call becomes a question for the owner. In Balanced, a shell command that stays in the
     thread's own copy of the folder is let through. Anything else is left to Claude Code."""
     try:
         call = json.load(sys.stdin)

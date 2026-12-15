@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const src = fs.readFileSync(path.join(__dirname, '../../swim/web/voice.js'), 'utf8').split('class VoiceSession')[0];
-const T = new Function(`${src.replace("'use strict';", '')}; return { voiceNext, voiceFollowText, voiceTrack, VOICE_LULL, VOICE_SOON, VOICE_GAP };`)();
+const T = new Function(`${src.replace("'use strict';", '')}; return { voiceNext, voiceFollowText, voiceTrack, voiceWrong, VOICE_LULL, VOICE_SOON, VOICE_GAP, VOICE_STALE, VOICE_DEAF };`)();
 const NOW = 1000000;
 const done = { key: 'kestrel/t1', who: 'Kestrely', project: 'Kestrel', title: 'Pricing page', state: 'done', text: 'Three tiers.' };
 const needs = { key: 'swim/t2', who: 'Swimmy', project: 'Swim', title: 'Login bug', state: 'waiting', text: 'Which browser?', soon: true };
@@ -56,4 +56,17 @@ test('a new session opens with what came back while the owner was away, once', (
   const sigs = {};
   T.voiceTrack([], sigs, f({ unread: false }), true);
   assert.deepStrictEqual(T.voiceTrack([], sigs, f({ unread: false })), []);             // and not queued later in the session
+});
+
+test('a session that went quiet while the phone was locked says what it lost', () => {
+  const fine = { state: 'listening', muted: false, frameAt: NOW - 100, hiddenFor: 0, ws: 1, mic: 'live', micMuted: false, ctx: ['running', 'running'] };
+  assert.deepStrictEqual(T.voiceWrong(fine, NOW), []);
+  assert.deepStrictEqual(T.voiceWrong({ ...fine, state: 'closed', ws: 3 }, NOW), []);   // hung up: nothing to pick up
+  assert.deepStrictEqual(T.voiceWrong({ ...fine, hiddenFor: T.VOICE_STALE }, NOW), ['away']);
+  assert.deepStrictEqual(T.voiceWrong({ ...fine, ws: 3 }, NOW), ['link']);
+  assert.deepStrictEqual(T.voiceWrong({ ...fine, mic: 'ended' }, NOW), ['mic']);
+  assert.deepStrictEqual(T.voiceWrong({ ...fine, micMuted: true }, NOW), ['mic']);   // iOS mutes the track when the screen locks
+  assert.deepStrictEqual(T.voiceWrong({ ...fine, ctx: ['interrupted', 'running'] }, NOW), ['sound']);
+  assert.deepStrictEqual(T.voiceWrong({ ...fine, frameAt: NOW - T.VOICE_DEAF }, NOW), ['deaf']);
+  assert.deepStrictEqual(T.voiceWrong({ ...fine, frameAt: NOW - T.VOICE_DEAF, muted: true }, NOW), []);
 });

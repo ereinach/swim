@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import shutil
 import socket
 import subprocess
 import sys
@@ -115,14 +116,80 @@ def autostart(on: bool) -> str:
 
 def update() -> str:
     """Bring this checkout up to date from its repo before the window opens (`swim app --update`): a fast-forward pull,
-    which changes nothing it cannot merge cleanly. Never stops the window: offline or diverged, it opens as it is."""
+    which changes nothing it cannot merge cleanly, then the window's own packages when the pull changed them (Python's are
+    `uv run`'s). Never stops the window: offline or diverged, it opens as it is."""
     root = SHELL.parent
+
+    def head() -> str:
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, timeout=10).stdout.strip()
     try:
+        before = head()
         done = subprocess.run(["git", "pull", "--ff-only"], cwd=root, capture_output=True, text=True, timeout=60)
         said = (done.stdout.strip() or done.stderr.strip()).splitlines()
+        after = head()
+        if before and after and before != after and subprocess.run(
+                ["git", "diff", "--quiet", before, after, "--", "desktop/package.json", "desktop/package-lock.json"],
+                cwd=root, timeout=10).returncode == 1 and shutil.which("npm"):
+            subprocess.run(["npm", "install", "--prefix", str(SHELL)], capture_output=True, timeout=600)
+            said.append("the window's packages installed again")
         return said[-1] if said else "no answer from git"
     except (OSError, subprocess.SubprocessError) as e:
         return f"not updated ({e})"
+
+
+LAUNCHER = Path("~/Applications/Swim.app").expanduser()
+
+
+def install(at: Path = LAUNCHER) -> str:
+    """Swim.app, the launcher (`swim app --install`, Mac only): opened from Launchpad, Spotlight or the Dock, it updates
+    this checkout and opens the window (`swim app --update`), or shows the one already open (one window per profile,
+    main.js). It holds no Swim of its own: a script that runs this folder's, with the PATH it was made with, then ends.
+    What it says goes to ~/Library/Logs/Swim.log. Made again by the same command, to move it to another checkout."""
+    if sys.platform != "darwin":
+        sys.exit("Swim.app is for a Mac. Elsewhere: swim app --autostart on")
+    uv = shutil.which("uv")
+    run = [uv, "run", "swim", "app", "--update"] if uv else [sys.executable, "-m", "swim", "app", "--update"]
+    q = lambda s: "'" + str(s).replace("'", "'\\''") + "'"  # noqa: E731  a shell word
+    contents = at / "Contents"
+    shutil.rmtree(at, ignore_errors=True)
+    (contents / "MacOS").mkdir(parents=True)
+    (contents / "Resources").mkdir()
+    script = contents / "MacOS" / "swim"
+    script.write_text("#!/bin/sh\n# Swim's launcher, made by `swim app --install`: updates Swim, opens its window, and ends.\n"
+                      f"cd {q(SHELL.parent)} || exit 1\nexport PATH={q(os.environ.get('PATH', '/usr/bin:/bin'))}\n"
+                      'log="$HOME/Library/Logs/Swim.log"\necho "== $(date)" >> "$log"\n'
+                      f"nohup {' '.join(q(c) for c in run)} >> \"$log\" 2>&1 &\n")
+    script.chmod(0o755)
+    icon = _icns(contents / "Resources" / "Swim.icns")
+    with open(contents / "Info.plist", "wb") as f:
+        plistlib.dump({"CFBundleName": "Swim", "CFBundleDisplayName": "Swim", "CFBundleIdentifier": "app.swim.launcher",
+                       "CFBundleExecutable": "swim", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0",
+                       "CFBundleVersion": "1", **({"CFBundleIconFile": "Swim"} if icon else {}),
+                       # the launcher has no Dock icon of its own while it runs: the window has one
+                       "LSUIElement": True, "LSMinimumSystemVersion": "11.0"}, f)
+    subprocess.run(["touch", str(at)])  # Finder and the Dock read the icon again
+    return str(at)
+
+
+def _icns(out: Path) -> bool:
+    """desktop/icon.png made a Mac icon, with the Mac's own sips and iconutil. False when it cannot be."""
+    src = SHELL / "icon.png"
+    if not src.exists() or not (shutil.which("sips") and shutil.which("iconutil")):
+        return False
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        sets = Path(tmp) / "Swim.iconset"
+        sets.mkdir()
+        try:
+            for size in (16, 32, 128, 256, 512):
+                for scale in (1, 2):
+                    name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+                    subprocess.run(["sips", "-z", str(size * scale), str(size * scale), str(src), "--out", str(sets / name)],
+                                   capture_output=True, check=True, timeout=30)
+            subprocess.run(["iconutil", "-c", "icns", str(sets), "-o", str(out)], capture_output=True, check=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return True
 
 
 def main(port: int, dev: bool = False, server_url: str | None = None, token: str | None = None, pull: bool = False) -> None:

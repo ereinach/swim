@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, guardian, habits, history, mail, noctambulist, permissions, projector, records, replan, reports, rewind, store, terminal, tidy
+from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, guardian, h2h, habits, history, mail, noctambulist, permissions, projector, records, replan, reports, rewind, store, terminal, tidy
 from .common import PORT, Text, fast
 
 router = APIRouter()
@@ -91,6 +91,7 @@ def summary(t: dict, plans: dict | None = None, unmerged: set | None = None, foc
         "unmerged": t["id"] in (unmerged or ()),  # its branch holds work waiting to be merged
         "archives_in": noctambulist.archives_in(t, unmerged),  # resolved: the days before Noctambulist archives it, or None
         "focus": (focused or {}).get(t["id"], ""),  # why it is in focus (focus.py), or ""
+        "reply_ready": h2h.waiting(t),  # a reply Swim prepared by itself waits on its card (h2h.py)
     }
 
 
@@ -197,7 +198,7 @@ def _files(wid: str, ids: list[str]) -> list[dict]:
 
 
 @router.post("/api/ws/{wid}/threads")
-def new_thread(wid: str, body: NewThread):
+def new_thread(wid: str, body: NewThread, request: Request):
     files = _files(wid, body.files)
     text, cmds = commands.parse(body.text)
     empty = body.voice and not text and not files
@@ -218,10 +219,10 @@ def new_thread(wid: str, body: NewThread):
     if empty:  # the first message comes from the voice session (ask_main), which starts the agent
         return full(t)
     habits.happened(wid, "thread.started", text, t["id"])
-    return full(_send(wid, t, cmds))
+    return full(_send(wid, t, cmds, go=commands.given(text, cmds, getattr(request.state, "agent", None))))
 
 
-def _send(wid: str, t: dict, cmds: list[str], now: bool = False) -> dict:
+def _send(wid: str, t: dict, cmds: list[str], now: bool = False, go: bool = False) -> dict:
     """Start the agent on the message just added, or, with !!later, leave it for the window to have room.
 
     While the agent works, the message waits for the turn to end (the queue), unless it is sent `now`.
@@ -233,6 +234,8 @@ def _send(wid: str, t: dict, cmds: list[str], now: bool = False) -> dict:
             t["messages"][-1]["off"] = [n for n in cmds if n in commands.off(wid)] or None
         if now:
             t["messages"][-1]["now"] = True
+        if go:  # the owner lifted the approvals of the turn this message starts (commands.given)
+            t["messages"][-1]["go"] = True
         t["later"] = store.now() if "later" in cmds else None
         store.save_thread(t)
     return t if t["later"] else agent.start(wid, t["id"], PORT)
@@ -258,17 +261,18 @@ def reply(wid: str, tid: str, body: Message, request: Request):
     t = store.add_message(wid, tid, agent.FROM_ZERO if zero else "You", "user", text, pending=True, files=files,
                           extra={"via": "zero"} if via else None)
     habits.happened(wid, "thread.replied", text, tid)
-    return full(_send(wid, t, cmds, body.now))
+    return full(_send(wid, t, cmds, body.now, go=commands.given(text, cmds, getattr(request.state, "agent", None))))
 
 
 @router.post("/api/ws/{wid}/threads/{tid}/branch")
-def branch(wid: str, tid: str, body: Message):
+def branch(wid: str, tid: str, body: Message, request: Request):
     """The owner's message starts a sub-thread that carries this conversation over (Cmd+Shift, branchoff.py)."""
     files = _files(wid, body.files)
     text, cmds = commands.parse(body.text)
     if not text and not files:
         raise ValueError("empty message")
-    t = branchoff.branch_off(wid, tid, text, files, PORT, cmds)
+    t = branchoff.branch_off(wid, tid, text, files, PORT, cmds,
+                             go=commands.given(text, cmds, getattr(request.state, "agent", None)))
     habits.happened(wid, "thread.started", text, t["id"])
     return full(t)
 

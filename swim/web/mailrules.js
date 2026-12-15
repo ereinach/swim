@@ -11,7 +11,11 @@ let MR_WEEK = null, MR_EVERY = null;
 
 const mrKey = (x) => `${x.wid}/${x.id}`;
 const mrCopy = (x) => JSON.parse(JSON.stringify(x));
-const mrCaught = (n) => `caught ${n} conversation${n === 1 ? '' : 's'}`;
+/* What a rule caught; a click shows those conversations in a modal (mrShow). */
+const mrCaught = (x) => {
+  const words = `caught ${x.caught} conversation${x.caught === 1 ? '' : 's'}`;
+  return x.caught ? `<button type="button" class="mrcaught" data-mrcaught="${esc(mrKey(x))}" title="See the mail this rule lets in">${words}</button>` : words;
+};
 
 /* The editor: title, all or any, one row per condition, why. */
 function mrEditor(x) {
@@ -37,7 +41,7 @@ function mrWeekLine(x) {
   if (MR[mrKey(x)] && !x.gone) return mrEditor(x);
   const did = x.did === 'removed' ? `removed, after you moved “${esc(x.subject)}”`
     : x.did === 'revised' ? `revised, after you moved “${esc(x.subject)}”` : '';
-  return `<div class="line mrline"><span><b>${esc(x.workspace)}</b> · ${ruleWords(x)}${x.gone ? '' : ` · <span class="mu">${mrCaught(x.caught)}</span>`}${did ? ` · <span class="mu">${did}</span>` : ''}${!x.gone && !x.on ? ' · <span class="mu">off</span>' : ''}</span>
+  return `<div class="line mrline"><span><b>${esc(x.workspace)}</b> · ${ruleWords(x)}${x.gone ? '' : ` · <span class="mu">${mrCaught(x)}</span>`}${did ? ` · <span class="mu">${did}</span>` : ''}${!x.gone && !x.on ? ' · <span class="mu">off</span>' : ''}</span>
     ${x.gone ? (x.did === 'removed' ? '' : '<span class="mu">since removed</span>') : mrButtons(x)}</div>`;
 }
 
@@ -66,7 +70,7 @@ async function mailRules(wid) {
   box.innerHTML = `<h2>Mail rules</h2><div>${MR_EVERY.map((x) => MR[mrKey(x)] ? `<div style="padding:8px 0">${mrEditor(x)}</div>`
     : `<div class="line mrline" style="align-items:flex-start;padding:8px 0">
       <label class="inline" title="${x.on ? 'On: turn it off' : 'Off: turn it on'}"><input type="checkbox" data-mron="${esc(mrKey(x))}" ${x.on ? 'checked' : ''} aria-label="${x.on ? 'Turn off' : 'Turn on'} ${esc(x.title)}"></label>
-      <div style="flex-grow:3"><b>${esc(x.workspace)}</b> · ${ruleWords(x)} · <span class="mu">${mrCaught(x.caught)}</span>
+      <div style="flex-grow:3"><b>${esc(x.workspace)}</b> · ${ruleWords(x)} · <span class="mu">${mrCaught(x)}</span>
         <div class="mu">${esc(x.title)} · ${x.zero ? 'made by Zero' : x.by === 'you' ? 'made by you' : `made by ${esc(x.by)}`} ${when(x.at)}${x.why ? ` · ${esc(x.why)}` : ''}</div></div>
       ${mrButtons(x)}</div>`).join('') || '<div class="mu">No rule yet.</div>'}</div>
     <div class="note">Mail of a mailbox several workspaces read goes where these rules say. What no rule places, Zero's sort places, and Zero then keeps the rule that would have placed it, when its test on the mail Swim holds passes. Your Right or Fix on a conversation wins over every rule, and revises or removes the rule that placed it wrongly.</div>`;
@@ -101,6 +105,39 @@ document.addEventListener('click', (e) => {
     } catch (err) { open.error = err.message; } finally { b.disabled = false; await mrRedraw(); }
   });
 });
+/* The mail a rule catches, in a modal: each conversation with its messages (who, when, a snippet), the ones the rule
+   catches marked, a click on one opening it in its workspace. */
+async function mrShow(key) {
+  const x = mrFind(key);
+  if (!x) return;
+  const box = overlay('mrmodal');
+  const close = () => box.remove();
+  box.onclick = (e) => { if (e.target === box) close(); };
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  box.innerHTML = `<div class="mailsheet" role="dialog" aria-modal="true" aria-labelledby="mrtitle">
+    <div class="mailtop"><h2 id="mrtitle">${esc(x.title)}</h2><button class="icon" data-mrx aria-label="Close">×</button></div>
+    <div class="mu"><b>${esc(x.workspace)}</b> · ${ruleWords(x)}</div>
+    <div class="mrconvs"><div class="mu">Reading the mail…</div></div></div>`;
+  box.querySelector('[data-mrx]').onclick = close;
+  let got;
+  try { got = await api(`/mail/rules/${key}/caught`); } catch (err) {
+    box.querySelector('.mrconvs').innerHTML = `<div style="color:var(--adv)">${esc(err.message)}</div>`;
+    return;
+  }
+  const n = got.conversations.length;
+  box.querySelector('.mrconvs').innerHTML = `<div class="lab">${n ? `${n} conversation${n === 1 ? '' : 's'}` : 'It catches no mail Swim holds now.'}</div>
+    ${got.conversations.map((c) => `<a class="mrconv" href="#/w/${esc(x.wid)}/m/${encodeURIComponent(c.key)}" title="Open it in ${esc(x.workspace)}">
+      <div class="mrsubj"><b>${esc(c.subject)}</b><span class="mu">${c.messages.length > 1 ? `${c.messages.length} messages · ` : ''}${when(c.date)}</span></div>
+      ${c.messages.slice(-3).map((m) => `<div class="mrmsg${m.hit ? ' hit' : ''}"${m.hit ? ' title="The rule catches this message"' : ''}>
+        <span class="mrfrom">${esc(m.from)}</span><span class="mu">${esc(m.snippet)}</span></div>`).join('')}
+      ${c.messages.length > 3 ? `<div class="mu mrmore">and ${c.messages.length - 3} earlier</div>` : ''}</a>`).join('')}`;
+  box.querySelectorAll('.mrconv').forEach((a) => a.addEventListener('click', close));
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mrcaught]');
+  if (b) guard(() => mrShow(b.dataset.mrcaught));
+});
+
 /* What is typed in the editor is kept as typed, so a redraw loses nothing. */
 document.addEventListener('input', (e) => {
   const ed = e.target.closest('.mredit'), k = e.target.dataset.mrset;

@@ -22,6 +22,7 @@ Each is announced from the one place it is made, with `habits.happened(wid, acti
 | `task.done`, `task.blocked` | a task of the backlog changes to that status | the title |
 | `event.due` | an event of the calendar comes due | the title |
 | `command.run` | an agent ran a shell command | the command |
+| `mail.waiting` | someone linked to the workspace in People waits for a reply to their email, where the workspace's H2H slider is on Drafts (h2h.py) | who wrote and the subject |
 
 A plan's steps are not the backlog and announce nothing. `command.run` reaches Swim through a Claude Code
 `PostToolUse` hook (`gate.py did`), added to a run only when some habit listens to it.

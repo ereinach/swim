@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/inbox.css">
 <link rel="stylesheet" href="/thread.css">
+<link rel="stylesheet" href="/reply.css">
 <link rel="stylesheet" href="/across.css">
 <link rel="stylesheet" href="/projects.css">
 <link rel="stylesheet" href="/dock.css">
@@ -40,14 +41,17 @@
 <link rel="stylesheet" href="/books.css">
 <link rel="stylesheet" href="/calpanel.css">
 <link rel="stylesheet" href="/rings.css">
+<link rel="stylesheet" href="/h2h.css">
 <link rel="stylesheet" href="/mail.css">
 <link rel="stylesheet" href="/mailrules.css">
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/skills.css">
 <link rel="stylesheet" href="/prefs.css">
+<link rel="stylesheet" href="/sliders.css">
 <link rel="stylesheet" href="/access.css">
 <link rel="stylesheet" href="/health.css">
 <link rel="stylesheet" href="/lock.css">
+<link rel="stylesheet" href="/browserprofile.css">
 <link rel="stylesheet" href="/guardian.css">
 <link rel="stylesheet" href="/day.css">
 <link rel="stylesheet" href="/archive.css">
@@ -76,6 +80,7 @@
       <button type="button" data-b="back" aria-label="Back" title="Back"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 3L4.5 7l4 4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
       <button type="button" data-b="forward" aria-label="Forward" title="Forward"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M5.5 3l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
       <button type="button" data-b="reload" aria-label="Reload" title="Reload"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M11.5 7a4.5 4.5 0 1 1-1.4-3.2M11.5 2v2.5H9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+      <button type="button" id="browserprofile" hidden></button>
       <button type="button" id="browserlock" hidden></button>
       <input class="field" id="browserurl" placeholder="Address, or words to search for" aria-label="Address" spellcheck="false" autocomplete="off">
       <button type="button" data-b="external" aria-label="Open in your own browser" title="Open this page in your own browser"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M6 3H3v8h8V8M8 3h3v3M11 3L6.5 7.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
@@ -91,7 +96,7 @@
   <div id="dockview"></div>
   <div id="dockadd"></div>
   <div id="dockrow">
-    <div id="chatcol"><ol id="queue" class="queue" hidden aria-label="Queued messages"></ol><form id="chat" class="composer"><div id="files" class="files" hidden></div><div id="cmdmenu" class="cmdmenu" hidden></div><textarea id="say" rows="1"></textarea><div id="pickwrap" class="pickwrap"></div><button class="pill" id="saysend">Send</button><div class="dropnote" aria-hidden="true">Drop documents here</div></form></div>
+    <div id="chatcol"><ol id="queue" class="queue" hidden aria-label="Queued messages"></ol><form id="chat" class="composer"><div id="replies" class="replies" hidden></div><div id="files" class="files" hidden></div><div id="cmdmenu" class="cmdmenu" hidden></div><textarea id="say" rows="1"></textarea><div id="pickwrap" class="pickwrap"></div><button class="pill" id="saysend">Send</button><div class="dropnote" aria-hidden="true">Drop documents here</div></form></div>
     <div id="dockbar" role="group" aria-label="Processes"></div>
   </div>
 </section>
@@ -110,6 +115,7 @@
 <script src="/dashboard.js"></script>
 <script src="/calendar.js"></script>
 <script src="/rings.js"></script>
+<script src="/h2h.js"></script>
 <script src="/habits.js"></script>
 <script src="/mail.js"></script>
 <script src="/solicit.js"></script>
@@ -127,6 +133,7 @@
 <script src="/mdview.js"></script>
 <script src="/browserhome.js"></script>
 <script src="/lock.js"></script>
+<script src="/browserprofile.js"></script>
 <script src="/annotate.js"></script>
 <script src="/figures.js"></script>
 <script src="/compose.js"></script>
@@ -153,6 +160,7 @@
 <script src="/approvals.js"></script>
 <script src="/thread.js"></script>
 <script src="/rewind.js"></script>
+<script src="/reply.js"></script>
 <script src="/across.js"></script>
 <script src="/projects.js"></script>
 <script src="/archive.js"></script>
@@ -162,6 +170,7 @@
 <script src="/access.js"></script>
 <script src="/browsersync.js"></script>
 <script src="/screens.js"></script>
+<script src="/sliders.js"></script>
 <script src="/explorer.js"></script>
 <script src="/prefs.js"></script>
 <script src="/dock.js"></script>

@@ -1,7 +1,7 @@
 """Commands: `!!name` words in a message the owner sends, which change how Swim handles it.
 
 Each command is one entry of COMMANDS. Most tell the agent what to do with the message (`ask`);
-`fast` changes how its turn runs, and `later` holds the message until the subscription has room to
+`fast` and `go` change how its turn runs (`go`: no approvals for that turn, see `given`), and `later` holds the message until the subscription has room to
 spare (see `due`). The web app completes a command as it is typed, from `GET /api/commands`.
 """
 
@@ -15,6 +15,10 @@ COMMANDS = [
      "ask": ""},
     {"name": "fast", "about": "Answer in Claude Code's fast mode",
      "ask": ""},
+    {"name": "go", "aliases": ["autopilot", "yolo", "epic"], "about": "No approvals for this turn, but payments and deleting production data",
+     "ask": "The owner sent this with !!go: for this turn nothing is put to them but a payment and deleting production data, "
+            "which Swim still asks about by itself. Do what they asked through to the end, with no confirm block and no stop "
+            "to check with them; say in your reply what you did."},
     {"name": "plan", "aliases": ["backlog"], "about": "Turn this into tasks in the backlog, without starting the work",
      "ask": "Turn what this thread asks for into the workspace's backlog: one task, a group of tasks, or several groups, "
             "under a goal if there is one. Add them as task records, with the thread set to this one. Do not start the "
@@ -54,6 +58,16 @@ def parse(text: str) -> tuple[str, list[str]]:
 
     rest = WORD.sub(take, text)
     return re.sub(r"[ \t]{2,}", " ", rest).strip(), found
+
+
+GO = re.compile(r"(?m)^Go ahead: ")  # the owner's Go ahead on a confirm card (web/blocks.js): that action is approved
+
+
+def given(text: str, cmds: list[str], agent: str | None) -> bool:
+    """Whether a message lifts the approvals of the turn it starts (`go` on it, read by agent.start): `!!go`, or the
+    owner's Go ahead on a confirm card. Only ever the owner's: a message an agent sends (a sub-thread it starts, Zero
+    posting in a project) never does, so no agent can lift what is asked of it."""
+    return not agent and ("go" in cmds or bool(GO.search(text)))
 
 
 def off(wid: str) -> dict[str, str]:

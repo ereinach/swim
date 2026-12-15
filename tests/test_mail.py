@@ -205,11 +205,11 @@ def test_mail_api_and_agents_do_not_sort(box):
         got = client.get("/api/ws/zero/mail").json()
         assert [c["subject"] for c in got["conversations"]][:2] == ["Contract", "Re: our call"] and got["mailboxes"] == 1
         assert client.get(f"/api/ws/zero/mail/{got['conversations'][0]['key']}").json()["subject"] == "Contract"
-        one = client.get("/api/ws/zero/mail?panel=primary&limit=1").json()  # the Home list: the panel on screen, a page of it
-        primary = [c for c in got["conversations"] if c["panel"] == "primary" or c["focus"]]
-        assert [c["key"] for c in one["conversations"]] == [primary[0]["key"]] and one["more"] == len(primary) - 1
-        assert one["panels"] == got["panels"] and one["panel"] == "primary"
-        assert client.get("/api/ws/zero/mail?panel=gone").json()["panel"] == "primary"  # a panel no longer there
+        one = client.get("/api/ws/zero/mail?panel=other&limit=1").json()  # the Home list: the panel on screen, a page of it
+        other = [c for c in got["conversations"] if c["panel"] == "other"]  # nothing sorted by priority yet: all in Other
+        assert [c["key"] for c in one["conversations"]] == [other[0]["key"]] and one["more"] == len(other) - 1
+        assert one["panels"] == got["panels"] and one["panel"] == "other"
+        assert client.get("/api/ws/zero/mail?panel=gone").json()["panel"] == "urgent_important"  # a panel no longer there
         status = client.get("/api/ws/zero/mail?limit=0").json()
         assert status["conversations"] == [] and status["mailboxes"] == 1
         r = client.post("/api/ws/zero/mail/check", headers={**H, "X-Swim-Agent": permissions.badge("zero", "t1")})
@@ -396,7 +396,7 @@ def test_gmail_tabs_make_the_panels(box, monkeypatch):
     mail.sync("zero")
     assert {r["subject"]: r["panel"] for r in mail.inbox("zero")} == {"Contract": "primary", "50% off": "promotions", "Your statement": "updates"}
     mail._ROWS.clear()
-    assert mail.unread_count("zero") == 1  # only Primary is counted, as in Gmail
+    assert mail.unread_count("zero") == 0  # the rail counts the pressing panels by priority (test_mailprio.py): none sorted yet
 
 
 def test_outlooks_other_is_a_panel():
@@ -462,6 +462,9 @@ def test_the_rail_never_waits_for_the_inbox(box, monkeypatch):
     import time
     monkeypatch.setattr(sys.modules[__name__], "MAIL", [gm("1", "Ada <ada@client.com>", "Contract", labels=("INBOX", "UNREAD"))])
     mail.sync("zero")
+    from swim import mailprio  # the rail counts the pressing panels: Zero sorted it there
+    ck = mail.inbox("zero")[0]
+    store.write_json(mailprio._path("zero"), {"items": {ck["key"]: {"cat": "urgent", "sig": mailprio._sig(ck), "by": "step"}}})
     mail._ROWS.clear()
     assert mail.unread_count("zero", wait=False) == 0  # not made yet: made in the background
     for _ in range(100):

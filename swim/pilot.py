@@ -12,7 +12,9 @@ Three rules, kept here and in the desktop app, whatever the agent was told:
   STEP; and Enter outside a search field) is always put to the owner, as an approval in the thread that says what is
   clicked and where. Refused, it is not done. Filling the form, Next, Continue and Search are the agent's to do.
 - The pilot never types in a password field: the owner signs in themselves.
-- It works in its own workspace's profile only, as every route of a workspace.
+- It works in its own workspace's profile only, as every route of a workspace. A workspace that ticks synced browser
+  profiles (cookiesync.py) shows one of them at a time; `profile` on a command shows another first (desktop/profiles.js),
+  and every answer says which (`profile`). The server's own browser has none: there it is not said.
 
 One browser per workspace, one thread at a time: a multi-page form cannot be shared. A thread's first call holds the
 browser (`_held`) until its turn ends (`release`, from agent._finish) or it stays idle `HOLD` seconds; another thread's
@@ -27,6 +29,7 @@ imports Playwright by itself, when it is there).
 from __future__ import annotations
 
 import collections
+import re
 import secrets
 import threading
 import time
@@ -180,9 +183,15 @@ def ask(wid: str, command: dict, wait: float = WAIT) -> dict:
         return _answers.pop(cid)
 
 
+# A final step that spends money, in English and French: still asked in a turn sent with `!!go`.
+MONEY = re.compile(r"\b(pay|payer|paiement|buy|acheter|purchase|order|commander|checkout|transfer|virer|virement|donate|"
+                   r"donner|subscribe|abonner|s'abonner|place\s+order|passer\s+commande|remit|remettre)\b", re.I)
+
+
 def _approved(wid: str, tid: str, what: str, patience: float = 600) -> str:
-    """Put a final-looking step to the owner, in the thread. Returns "" once they allow it, or why not."""
-    return permissions.owner_says(wid, tid, "Browser", what, RISK, patience)
+    """Put a final-looking step to the owner, in the thread. Returns "" once they allow it, or why not.
+    With `!!go`, only one that spends money is asked."""
+    return permissions.owner_says(wid, tid, "Browser", what, RISK, patience, critical=bool(MONEY.search(what.split("\n")[0])))
 
 
 def _note(wid: str, who: str, command: dict, got: dict) -> None:
@@ -236,6 +245,22 @@ CONSOLE = """- `{"do": "console"}` gives what the page wrote in its console sinc
 """
 
 
+def _profiles(wid: str) -> str:
+    """The line on the synced browser profiles this workspace's browser may show, or none."""
+    from . import cookiesync, store
+    try:
+        ticked = store.inherited(store.workspace(wid)).get("browsers") or []
+    except Exception:  # noqa: BLE001 — a workspace gone: nothing to say
+        return ""
+    there = [p for p in cookiesync.profiles() if p["id"] in ticked]
+    if not there:
+        return ""
+    names = "; ".join(f'`{p["id"]}` ({p.get("name") or p["profile"]}{", " + p["account"] if p.get("account") else ""})' for p in there)
+    return (f'- This browser shows one profile at a time, each signed in as its own: `swim` (the sign-ins made in Swim), {names}. '
+            'Each answer says which (`profile`). To act as another account, add `"profile": "<id>"` to a command (the owner sees it switch too); '
+            'pick the one whose account the work is for, and say which you used.\n')
+
+
 def prompt(wid: str) -> str:
     """What an agent is told about the browser, in a workspace with the Administration panel."""
     return f"""
@@ -243,7 +268,7 @@ def prompt(wid: str) -> str:
 You can act in this workspace's browser, the one the owner sees in the projector of the desktop app, signed in as they left it. When their desktop app is closed, the same calls act in the server's own browser instead (the answer then says `"where": "server"`), signed in only to the sites the owner shared with it. Use it for a service with no API and no connection among your apps (a tax office's portal, a bank). A public page is read with WebFetch and found with WebSearch, never here: this browser holds the owner's sign-ins.
 - One thing at a time: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/browser" -d '{{"do": "open", "url": "https://…"}}'`. Also `{{"do": "read"}}`, `{{"do": "click", "ref": 12}}`, `{{"do": "fill", "ref": 7, "text": "1250.00"}}`, `{{"do": "select", "ref": 9, "value": "<an option>"}}`, `{{"do": "check", "ref": 4, "on": true}}`, `{{"do": "press", "key": "Tab"}}`, `{{"do": "back"}}`, `{{"do": "shot"}}` (a picture of the page, saved to the path it gives: read it when the text is not enough).
 - Each answer is the page as it then stands: `url`, `title`, `text`, and `parts`, its links, buttons and fields, each with the `ref` to name it by, and `errors`, what its console reported as errors since it loaded, when any. Refs change with the page: use the ones of the last answer.
-{CONSOLE}- The owner signs in themselves: when a page asks for a password or a code, say so and wait for them. You cannot type in a password field. In the server's browser (`signin` in the answer), stop there: the owner signs in again on their computer, or shares the site with the lock in the browser's bar when they never did.
+{CONSOLE}{_profiles(wid)}- The owner signs in themselves: when a page asks for a password or a code, say so and wait for them. You cannot type in a password field. In the server's browser (`signin` in the answer), stop there: the owner signs in again on their computer, or shares the site with the lock in the browser's bar when they never did.
 - Fill forms and move them on (Next, Continue, Search) without asking. A click that looks final (Submit, Pay, Send, Delete, Enter outside a search field) waits for the owner's answer in this thread; your call holds until then. Before it, show them exactly what will be sent (a confirm block with each figure). Refused, do not get it done another way.
 - The browser is the workspace's, one thread at a time: from your first call it is yours until your turn ends. When another thread is using it, your call waits up to a minute, then answers 409 with which thread holds it: tell the owner and stop, never work around it.
 - After every fill, read the value back from the answer. On a page that does not look as expected, stop and say what you see rather than guess.

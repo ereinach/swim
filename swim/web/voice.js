@@ -93,6 +93,24 @@ function voiceTrack(queue, sigs, follow, first) {
   return queue;
 }
 
+/* ------------------------------------------------------------ a session that went quiet
+   A phone that locks, or a page put in the background, takes the microphone away (iOS stops it, Android freezes the
+   tab), suspends the page's sound and may drop the WebSocket, without a word to the page. Back on screen, the session
+   checks itself (`wake`) and picks up where it was, or says it is paused until a tap. What is wrong, from what the
+   session holds (pure, tested): */
+const VOICE_STALE = 10000;   /* hidden this long: the connection is not trusted any more, a new one carries the talk on */
+const VOICE_DEAF = 4000;     /* no sound from the microphone this long, not muted: it is gone */
+function voiceWrong(s, now) {
+  if (!s || ['idle', 'opening', 'closed'].includes(s.state)) return [];
+  const out = [];
+  if (s.hiddenFor >= VOICE_STALE) out.push('away');
+  if (s.ws !== 1) out.push('link');
+  if (s.mic === 'ended' || s.micMuted) out.push('mic');
+  if ((s.ctx || []).some((c) => c !== 'running')) out.push('sound');
+  if (!s.muted && s.state !== 'paused' && s.frameAt && now - s.frameAt >= VOICE_DEAF) out.push('deaf');
+  return out;
+}
+
 class VoiceSession {
   constructor({ wid, tid, base = '/api', onState, onCaption, onShow, onError } = {}) {
     Object.assign(this, { wid, tid, base, onState, onCaption, onShow, onError });
@@ -110,6 +128,8 @@ class VoiceSession {
     this.asked = {};         /* approval id: where the owner's words start after its question */
     this.last = 0; this.activity = ''; this.toldAt = 0;
     this.playing = []; this.until = 0;
+    this.frameAt = 0;        /* when the microphone last gave sound */
+    this.hiddenAt = 0;       /* when the page left the screen */
   }
   async call(path, method = 'GET', body) {
     const res = await fetch(this.base + path, { method, headers: { 'Content-Type': 'application/json', 'X-Swim': '1' },
@@ -121,6 +141,61 @@ class VoiceSession {
   set(state) { if (this.state !== state) { this.state = state; this.onState?.(state, this); } }
   fail(err) { this.onError?.(err); this.stop(); }
 
+  /* What voiceWrong reads. */
+  health(now = Date.now()) {
+    const track = this.mic?.getAudioTracks()[0];
+    return {
+      state: this.state, muted: this.muted, frameAt: this.frameAt,
+      hiddenFor: this.hiddenAt ? now - this.hiddenAt : 0,
+      ws: this.ws?.readyState, mic: track?.readyState, micMuted: !!track?.muted,
+      ctx: [this.inCtx?.state, this.out?.state],
+    };
+  }
+  /* Back on screen, or the microphone went quiet: pick the talk up again, else pause until the owner taps
+     (a browser lets a page's sound start again only after one). */
+  async wake(tapped = false) {
+    if (this.state === 'closed' || this.state === 'opening' || this.waking) return;
+    if (this.state === 'paused' && !tapped) return;   /* only the owner's tap gives the sound back */
+    const wrong = voiceWrong(this.health(), Date.now());
+    this.hiddenAt = 0;
+    if (!wrong.length && !(tapped && this.state === 'paused')) return;
+    this.waking = true;
+    const was = this.state;
+    this.set('opening');
+    try {
+      this.hush();
+      const resume = (c) => c && c.state !== 'running' && c.state !== 'closed'
+        ? Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]) : null;
+      await Promise.all([resume(this.inCtx), resume(this.out)]);
+      if (this.inCtx?.state !== 'running' || this.out?.state !== 'running') {
+        if (tapped) throw new Error('The phone took the sound away and did not give it back. Tap Talk to start again.');
+        this.set('paused'); return;
+      }
+      if (wrong.includes('mic') || wrong.includes('deaf') || was === 'paused') await this.listen();
+      if (wrong.includes('away') || wrong.includes('link') || this.ws?.readyState !== 1) {
+        const old = this.ws;
+        this.again = false;
+        await this.connect();   /* the session's handle carries the conversation on */
+        try { old?.close(); } catch { /* gone */ }
+      } else this.set('listening');
+      this.frameAt = Date.now();
+    } catch (err) { this.fail(err); } finally { this.waking = false; }
+  }
+  /* The microphone, taken (again) and wired to the worklet. */
+  async listen() {
+    this.mic?.getTracks().forEach((t) => t.stop());
+    this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    if (this.muted) this.mic.getAudioTracks().forEach((t) => { t.enabled = false; });
+    try { this.source?.disconnect(); } catch { /* gone */ }
+    this.source = this.inCtx.createMediaStreamSource(this.mic);
+    this.source.connect(this.node);
+  }
+  away(hidden) {
+    if (this.state === 'closed') return;
+    if (hidden) { this.hiddenAt = this.hiddenAt || Date.now(); return; }
+    this.wake();
+  }
+
   /* Called from a click: a browser lets a page hear and speak only after one. */
   async start() {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -129,13 +204,13 @@ class VoiceSession {
     this.set('opening');
     this.out = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: VOICE_OUT });
     this.inCtx = new (window.AudioContext || window.webkitAudioContext)();
-    this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     const url = URL.createObjectURL(new Blob([VOICE_WORKLET], { type: 'application/javascript' }));
     await this.inCtx.audioWorklet.addModule(url);
     URL.revokeObjectURL(url);
     this.node = new AudioWorkletNode(this.inCtx, 'swim-down');
-    this.node.port.onmessage = (e) => this.speak(e.data);
-    this.inCtx.createMediaStreamSource(this.mic).connect(this.node);
+    this.node.port.onmessage = (e) => { this.frameAt = Date.now(); this.speak(e.data); };
+    await this.listen();
+    this.frameAt = Date.now();
     const news = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=0`);
     /* what was said before the session is in its instructions; replies no session told and the owner has not read are queued */
     this.opened = news.last;
@@ -144,7 +219,14 @@ class VoiceSession {
     this.following = news.follow || [];
     this.queue = voiceTrack(this.queue, this.sigs, news.follow, true);
     await this.connect();
-    this.poll = setInterval(() => this.look().catch(() => {}), VOICE_POLL);
+    this.poll = setInterval(() => {
+      if (document.hidden) return;
+      if (voiceWrong(this.health(), Date.now()).length) return this.wake();
+      this.look().catch(() => {});
+    }, VOICE_POLL);
+    this.onAway = () => this.away(document.hidden);
+    document.addEventListener('visibilitychange', this.onAway);
+    window.addEventListener('pageshow', this.onAway);
   }
   async connect() {
     const got = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice`, 'POST', { handle: this.handle });
@@ -156,6 +238,7 @@ class VoiceSession {
     };
     ws.onclose = (e) => {
       if (ws !== this.ws || this.state === 'closed') return;
+      if (document.hidden || this.waking) return;   /* the phone locked: wake() carries on when the owner is back */
       if (this.handle && !this.again) { this.again = true; this.connect().catch((err) => this.fail(err)); return; }   /* the network dropped: once */
       this.fail(new Error(e.reason ? `The voice session closed: ${e.reason}` : 'The voice session closed.'));
     };
@@ -236,6 +319,24 @@ class VoiceSession {
       const r = await this.call(`/ws/${this.wid}/voice/thread`, 'POST', { ref: a.ref || '' });
       return this.reply(c, r, 'WHEN_IDLE');
     }
+    if (c.name === 'calendar') {   /* the owner's events, read by the server now (voiceapps.py) */
+      const r = await this.call(`/ws/${this.wid}/voice/calendar`, 'POST', { start: a.start || '', days: a.days || 1 });
+      return this.reply(c, r, 'WHEN_IDLE');
+    }
+    if (c.name === 'calendar_edit') {   /* nothing done yet: what will change, and the word the owner says */
+      const r = await this.call(`${here}/voice/calendar`, 'POST', { do: a.do || '', event: a.event || '', title: a.title || '',
+        start: a.start || '', end: a.end || '', calendar: a.calendar || '', notify: !!a.notify });
+      if (r.approval) this.asked[r.approval] = this.heard.length;   /* only what the owner says after this counts */
+      return this.reply(c, r, 'WHEN_IDLE');
+    }
+    if (c.name === 'find_mail') {
+      const r = await this.call(`/ws/${this.wid}/voice/mail`, 'POST', { query: a.query || '', days: a.days || 30 });
+      return this.reply(c, r, 'WHEN_IDLE');
+    }
+    if (c.name === 'read_mail') {
+      const r = await this.call(`/ws/${this.wid}/voice/mail/read`, 'POST', { key: a.key || '' });
+      return this.reply(c, r, 'WHEN_IDLE');
+    }
     if (c.name === 'show') {
       const p = voicePick(this.projections || [], a.title);
       if (!p) return this.reply(c, `No projection called "${a.title}". There are: ${(this.projections || []).map((x) => x.title).join(', ') || 'none'}.`);
@@ -300,6 +401,8 @@ class VoiceSession {
     if (this.state === 'closed') return;
     this.set('closed');
     clearInterval(this.poll);
+    document.removeEventListener('visibilitychange', this.onAway);
+    window.removeEventListener('pageshow', this.onAway);
     this.hush();
     try { this.ws?.close(); } catch { /* gone */ }
     this.mic?.getTracks().forEach((t) => t.stop());
@@ -377,6 +480,7 @@ function voiceBusy(on) { for (const b of document.querySelectorAll('#saytalk, #h
 async function voiceStart() {
   const s = voiceLive();
   let wid = S.route.wid, tid = ['thread', 'zero'].includes(S.route.page) ? S.route.arg || '' : '';   /* the phone's Zero chat is 'zero' */
+  if (s?.state === 'paused') return s.wake(true);   /* any Talk tap picks a paused talk up: a tap gives the page its sound back */
   if (s && tid && s.wid === wid && s.tid === tid) { SwimVoice.stop(); return voiceDraw(); }
   const fresh = !tid ? voiceNewTarget() : null;   /* no thread yet: one is started, and the talk is with it */
   if (fresh) wid = fresh.wid;
@@ -403,7 +507,7 @@ async function voiceStart() {
   voiceDraw();
 }
 const VOICE_UI = { title: '', wid: '', tid: '', caption: '', who: '', opening: false };
-const VOICE_SAYS = { opening: 'Connecting…', listening: 'Listening', speaking: 'Speaking' };
+const VOICE_SAYS = { opening: 'Connecting…', listening: 'Listening', speaking: 'Speaking', paused: 'Paused · tap to pick up' };
 function voiceDraw() {
   const s = voiceLive();
   let pill = $('#voicepill');
@@ -413,8 +517,13 @@ function voiceDraw() {
     pill.id = 'voicepill'; pill.setAttribute('role', 'status');
     document.body.append(pill);
     pill.onclick = (e) => {
+      const s = voiceLive();   /* the session of the moment, not the one the pill was made for */
+      if (!s) return;
       const b = e.target.closest('[data-voice]');
-      if (!b) return go(`#/w/${VOICE_UI.wid}/t/${VOICE_UI.tid}`);
+      if (!b) {
+        if (s.state === 'paused') return s.wake(true);
+        return go(`#/w/${VOICE_UI.wid}/t/${VOICE_UI.tid}`);
+      }
       e.stopPropagation();
       if (b.dataset.voice === 'mute') SwimVoice.mute(!s.muted);
       else { SwimVoice.stop(); }

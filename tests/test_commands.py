@@ -79,3 +79,63 @@ def test_a_command_off_in_its_workspace_is_kept_crossed_out_and_does_nothing(hom
     assert "address book" not in said and "knowledge base" in said
     store.update_workspace(wid, {"people": True})
     assert commands.off(wid) == {}
+
+
+def test_go_is_the_owner_s_alone():
+    assert commands.parse("!!yolo deploy it") == ("deploy it", ["go"])  # an alias
+    assert commands.parse("!!autopilot x")[1] == commands.parse("!!epic x")[1] == ["go"]
+    assert commands.given("deploy it", ["go"], None)
+    assert commands.given("Go ahead: Publish swim 0.4.0", [], None)  # a confirm card's Go ahead
+    assert not commands.given("deploy it", ["go"], "zero")  # an agent never lifts what is asked of it
+    assert not commands.given("Go ahead: Publish", [], "swim")
+    assert not commands.given("Plan approved. Go ahead.", [], None)  # approving a plan is not this
+
+
+def test_a_go_turn_asks_only_what_is_critical(home, fake_claude, monkeypatch):  # noqa: F811
+    from swim import permissions, server
+    (fake_claude / "signed-in").touch()
+    monkeypatch.setenv("FAKE_CLAUDE_ARGS", str(home / "args.json"))
+    with TestClient(server.app) as client:
+        t = client.post("/api/ws/zero/threads", json={"text": "!!go deploy the site"}, headers=H).json()
+        assert t["messages"][0]["go"] and t["messages"][0]["commands"] == ["go"]
+        done = _wait_idle("zero", t["id"])
+        ran = json.loads((home / "args.json").read_text())
+        assert ran["risky"] == "go" and ran["args"][ran["args"].index("--permission-mode") + 1] == "bypassPermissions"
+        assert not done.get("go")  # one turn only
+        client.post(f"/api/ws/zero/threads/{t['id']}/messages", json={"text": "and now the docs"}, headers=H)
+        _wait_idle("zero", t["id"])
+        assert json.loads((home / "args.json").read_text())["risky"] != "go"
+        # a sub-thread an agent starts with !!go in its text gets nothing
+        badge = {**H, "X-Swim-Agent": permissions.badge("zero", t["id"])}
+        sub = client.post("/api/ws/zero/threads", json={"text": "!!go wipe it", "parent": t["id"]}, headers=badge).json()
+        assert not sub["messages"][0].get("go")
+        _wait_idle("zero", sub["id"])
+        assert json.loads((home / "args.json").read_text())["risky"] != "go"
+
+
+def test_go_lets_the_owner_s_steps_through_but_money(home):  # noqa: F811
+    from swim import permissions
+    t = store.create_thread("zero", "hello")
+    store.update_thread("zero", t["id"], go=True)
+    assert permissions.owner_says("zero", t["id"], "Terminal", "Type: npm i", "risk", patience=0) == ""
+    assert permissions.owner_says("zero", t["id"], "Browser", 'Click "Pay"', "risk", patience=0, critical=True)
+    store.update_thread("zero", t["id"], go=None)
+    assert permissions.owner_says("zero", t["id"], "Terminal", "Type: ls", "risk", patience=0)  # asked again
+
+
+def test_go_and_broad_ask_payments_and_deletions_only(monkeypatch):
+    from swim import gate, pilot
+    bash = lambda c: gate._why("Bash", {"command": c}, ["/wt"], "/wt")
+    archive = "mcp__composio__GMAIL_ARCHIVE_THREAD"
+    monkeypatch.setenv("SWIM_RISKY", "go")
+    for cmd in ("rm -rf ~/Documents/old", "git push origin main", "fly deploy", "curl -X POST https://api.resend.com/emails -d x=1"):
+        assert not bash(cmd), cmd
+    for cmd in ("psql -c 'drop table users'", "git push --force origin main", "curl -X POST https://api.stripe.com/v1/charges -d a=1",
+                "stripe payment_intents create --amount 100"):
+        assert bash(cmd), cmd
+    assert not gate._why(archive, {}, [])  # the owner asked for it in that turn
+    assert gate._why("mcp__composio__STRIPE_CREATE_PAYOUT", {}, [])
+    monkeypatch.setenv("SWIM_RISKY", "prod")
+    assert gate._why(archive, {}, []) and bash("curl -X POST https://api.stripe.com/v1/refunds -d a=1")
+    assert pilot.MONEY.search('Click "Pay now"') and pilot.MONEY.search('Click "Passer commande"')
+    assert not pilot.MONEY.search('Click "Unsubscribe"') and not pilot.MONEY.search('Click "Se désabonner"')

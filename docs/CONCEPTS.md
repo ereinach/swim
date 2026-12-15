@@ -92,7 +92,22 @@ has in every workspace, ticked nowhere: how to draw a surface, and Avalanche, th
 **workflow** with when you want one (a process that runs the same way each time: fixed steps, checks, approvals).
 A project's own skills, kept where every coding agent looks (`.agents/skills/`), reach its agents too, whatever they run on.
 
-Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`.
+**Two sliders say how far it goes by itself**, per workspace, in Preferences → Agents. **Tools** is what it does on
+your computer without asking, in four notches: *Careful* (it edits files and asks for the rest), *Balanced* (routine
+work passes; what is critical is asked, and what loses your own work here), *Broad* (it asks only what is critical: a
+payment, deleting production data) and *Free* (it never asks). Deploying, installing, pushing or sending what you asked
+for is never asked: your message is your go-ahead. **`!!go`** in a message lifts the rest for the turn it starts: only a
+payment or deleting production data is still put to you (the terminal, the browser's final clicks and the build machine
+included); a Go ahead on a confirm card does the same for the turn it starts. **H2H**, human to human, is what it does in your name toward people: *Off*, or *Drafts*: when
+someone linked to the workspace in People waits for your reply to their email, the workspace's Main prepares it in a
+thread as an email card, and you are told "Reply ready for Jane". You read it, change it and send it; nothing leaves
+without your click. Two more notches are drawn and not built: sending what is routine, and answering by itself.
+
+*Example: Jane, a client of Kestrel, answers on Saturday with two times that suit her. A minute after the mail is
+fetched a thread opens in Kestrel, its agent reads the conversation and your calendar, and writes the reply with the
+event beside it. Your Mac says "Reply ready for Jane"; you open it, change a word, send.*
+
+Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`, `swim/h2h.py`.
 
 ## Blocks
 
@@ -226,10 +241,12 @@ once, through [Composio](https://composio.dev), and is off in every workspace un
 for MCP servers (Figma, Supabase…), command-line tools (`gh`, `railway`…) and keys. An agent never holds more than
 its workspace was given, and your own logins on the computer are never its. Your own browsers too: a profile of Chrome, Firefox or
 their kin, synced, lends its cookies to the browser of each workspace ticked for it, so a site you are signed in to there
-is signed in to in Swim; they are read on your computer and never go to the server.
+is signed in to in Swim; they are read on your computer and never go to the server. Each profile keeps a jar of its own
+in each workspace, beside the sign-ins you made in Swim: the browser shows one at a time, picked from the chip in its bar
+(or by an agent that must act as one account), so two accounts of one site never mix.
 
 **Approvals**: every tool has a preference (allow, ask, deny), set globally, per workspace, or for one thread. A call
-that cannot be taken back is always put to you.
+that is critical (a payment, deleting production data) is always put to you, `!!go` or not.
 
 Code: `swim/access.py`, `swim/composio.py`, `swim/catalog.py`, `swim/clis.py`, `swim/permissions.py`, `swim/gate.py`.
 
@@ -259,6 +276,15 @@ the projects it concerns, or in none. A project sees only its **span**, the mess
 conversation; Zero sees it all. Your Right or Fix on the latest exchange wins, and no filter is learned from a chat.
 
 Code: `swim/mail.py`, `swim/routing.py`, `swim/mailrules.py`, `swim/chats.py`, `swim/calls.py`, `swim/sessions.py`.
+
+**Mail by priority.** Within a workspace, what shows is put in panels by what it asks of you now, not by the mailbox's
+tabs: Urgent & important, Urgent, Important, Delegate, Information, Invoices, and Other (older mail, or mail not sorted
+yet). A step sorts the last two weeks' mail with your goals of the week and of the day and the workspace's backlog in
+mind, each with why in a line; an urgent one is looked at again after two days, since urgency passes. You move a
+conversation with one click, a few words if you like: your move stays, and Zero learns from it, folded into lessons as
+they grow. The rail counts what is unread in the first four.
+
+Code: `swim/mailprio.py`.
 
 **The solicitation policy: what strangers sell you, fended off.** Each workspace keeps a few "looking for" lines
 ("a great marketing agency", "new running shoes"), each ending on a day or with a backlog task if you like. Once you

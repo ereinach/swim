@@ -40,6 +40,16 @@ def rules_week(request: Request):
     return mailrules.week()
 
 
+@router.get("/api/mail/rules/{wid}/{rid}/caught")
+def rules_caught(wid: str, rid: str, request: Request):
+    """The conversations a rule catches, for the owner to read before keeping, editing or removing it."""
+    _reader(request)
+    try:
+        return {"conversations": mailrules.caught(wid, rid)}
+    except KeyError:
+        raise HTTPException(404, "this rule is gone")
+
+
 @router.post("/api/mail/rules/seen")
 def rules_seen(request: Request):
     _owner(request)

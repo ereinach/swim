@@ -25,3 +25,4 @@
 /* the Talk button while its session opens: a tap is taken, a second one is ignored (voiceToggle) */
 #saytalk.opening, #hometalk.opening { animation: talkopening 0.9s ease-in-out infinite alternate; pointer-events: none; }
 @keyframes talkopening { from { opacity: 1; } to { opacity: 0.45; } }
+.voicepill.paused .dot { background: none; box-shadow: inset 0 0 0 2px var(--ac); }

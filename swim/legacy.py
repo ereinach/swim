@@ -82,6 +82,7 @@ def _rewrite(text: str) -> str:
 
 
 def _rewrite_tree(state: Path) -> int:
+    from . import store  # here: store imports this module
     n = 0
     for dirpath, dirs, files in os.walk(state):
         dirs[:] = [d for d in dirs if d not in SKIP]
@@ -97,9 +98,7 @@ def _rewrite_tree(state: Path) -> int:
                 continue
             new = _rewrite(text)
             if new != text:
-                tmp = p.with_name(p.name + ".tmp")
-                tmp.write_text(new, encoding="utf-8")
-                os.replace(tmp, p)
+                store.write_atomic(p, new)
                 n += 1
     return n
 

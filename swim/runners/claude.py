@@ -63,8 +63,8 @@ def _settings(job: dict) -> dict:
     out = {}
     # after each tool call, what the owner sent "immediately" during the turn reaches the agent (urgent)
     out["hooks"] = {"PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook + " news"}]}]}
-    # Chaotic good and neutral: their floor is still put to the owner. In every mode: organizing an account (gate.py)
-    # Chaotic evil: no floor at all, nothing is ever asked
+    # Balanced and Broad: their floor is still put to the owner. In every mode: organizing an account (gate.py)
+    # Free: no floor at all, nothing is ever asked
     if job["mode"] != "evil":
         out["hooks"]["PreToolUse"] = [{"matcher": "*" if risky else "mcp__.*",
                                        "hooks": [{"type": "command", "command": hook + " hook"}]}]

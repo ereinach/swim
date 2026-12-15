@@ -35,15 +35,19 @@ from . import deps, pulse
 
 BANK = ["#C2F970", "#F72585", "#FBFF12", "#2EC4B6", "#6FFFE9",
         "#F6AE2D", "#B9FAF8", "#7209B7", "#4F772D", "#F95738"]
-# In the order of the alignment chart the owner sees: lawful good to chaotic neutral.
-# "auto" (Chaotic good) is Claude Code's classifier, with Swim's risk hook under it (gate.py).
 PANELS = ["tasks", "books", "calendar"]  # the panels a workspace can switch on (`panels` in its workspace.json)
 # The parts of a workspace that are on until switched off (`off` in its workspace.json): its knowledge base, its
 # specialists (not Main) and its principles. Off, its page and tab are hidden and its agents' prompt leaves it out;
 # nothing on disk is touched. Zero keeps them all.
 PARTS = ["knowledge", "agents", "principles"]
-# "evil" (Chaotic evil) is Claude Code's bypassPermissions with no floor at all: nothing is ever asked.
+# Permission modes, from the one that asks most to the one that asks nothing. The owner picks among the last four, the
+# notches of the Tools slider (`TOOL_NOTCHES`; `MODE` in web/admin.js names them): Careful ("acceptEdits": edits files,
+# asks for the rest), Balanced ("auto": Claude Code's classifier, with Swim's risk hook under it, gate.py), Broad
+# ("bypassPermissions": asks only before deleting production data) and Free ("evil": bypassPermissions with no floor at
+# all, nothing is ever asked). "plan" and "default" are from before the slider: a workspace set on one keeps it until
+# the owner moves the slider: the page no longer offers them.
 PERMISSION_MODES = ["plan", "default", "acceptEdits", "auto", "bypassPermissions", "evil"]
+TOOL_NOTCHES = PERMISSION_MODES[2:]
 ZERO_NAME = "Zero"  # workspace 00 has one name, whatever its workspace.json says
 DEFAULT_DOCTRINE = "# Principles\n\nRules every agent follows in this workspace.\n\n- Keep it simple.\n"
 
@@ -101,15 +105,57 @@ def read_json(path: Path, default=None):
     return data
 
 
+_FOLDERS: dict[str, tuple] = {}  # a folder -> (its stat, when it was last looked at, what was made of its files, pickled)
+FOLDER_GLANCE = 10.0  # seconds a folder that kept its stat is trusted without a look at each of its files
+
+
+def kept_folder(folder: Path, make, shared: bool = False):
+    """What `make` reads from a folder's files, kept while the folder keeps its stat. Every file Swim writes is replaced
+    whole (write_json), which changes its folder's date, as a file added or removed does: a page's refresh then looks
+    at one folder, not at each of its hundreds of files. A file changed in place by someone else is caught within
+    FOLDER_GLANCE seconds, when each file is looked at again. A copy each time: the caller may change it; `shared`
+    hands out the one kept instead, for a caller that only reads it (a count), and never changes it."""
+    key = str(folder)
+    try:
+        st = os.stat(key)
+        stamp = (st.st_mtime_ns, st.st_ino)
+    except FileNotFoundError:
+        stamp = None
+    hit = _FOLDERS.get(key)
+    if hit and stamp and hit[0] == stamp and time.monotonic() - hit[1] < FOLDER_GLANCE:
+        return hit[3] if shared else pickle.loads(hit[2])
+    data = make()
+    if stamp and time.time_ns() - stamp[0] > RACY:  # as read_json: not kept when just changed
+        blob = pickle.dumps(data, pickle.HIGHEST_PROTOCOL)
+        _FOLDERS[key] = (stamp, time.monotonic(), blob, pickle.loads(blob) if not shared else data)
+    else:
+        _FOLDERS.pop(key, None)
+    return data
+
+
 WRITES = [0]  # how many files Swim wrote: what is kept a glance (GLANCE) is kept only while nothing was
 
 
-def write_json(path: Path, data) -> None:
+def write_atomic(path: Path, text: str) -> None:
+    """Write a file whole: a reader sees the old text or the new one, never half of it. Quiet: no page is told.
+
+    A temp name of this writer's own: two threads writing one file at once (usage.json, from every agent
+    running) each replace it whole, the last one wins, and neither finds its temp file moved by the other.
+    Every file Swim writes whole goes through here."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def write_json(path: Path, data) -> None:
+    write_atomic(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     _READ.pop(str(path), None)
+    _FOLDERS.pop(str(path.parent), None)
     WRITES[0] += 1
     if path.name in ("workspace.json", "config.json"):
         _WORKSPACES.clear()
@@ -234,7 +280,7 @@ def _workspaces() -> tuple[bytes, dict[str, bytes]]:
     for w in out:
         w["agent_name"] = ZERO_NAME if w["id"] == "zero" else (w.get("agent_name") or "").strip() or default_agent_name(w["name"])
     blob = pickle.dumps(out, pickle.HIGHEST_PROTOCOL)
-    each = {w["id"]: pickle.dumps(w, pickle.HIGHEST_PROTOCOL) for w in out}
+    each = {w["id"]: (pickle.dumps(w, pickle.HIGHEST_PROTOCOL), w["path"], w["agent_name"]) for w in out}  # path and name: asked hundreds of times, no copy needed
     # not kept when a file just changed (it could change again without its stat saying so), nor with one unreachable
     recent = any(s and time.time_ns() - s[0] < RACY for s in stamps)
     if not recent and len(out) == len(entries):
@@ -253,13 +299,21 @@ def workspace(wid: str) -> dict:
     one = _workspaces()[1].get(wid)
     if one is None:
         raise KeyError(wid)
-    return pickle.loads(one)
+    return pickle.loads(one[0])
+
+
+def _one(wid: str) -> tuple:
+    """(its settings pickled, its folder, its agent's name): what is asked of a workspace at every turn of a loop."""
+    one = _workspaces()[1].get(wid)
+    if one is None:
+        raise KeyError(wid)
+    return one
 
 
 def agent_name(wid: str) -> str:
     """The name of a workspace's main agent: the owner's pick, else its name ending in -y."""
     try:
-        return workspace(wid)["agent_name"]
+        return _one(wid)[2]
     except KeyError:
         return "Main"
 
@@ -334,7 +388,7 @@ def is_project(wid: str) -> bool:
 
 
 def state_dir(wid: str) -> Path:
-    return Path(workspace(wid)["path"]) / ".swim"
+    return Path(_one(wid)[1]) / ".swim"
 
 
 def add_workspace(folder: str | Path, name: str | None = None, wid: str | None = None, agent_name: str | None = None) -> dict:
@@ -397,7 +451,7 @@ def remove_workspace(wid: str) -> None:
 
 def update_workspace(wid: str, changes: dict) -> dict:
     allowed = {"name", "permission_mode", "runner", "model", "model_source", "resources", "shortcuts", "tools", "keys", "connections",
-               "accounts", "browsers", "panels", "off", "general", "people", "mail_about", "guardian", "calendars", "accountability", "agent_name", "buildhost", "under"}
+               "accounts", "browsers", "panels", "off", "general", "people", "mail_about", "guardian", "calendars", "accountability", "agent_name", "buildhost", "h2h", "h2h_since", "under"}
     if wid == "zero" and changes.get("agent_name") not in (None, "", ZERO_NAME):
         raise ValueError("Zero's agent is always Zero")
     if changes.get("agent_name") is not None:
@@ -418,6 +472,8 @@ def update_workspace(wid: str, changes: dict) -> dict:
             meta["colour"] = colour.upper() or None
         if meta["permission_mode"] not in ("", *PERMISSION_MODES):  # "" follows the global preference
             raise ValueError("unknown permission mode")
+        if meta.get("h2h") not in (None, "", "off", "drafts"):  # what its agent does toward people (h2h.py, which sets it)
+            raise ValueError("unknown H2H level")
         if meta.get("runner") not in (None, "", "claude", "codex"):  # "" follows Zero's (runners.RUNNERS)
             raise ValueError("unknown runner")
         up = meta.get("under") or ""
@@ -488,15 +544,56 @@ def _thread_path(wid: str, tid: str) -> Path:
     return state_dir(wid) / "threads" / f"{tid}.json"
 
 
+# What a turn says many times a second (the reply as it is written, what the agent is doing) is kept here, not in the
+# thread's file: writing the whole conversation twice a second made every open window read everything again. A read of
+# the thread lays it over the file (`_lay`); the pages are sent it through the pulse (`pulse.live`) and change that one
+# message. It reaches the file at the thread's next save, and at least every LIVE_SAVE seconds (a crash loses no more).
+LIVE_FIELDS = ("draft", "activity")
+LIVE_SAVE = 10.0  # seconds between two saves of what a turn says as it goes
+_LIVE: dict[tuple[str, str], dict] = {}  # (workspace, thread) -> the fields said since the file was last saved
+_LIVE_SAVED: dict[tuple[str, str], float] = {}  # (workspace, thread) -> when what it said was last saved
+_live_lock = threading.Lock()
+
+
+def _lay(wid: str, t: dict) -> dict:
+    over = _LIVE.get((wid, t.get("id", "")))
+    return {**t, **over} if over else t  # a new dict: `t` may be one kept and shared (thread_heads(shared=True))
+
+
+def live(wid: str, tid: str, **fields) -> None:
+    """Say what a running turn is doing (`draft`, `activity`), without writing the thread's file each time."""
+    key = (wid, tid)
+    with _live_lock:
+        _LIVE.setdefault(key, {}).update(fields)
+        due = time.monotonic() - _LIVE_SAVED.get(key, 0.0) >= LIVE_SAVE
+        if due:
+            _LIVE_SAVED[key] = time.monotonic()
+    if due:  # the first word of a turn, then every LIVE_SAVE seconds: a page that reads the file sees it
+        try:
+            update_thread(wid, tid)
+        except KeyError:
+            pass
+    pulse.live(wid, tid, {k: v for k, v in fields.items() if k in LIVE_FIELDS})
+
+
+def said() -> dict[tuple[str, str], dict]:
+    """What each running turn said that is not in its thread's file yet: (workspace, thread) -> those fields."""
+    with _live_lock:
+        return {k: dict(v) for k, v in _LIVE.items()}
+
+
 def get_thread(wid: str, tid: str) -> dict:
     t = read_json(_thread_path(wid, tid))
     if t is None:
         raise KeyError(tid)
-    return t
+    return _lay(wid, t)
 
 
 def save_thread(t: dict) -> None:
-    write_json(_thread_path(t["workspace"], t["id"]), t)
+    key = (t["workspace"], t["id"])
+    write_json(_thread_path(*key), t)
+    with _live_lock:  # what was said is in the file now, or was replaced by what the caller saved (the turn's end)
+        _LIVE.pop(key, None)
 
 
 def _written(p: Path) -> int:
@@ -518,7 +615,7 @@ def list_threads(wid: str) -> list[dict]:
     for p in (state_dir(wid) / "threads").glob("*.json"):
         t = read_json(p)
         if t:
-            out.append((_written(p), t))
+            out.append((_written(p), _lay(wid, t)))
     return _newest(out)
 
 
@@ -526,10 +623,18 @@ _HEADS: dict[str, tuple] = {}
 PREVIEW = 2000  # characters of the last message a head keeps: a row shows 200 of it  # a thread file's path -> (its stamp as read_json keeps it, its head, pickled)
 
 
-def thread_heads(wid: str) -> list[dict]:
+def thread_heads(wid: str, shared: bool = False) -> list[dict]:
     """The workspace's threads as a list or the rail shows them, newest first: each thread whole but its messages,
     of which only the last is kept, cut short, and `count`, how many there are. A thread grows with every message and the
-    rail asks at each refresh: copying every conversation whole to count what is unread was most of /api/state."""
+    rail asks at each refresh: copying every conversation whole to count what is unread was most of /api/state.
+    `shared` hands out the heads as kept, never to be changed."""
+    folder = state_dir(wid) / "threads"
+    # what a turn says now, over what was saved. `shared`: the heads as kept, for a caller that only counts (the rail)
+    return [_lay(wid, t) for t in kept_folder(folder, lambda: _heads(wid), shared)]
+
+
+def _heads(wid: str) -> list[dict]:
+    """Each thread file read as a head, newest first (thread_heads)."""
     out = []
     for p in (state_dir(wid) / "threads").glob("*.json"):
         key = str(p)

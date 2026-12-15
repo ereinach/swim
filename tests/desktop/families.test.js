@@ -28,7 +28,7 @@ test('Home list: a thread or a mail of today is under Today, an older one under 
   const stubs = `const isToday = (iso) => new Date(iso).toDateString() === new Date().toDateString();
     const esc = (s) => String(s), when = () => '', threadAt = (t) => t.id, archLine = (t, r) => r, agentName = () => 'Main';
     const ctxBadge = () => '', countBadge = () => '', projBadge = () => '', artBadge = () => '', threadLook = () => 'open';
-    const whyIcon = () => '', mailRow = (c) => '<i>' + c.key + '</i>', Life = { icon: () => '' };`;
+    const whyIcon = () => '', readyTag = () => '', mailRow = (c) => '<i>' + c.key + '</i>', Life = { icon: () => '' };`;
   const inboxRows = new Function(`${stubs} ${pick('threadFamilies')}; ${pick('familySections')}; ${pick('inboxRows')}; return inboxRows;`)();
   const now = new Date().toISOString(), old = '2020-01-01T10:00:00Z';
   const th = (id, updated) => ({ id, updated, title: id, from: 'Main', preview: '' });

@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
-from . import agent, agents, auth, books, calendars, calls, clock, commands, devproxy, directory, focus, history, legacy, mail, mailsort, noctambulist, permissions, quick, remote, rename, skillsync, store, tidy, weekly
+from . import agent, agents, auth, books, calendars, calls, clock, commands, devproxy, directory, focus, history, legacy, mail, mailprio, mailsort, noctambulist, permissions, quick, records, remote, rename, skillsync, store, tidy, weekly
 from .routes import ROUTERS
 from .routes.common import PORT, REPO, WEB
 
@@ -21,6 +21,17 @@ SLOW = 0.2  # seconds a route may take before the log says so
 WAITS = {"/api/browser/next"}  # routes that wait for something to happen: never slow
 # Extra Host names to accept, comma separated (the tailnet's name of this machine), or "*" for any.
 HOSTS = {*remote.LOCAL_NAMES, *filter(None, os.environ.get("SWIM_HOSTS", "").split(","))}
+
+
+def _warm() -> None:
+    """Every workspace's thread list and tasks read once, in the background, as Swim starts: the owner's first click
+    after a restart no longer waits for them (store.kept_folder keeps them from then on)."""
+    for w in store.workspaces():
+        try:
+            store.thread_heads(w["id"])
+            records.plans(w["id"])
+        except Exception:  # a workspace that cannot be read is read when asked, and says why then
+            pass
 
 
 @asynccontextmanager
@@ -35,6 +46,7 @@ async def lifespan(app: FastAPI):
     working = any(agent.running(t) for w in store.workspaces() for t in store.list_threads(w["id"]))
     if legacy.tidy(working):  # the links left at the old places, once no agent works there
         print("Renamed to Swim: the links at the old places are gone.", flush=True)
+    threading.Thread(target=_warm, daemon=True, name="warm").start()
     compacting = history.routine()  # past days, weeks, months and years of history, in a few lines each
     limits = agent.limit_routine(PORT)  # threads that carry on by themselves once a session limit resets
     later = commands.routine(PORT)  # threads sent with !!later, started when the window has room
@@ -46,6 +58,7 @@ async def lifespan(app: FastAPI):
     tidying = tidy.routine()  # each night, the threads that look finished are offered to be archived
     summing = weekly.routine()  # each person's week of exchanges, in a line or two in People
     focusing = focus.routine()  # every hour, what deserves the owner's attention in each workspace
+    ranking = mailprio.routine()  # every 10 minutes, the new mail sorted into the Inbox's panels by priority
     night = noctambulist.routine(PORT)  # each night, resolved threads archived, new sources indexed, backlog and People tidied
     sweeping = quick.routine()  # the quick bar's conversations, archived five minutes after it closes
     calendaring = calendars.routine()  # the Calendar panel's outside calendars fetched, and its rules suggested once a day
@@ -71,6 +84,8 @@ async def lifespan(app: FastAPI):
         summing.set()
     if focusing:
         focusing.set()
+    if ranking:
+        ranking.set()
     if night:
         night.set()
     if calendaring:

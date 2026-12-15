@@ -7,6 +7,8 @@
    - Firefox and its kin keep them in clear, in cookies.sqlite.
    The file is copied first: the browser holds it open.
 
+   Each profile goes into a partition of its own in each workspace ticked (profiles.js): two profiles never write in the
+   same jar, and the browser's bar shows one of them at a time (web/browserprofile.js).
    What was put is remembered (`cookiesync.json` in the app's data: per profile and workspace, each cookie's place and
    a digest of its value). A sync puts only what changed in the owner's browser since the last one, so a sign-in that
    Swim's browser renewed on its own is not undone. A workspace unticked has back out the cookies that were put there
@@ -169,11 +171,14 @@ const available = () => browsers.list({ all: true }).filter((b) => (b.kind === '
 
 /* ------------------------------------------------------------------ the server, and the workspaces' browsers */
 
-let home = '', profile = null, token = '', busy = null, kept = {};
+let home = '', profile = null, token = '', busy = null, kept = {}, last = null;
+/* What was kept before each profile had its own partition: all of them went into the workspace's own. Taken back out of it
+   at the first sync, so Swim's own profile keeps only the sign-ins made in Swim. */
+let before = null;
 const electron = () => require('electron');
 const file = () => path.join(electron().app.getPath('userData'), 'cookiesync.json');
-const save = () => { try { fs.writeFileSync(file(), JSON.stringify(kept)); } catch { /* kept at the next sync */ } };
-const ses = (wid) => electron().session.fromPartition(profile(wid));
+const save = () => { try { fs.writeFileSync(file(), JSON.stringify({ v: 2, kept })); } catch { /* kept at the next sync */ } };
+const ses = (wid, pid) => electron().session.fromPartition(profile(wid, pid));
 
 async function call(route, body) {
   const auth = token ? { Authorization: 'Bearer ' + token } : {};
@@ -183,15 +188,15 @@ async function call(route, body) {
   return r.json();
 }
 
-async function putIn(wid, cookies, was) {
+async function putIn(wid, pid, cookies, was) {
   const { put, now } = changes(cookies, was);
-  const s = ses(wid);
+  const s = ses(wid, pid);
   for (const c of put) await s.cookies.set(c).catch(() => { delete now[place(c)]; });   /* refused: tried again next time */
   return now;
 }
 
-async function takeOut(wid, was) {
-  const s = ses(wid);
+async function takeOut(wid, pid, was) {
+  const s = ses(wid, pid);
   for (const c of leftovers(await s.cookies.get({}), was)) {
     const url = `http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path || '/'}`;
     await s.cookies.remove(url, c.name).catch(() => {});
@@ -203,23 +208,27 @@ function sync(only) {
   if (busy) return busy.then(() => (only ? sync(only) : true));
   busy = (async () => {
     try {
-      const plan = (await call('/api/browsers/plan')).plan || [];
+      const plan = last = (await call('/api/browsers/plan')).plan || [];
+      if (before) {   /* once: what went into the workspaces' own partitions before, out of them */
+        for (const [id, at] of Object.entries(before)) for (const [wid, was] of Object.entries(at || {})) await takeOut(wid, '', was).catch(() => {});
+        before = null;
+      }
       for (const p of plan) {
         if (only && p.id !== only) continue;
         const mine = kept[p.id] = kept[p.id] || {};
-        for (const wid of Object.keys(mine)) if (!p.to.includes(wid)) { await takeOut(wid, mine[wid]).catch(() => {}); delete mine[wid]; }
+        for (const wid of Object.keys(mine)) if (!p.to.includes(wid)) { await takeOut(wid, p.id, mine[wid]).catch(() => {}); delete mine[wid]; }
         let cookies;
         try { cookies = await read(p.browser, p.profile); } catch (err) {
           await call(`/api/browsers/${encodeURIComponent(p.id)}/synced`, { error: err.message }).catch(() => {});
           continue;
         }
-        for (const wid of p.to) mine[wid] = await putIn(wid, cookies, mine[wid]);
+        for (const wid of p.to) mine[wid] = await putIn(wid, p.id, cookies, mine[wid]);
         save();
         await call(`/api/browsers/${encodeURIComponent(p.id)}/synced`, { count: cookies.length }).catch(() => {});
       }
       if (!only) {   /* a profile no longer synced: what it put is taken back out */
         for (const id of Object.keys(kept).filter((k) => !plan.some((p) => p.id === k))) {
-          for (const [wid, was] of Object.entries(kept[id])) await takeOut(wid, was).catch(() => {});
+          for (const [wid, was] of Object.entries(kept[id])) await takeOut(wid, id, was).catch(() => {});
           delete kept[id];
         }
       }
@@ -231,11 +240,25 @@ function sync(only) {
   return busy;
 }
 
+/* The profiles a workspace may show, as the last plan said ({ id, name, account }), or null before the first one. */
+function offered(wid) {
+  if (!last) return null;
+  return last.filter((p) => p.to.includes(wid)).map((p) => ({ id: p.id, name: p.name || p.profile, account: p.account || '', browser: p.browser }));
+}
+/* The plan read again now (the bar's menu opens): the ticks may have changed since the last sync. */
+async function refresh() {
+  try { last = (await call('/api/browsers/plan')).plan || []; } catch { /* the last one stays */ }
+  return last;
+}
+
 function start(opts) {
   ({ home, profile, token } = opts);
-  try { kept = JSON.parse(fs.readFileSync(file(), 'utf8')) || {}; } catch { kept = {}; }
+  let got = {};
+  try { got = JSON.parse(fs.readFileSync(file(), 'utf8')) || {}; } catch { got = {}; }
+  if (got.v === 2) kept = got.kept || {};
+  else { kept = {}; before = Object.keys(got).length ? got : null; }
   sync();
   setInterval(sync, EVERY);
 }
 
-module.exports = { start, sync, available, read, chromiumCookies, firefoxCookies, keyOf, decrypt, toElectron, changes, leftovers, place, digest };
+module.exports = { start, sync, offered, refresh, available, read, chromiumCookies, firefoxCookies, keyOf, decrypt, toElectron, changes, leftovers, place, digest };

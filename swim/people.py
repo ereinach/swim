@@ -85,10 +85,7 @@ def _lines(text: str) -> list[dict]:
 
 
 def _write_lines(path: Path, rows: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    tmp.replace(path)
+    store.write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     _cache.pop(str(path), None)
 
 

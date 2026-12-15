@@ -335,6 +335,21 @@ def _line(r: dict, names: dict, convs: list) -> dict:
             "caught": sum(1 for _, _, ms in convs if catches(f, ms))}
 
 
+def caught(wid: str, rid: str) -> list[dict]:
+    """The conversations a rule catches, newest first: each with its key (the conversation page's address in the
+    workspace), its subject, and its messages (who, when, a snippet), so the owner sees at a glance what the rule lets in."""
+    from . import mail
+    f = records.get(wid, "filter", rid)["fields"]
+    out = []
+    for acc, cid, ms in conversations(wid):
+        if not catches(f, ms):
+            continue
+        out.append({"key": mail.key(acc, cid), "subject": ms[-1]["subject"] or "(no subject)", "date": ms[-1]["date"],
+                    "messages": [{"from": m["from"]["name"] or m["from"]["address"], "address": m["from"]["address"],
+                                  "date": m["date"], "snippet": m.get("snippet", ""), "hit": mail.fits(f, m)} for m in ms]})
+    return sorted(out, key=lambda c: c["date"], reverse=True)
+
+
 def every() -> list[dict]:
     """Every IN rule of every workspace, Zero's made first, newest first, each with how many conversations it catches."""
     names, out = _names(), []

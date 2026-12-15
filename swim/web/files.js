@@ -65,9 +65,9 @@ function fileTabClose(wid, tid, id) {
   if (!all[k].length) delete all[k];
   fileTabsSave();
 }
-function openFile(f) {
+function openFile(f, title) {
   const { wid, tid } = fileCtx(), all = fileTabsAll(), k = `${wid}/${tid}`, id = 'f:' + f.path;
-  const name = f.path.replace(/\/+$/, '').split('/').pop() || f.path;
+  const name = title || f.path.replace(/\/+$/, '').split('/').pop() || f.path;
   let p = (all[k] || []).find((x) => x.id === id);
   if (!p) { p = { id, title: name, file: f.path, dir: f.kind === 'dir', shown: f.shown }; all[k] = [...(all[k] || []), p]; }
   p.line = f.line || null;

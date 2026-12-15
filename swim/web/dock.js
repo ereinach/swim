@@ -111,6 +111,7 @@ const QICON = {
   grip: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>',
 };
 function drawQueue() {
+  if (typeof replyDraw === 'function') replyDraw();   /* reply.js: the messages and passages the next one answers */
   const t = S.route.page === 'thread' && S.thread && S.thread.id === S.route.arg && S.thread.running ? S.thread : null;
   const q = t ? t.messages.map((m, i) => ({ m, i })).filter(({ m }) => m.pending) : [];
   const html = q.map(({ m, i }) => `<li data-i="${i}"><div class="row">
@@ -160,21 +161,22 @@ window.addEventListener('keyup', holdNow);
 window.addEventListener('blur', () => holdNow(null));
 async function say(now, branch) {
   const m = chatMode(), el = $('#say'), text = el.value.trim(), wid = S.route.wid, key = S.dkey;
-  if (!m || (!text && !F.files.length) || $('#saysend').disabled) return;
+  if (!m || (!text && !F.files.length && !(typeof rpList === 'function' && rpList().length)) || $('#saysend').disabled) return;
   if (F.files.some((f) => !f.id)) return alert('Wait for the documents to finish uploading.');
   const files = F.files.flatMap((f) => [f.id, ...(f.more || [])]);   /* an annotation is a note and its picture (annotate.js) */
   $('#saysend').disabled = true;
   try {
     if (S.route.page === 'thread' && branch) {
-      const t = await api(`/ws/${wid}/threads/${S.route.arg}/branch`, 'POST', { text, files });
+      const t = await api(`/ws/${wid}/threads/${S.route.arg}/branch`, 'POST', { text: replyWith(text), files });
+      replyClear();
       el.value = ''; grow(el); clearFiles(); keepDraft(key, '');
       NOW.held = NOW.branch = false;
       go(`#/w/${wid}/t/${t.id}`);
       guardianLook(wid);
     } else if (S.route.page === 'thread') {
       const own = S.thread && S.thread.id === S.route.arg ? S.thread : null;   /* the answers its cards hold go along (held.js) */
-      await api(`/ws/${wid}/threads/${S.route.arg}/messages`, 'POST', { text: heldWith(own, text), files, now: !!now && !!(own && own.running) });
-      heldClear(own);
+      await api(`/ws/${wid}/threads/${S.route.arg}/messages`, 'POST', { text: heldWith(own, replyWith(text)), files, now: !!now && !!(own && own.running) });
+      heldClear(own); replyClear();   /* reply.js */
       el.value = ''; grow(el); clearFiles(); keepDraft(key, '');
       await thread(false);
       guardianLook(wid);   /* guardian.js */

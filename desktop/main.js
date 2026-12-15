@@ -7,7 +7,8 @@
    and address bar and tells this file where the page goes; the page itself is a second web view
    placed on that rectangle. Each workspace has its own pane and its own profile, kept between
    launches, separate from the owner's Chrome and from the other workspaces: a sign-in stays in the
-   workspace it was made in. Zero's may be granted to others (sessions.js). Pages in the pane get
+   workspace it was made in. A workspace that ticks synced browser profiles has one more partition per profile,
+   shown one at a time (profiles.js). Zero's may be granted to others (sessions.js). Pages in the pane get
    nothing from Swim or from Electron. */
 const { app, BrowserWindow, Menu, Tray, WebContentsView, clipboard, dialog, ipcMain, powerSaveBlocker, session, shell } = require('electron');
 const fs = require('fs');
@@ -31,12 +32,23 @@ const quick = require('./quick');
 const share = require('./share');
 const mini = require('./mini');
 const windows = require('./windows');
+const profiles = require('./profiles');
 require('./legacy').move(app);   /* the sign-ins kept under the old name, moved once */
 if (process.env.SWIM_DESKTOP_DATA) app.setPath('userData', process.env.SWIM_DESKTOP_DATA);
+/* One window per profile: a second launch (the launcher in the Dock, `swim app` again) shows the one already open and
+   ends, never a second copy reading the same sign-ins. A throwaway profile (SWIM_DESKTOP_DATA) has a lock of its own. */
+if (!app.requestSingleInstanceLock()) app.exit(0);
+else app.on('second-instance', () => app.whenReady().then(open));
 
-/* A workspace's browser profile. Zero keeps the one all workspaces shared before, and the sign-ins in it. */
-function profile(wid) {
-  const name = !wid || wid === 'zero' ? 'persist:browser' : 'persist:browser-' + String(wid).replace(/[^\w-]/g, '');
+/* The profile a workspace's browser shows now: '' Swim's own, else a synced profile's id (profiles.js). */
+function active(wid) {
+  const o = cookies.offered(wid);
+  return profiles.pick(profiles.choiceOf(wid), o && o.map((p) => p.id));
+}
+/* A workspace's browser partition: the one it shows now, or the one of a given profile ('' its own). Zero's own keeps
+   the one all workspaces shared before, and the sign-ins in it. */
+function profile(wid, pid) {
+  const name = profiles.partition(wid, pid === undefined ? active(wid) : pid);
   const ses = session.fromPartition(name);
   if (!ses.swim) {   /* some sites refuse to sign in to an app that names itself: the pane presents itself as plain Chrome */
     ses.setUserAgent(CHROME);
@@ -126,26 +138,63 @@ function address(text) {
   return 'https://www.google.com/search?q=' + encodeURIComponent(text);
 }
 
+/* The favicon of the page on screen, as a data address; none when the pane went to another site since. */
+const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+const iconOf = (v) => (v.icon && v.icon.data && v.icon.site === originOf(v.webContents.getURL()) ? v.icon.data : '');
+async function favicon(ses, url) {
+  if (url.startsWith('data:')) return url.length < 200000 ? url : '';
+  try {
+    const r = await ses.fetch(url, { signal: AbortSignal.timeout(8000) });
+    const type = (r.headers.get('content-type') || '').split(';')[0].trim();
+    if (!r.ok || !/^image\//i.test(type)) return '';
+    const b = Buffer.from(await r.arrayBuffer());
+    return b.length && b.length < 150000 ? `data:${type};base64,${b.toString('base64')}` : '';
+  } catch { return ''; }
+}
+
 function pane(wid = current) {
-  const had = views.get(wid);
-  if (alive(had)) return had;
+  const had = views.get(wid), want = profile(wid);
+  if (alive(had) && had.partition === want) return had;
+  /* another profile picked (or the one shown unticked): a pane on its partition takes the place, on the same page */
+  const url = alive(had) ? had.webContents.getURL() : '';
+  const at = alive(had) && had === view && shown && had.at && !had.at.isDestroyed() ? had.at : null;
+  const bounds = at ? had.getBounds() : null;
+  if (at) detach();
   /* its page is gone (it closed itself, as a payment page may, or its window took it along): a fresh pane in its place */
   if (had) forget(had);
-  const v = new WebContentsView({ webPreferences: { partition: profile(wid), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  if (alive(had)) had.webContents.close();
+  const v = new WebContentsView({ webPreferences: { partition: want, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  v.partition = want;
+  v.pid = active(wid);
   views.set(wid, v);
   v.setBorderRadius(11);
   const wc = v.webContents;
   wc.once('destroyed', () => forget(v));
   const push = (error) => {
     if (!host() || wc.isDestroyed() || v !== view) return;
+    const o = cookies.offered(wid) || [], p = o.find((x) => x.id === v.pid);
     tell('browser:state', {
-      url: wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(),
+      wid, profiles: o.length,   /* the profile shown, and how many more it could show (web/browserprofile.js) */
+      profile: v.pid ? { id: v.pid, name: p ? p.name : v.pid, account: p ? p.account : '', browser: p ? p.browser : '' } : null,
+      url: wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(), icon: iconOf(v),
       back: wc.navigationHistory.canGoBack(), forward: wc.navigationHistory.canGoForward(),
       error: typeof error === 'string' ? error : '',
     });
   };
   for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) wc.on(ev, () => push());
   wc.on('did-fail-load', (e, code, text, url, main) => { if (main && code !== -3) push(text); });
+  /* the site's favicon, for the browser's tab: read through the pane's own session (its profile's cookies), kept as a
+     data address, so Swim's page never reaches the site itself */
+  wc.on('page-favicon-updated', (e, list) => {
+    const want = (list || []).find((u) => /^(https?|data):/i.test(u));
+    const site = originOf(wc.getURL());
+    if (!want || (v.icon && v.icon.src === want)) return;
+    favicon(wc.session, want).then((data) => {
+      if (wc.isDestroyed() || originOf(wc.getURL()) !== site) return;
+      v.icon = { src: want, site, data };
+      push();
+    });
+  });
   /* A link to a new tab opens here; a real pop-up (a sign-in window) opens as a window on the same profile. */
   wc.setWindowOpenHandler(({ url, disposition }) => {
     if (!web(url)) return { action: 'deny' };
@@ -187,7 +236,38 @@ function pane(wid = current) {
     tell('browser:active');
   });
   v.push = push;
+  if (at) { at.contentView.addChildView(v); v.at = at; view = v; shown = true; v.setBounds(bounds); }
+  if (web(url)) wc.loadURL(url).catch(() => {});
   return v;
+}
+
+/* Show another profile in a workspace's browser: '' (or 'swim') its own, else a synced profile ticked for it. Answers
+   the profile now shown, or { error } (pilot.js, the bar's menu). */
+async function useProfile(wid, pid) {
+  pid = pid === 'swim' ? '' : String(pid || '');
+  if (pid) {
+    await cookies.refresh();
+    const o = cookies.offered(wid) || [];
+    if (!o.some((p) => p.id === pid)) {
+      return { error: `No profile "${pid}" in this workspace's browser. One of: swim${o.map((p) => ', ' + p.id).join('')}.` };
+    }
+  }
+  profiles.choose(wid, pid);
+  const v = pane(wid);
+  if (v === view && v.push) v.push();
+  return { profile: v.pid || 'swim' };
+}
+/* The bar's chip: a menu of the profiles this workspace may show, the one shown ticked. */
+async function profileMenu(e, wid) {
+  wid = typeof wid === 'string' && wid ? wid : current;
+  await cookies.refresh();
+  const o = cookies.offered(wid) || [], now = active(wid);
+  const items = [{ label: 'Swim (the sign-ins made here)', type: 'radio', checked: !now, click: () => useProfile(wid, '') }, { type: 'separator' },
+    ...o.map((p) => ({ label: `${p.name}${p.account && p.account !== p.name ? ' · ' + p.account : ''}`, sublabel: p.browser, type: 'radio',
+      checked: p.id === now, click: () => useProfile(wid, p.id) }))];
+  if (!o.length) items.push({ label: 'No browser profile synced here: Preferences → Access', enabled: false });
+  Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(e.sender) });
+  return true;
 }
 
 /* The menu's lines for each browser on this computer, and a submenu of its profiles when it has several.
@@ -288,6 +368,8 @@ ipcMain.handle('sessions:look', (e) => { if (holder(e)) sessions.look(); return 
 /* Browser profiles synced (cookies.js): Access lists the owner's browsers and their profiles, and syncs one now. */
 ipcMain.handle('cookies:browsers', (e) => (holder(e) ? cookies.available() : []));
 ipcMain.handle('cookies:sync', (e, id) => (holder(e) ? cookies.sync(typeof id === 'string' ? id : undefined) : false));
+/* The bar's chip (web/browserprofile.js): the menu of the profiles a workspace's browser may show. */
+ipcMain.handle('browser:profiles', (e, wid) => (holder(e) ? profileMenu(e, wid) : false));
 /* Annotate: the owner picks a part of the page on screen; answers what it is, its picture and the console, or null. */
 ipcMain.handle('browser:pick', (e) => {
   if (!holder(e)) return null;
@@ -375,6 +457,7 @@ function dress(w, address) {
 }
 
 async function start() {
+  profiles.load(app.getPath('userData'));
   profile('zero');
   if (TOKEN) {   /* the page's own requests carry the token as the cookie the server set for a browser */
     await session.defaultSession.cookies.set({ url: HOME, name: 'swim_token', value: TOKEN, httpOnly: true,
@@ -404,7 +487,7 @@ async function start() {
   cookies.start({ home: HOME, profile, token: TOKEN });   /* the owner's browser profiles, lending their cookies to the workspaces ticked */
   /* An agent acts in a workspace's pane (pilot.js). An address it opens shows in the projector when that workspace is on screen:
      in the window whose page is in that workspace, never the one that happened to show a pane last. */
-  pilot.start({ home: HOME, token: TOKEN, pane, logs: annotate.logs,
+  pilot.start({ home: HOME, token: TOKEN, pane, logs: annotate.logs, useProfile,
     show: (wid, url) => { const w = pilot.shower(wid, spots()); if (w) w.webContents.send('browser:want', url, 'pilot'); return !!w; },   /* shown, never loaded again: the pilot loads it */
     save: (png) => { const dir = path.join(app.getPath('temp'), 'swim-shots'); fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `page-${Date.now()}.png`); fs.writeFileSync(file, png); return file; } });

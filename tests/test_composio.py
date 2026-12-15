@@ -175,8 +175,12 @@ def test_gate_asks_about_each_call_a_composio_call_runs(home, monkeypatch):
         ("mcp__composio__GMAIL_SEND_EMAIL", {"account": "work", "recipient_email": "a@b.co", "body": "Hi"})]
     assert gate.calls("Bash", {"command": "ls"}) == [("Bash", {"command": "ls"})]
     assert gate.calls(run, {"tools": "broken"}) == [(run, {"tools": "broken"})]
-    assert gate.risk(run, {"tools": [read, send]}, []) and not gate.risk(run, {"tools": [read]}, [])
-    assert gate.risk("mcp__composio__SLACK_SENDS_A_MESSAGE_TO_A_SLACK_CHANNEL", {}, [])
+    refund = {"tool_slug": "STRIPE_CREATE_REFUND", "arguments": {"charge": "ch_1"}}
+    assert gate.risk(run, {"tools": [read, refund]}, []) and not gate.risk(run, {"tools": [read]}, [])
+    # sending a mail or a message the owner asked for is not critical: only money and deletions are asked
+    assert not gate.risk(run, {"tools": [read, send]}, [])
+    assert not gate.risk("mcp__composio__SLACK_SENDS_A_MESSAGE_TO_A_SLACK_CHANNEL", {}, [])
+    assert gate.risk("mcp__composio__GMAIL_DELETE_MESSAGE", {}, [])
     assert gate.risk("mcp__composio__COMPOSIO_REMOTE_WORKBENCH", {"code": "x"}, [])
     assert not gate.risk("mcp__composio__COMPOSIO_SEARCH_TOOLS", {"queries": []}, [])
     # a connection's call is shown whole: who it writes to matters as much as the address it reads
@@ -263,7 +267,7 @@ def test_organizing_an_account_is_always_put_to_the_owner(home, monkeypatch):
     for tool in ("mcp__composio__GMAIL_FETCH_EMAILS", "mcp__composio__GMAIL_SEND_EMAIL", "mcp__swim__approve", "Bash"):
         assert not gate.organizes(tool, {"command": "rm -rf x"}), tool
 
-    # in every mode, not only Chaotic good
+    # in every mode, not only Balanced
     monkeypatch.setenv("SWIM_RISKY", "")
     assert gate._why("mcp__composio__GMAIL_ARCHIVE_EMAIL", {}, []) and not gate._why("Bash", {"command": "git push"}, [])
     hook = lambda call: subprocess.run([sys.executable, str(Path(gate.__file__)), "hook"], input=json.dumps(call),

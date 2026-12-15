@@ -92,36 +92,37 @@ function inboxRows(threads, convs = []) {
         : t.agent ? `<span style="color:${t.unread ? 'var(--ac)' : 'var(--faint)'}">${Life.icon('done', { size: 6 })}</span>` : '';
       const row = `<button class="row ${depth ? 'sub' : ''} ${t.unread ? 'unread' : ''} look-${threadLook(t)}" style="--depth:${depth}" data-go="${threadAt(t)}"${depth ? ' title="A sub-thread of the one above"' : ''}>
         <span class="from"><span class="mark">${state}</span>${t.across ? `<span class="wstag" style="--tag:${accent(t.across.colour)}" title="${esc('Kept in ' + t.across.num + ' ' + t.across.name)}">${esc(t.across.num)}</span>` : ''}<span class="nm">${esc(t.from)}</span>${ctxBadge(t.context)}${countBadge(t.messages)}${projBadge(t.projections)}${artBadge(t.artefacts)}</span>
-        <span class="text">${whyIcon(t)}<span class="title">${esc(t.title)}</span><span class="preview">${esc(t.preview.replace(/[`*#]/g, ''))}</span></span>
+        <span class="text">${whyIcon(t)}${readyTag(t.reply_ready)}<span class="title">${esc(t.title)}</span><span class="preview">${esc(t.preview.replace(/[`*#]/g, ''))}</span></span>
         <span class="cond">${meta}</span><span class="time cond">${when(t.updated)}</span></button>`;
       /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Noctambulist's countdown (archive.js) */
       return archLine(t, row);
     }).join('')}</div>`).join('')}</div>`).join('');
 }
-/* Mail's panels, Gmail's tabs, Outlook's Other and the owner's own Gmail labels (mail.panel): Primary shows the threads and the Primary mail, with the focus picked
-   from every panel; each other panel shows only its mail. The tabs show once mail falls in a panel other than
-   Primary, each with its unread count; the one picked is kept per workspace. */
-const INBOX_PANELS = [['primary', 'Primary'], ['updates', 'Updates'], ['promotions', 'Promotions'], ['social', 'Social'], ['forums', 'Forums'], ['other', 'Other']];   /* Other: Outlook's, beside its Focused inbox */
-const panelKey = (wid) => `swim.panel.${wid}`;
+/* Mail's panels, by priority (mailprio.py): Zero sorts the recent mail by what it asks of the owner now, reading their goals
+   of the week and the day and the backlog; what is older or not sorted yet is in Other. The first panel shows the threads
+   and its mail, with the focus picked from every panel; each other panel shows only its mail. Every tab shows, with its
+   unread count, Other once it holds something; the one picked is kept per workspace. */
+const INBOX_PANELS = [['urgent_important', 'Urgent & important'], ['urgent', 'Urgent'], ['important', 'Important'], ['delegate', 'Delegate'], ['info', 'Information'], ['invoices', 'Invoices'], ['other', 'Other']];
+const panelKey = (wid) => `swim.prio.${wid}`;
+const PANEL_FIRST = INBOX_PANELS[0][0];
 /* How many of a panel's conversations the Home list shows, newest first: a page more at each Show more, back to one
    page on another panel. A mailbox holds thousands: all of them were megabytes asked for and drawn at each refresh. */
 const MAIL_PAGE = 200, MAIL_SHOWN = {};
 const MAIL_Q = {};   /* the search typed, per workspace */
 const mailShown = (wid) => MAIL_SHOWN[wid] || MAIL_PAGE;
 function panelOf(wid, panels) {
-  const p = localStorage.getItem(panelKey(wid)) || 'primary';
-  return (panels || {})[p] ? p : 'primary';
+  const p = localStorage.getItem(panelKey(wid)) || PANEL_FIRST;
+  return (panels || {})[p] ? p : PANEL_FIRST;
 }
 function panelTabs(panels, on) {
-  if (!Object.keys(panels || {}).some((p) => p !== 'primary')) return '';
-  const own = Object.keys(panels).filter((p) => p.startsWith('label:')).sort().map((p) => [p, p.slice(6)]);   /* the owner's own Gmail labels */
-  return `<div class="panels" role="tablist">${[...INBOX_PANELS.filter(([p]) => p === 'primary' || panels[p]), ...own].map(([p, label]) => {
+  if (!panels || !Object.values(panels).some((p) => p.count)) return '';
+  return `<div class="panels" role="tablist">${INBOX_PANELS.filter(([p]) => p !== 'other' || (panels.other || {}).count).map(([p, label]) => {
     const n = (panels[p] || {}).unread || 0;
     return `<button role="tab" aria-selected="${p === on}" class="${p === on ? 'on' : ''}" data-panel="${esc(p)}">${esc(label)}${n ? `<span class="cond">${n}</span>` : ''}</button>`;
   }).join('')}</div>`;
 }
 function panelRows(threads, convs, on) {
-  if (on === 'primary') return inboxRows(threads, convs.filter((c) => c.panel === 'primary' || c.focus));
+  if (on === PANEL_FIRST) return inboxRows(threads, convs.filter((c) => c.panel === PANEL_FIRST || c.focus));
   return inboxRows([], convs.filter((c) => c.panel === on).map((c) => ({ ...c, focus: '' })));
 }
 /* History: the workspace's changelog, read as an overview. A past day, week, month or year shows its digest, a few lines;
@@ -166,7 +167,7 @@ async function inbox(fresh) {
   const wid = S.route.wid, arg = S.route.arg, dash = view === 'dashboard';
   const [got, mailbox] = await Promise.all([
     dash ? null : api(view === 'history' ? `/ws/${wid}/history/overview` : `/ws/${wid}/threads${view === 'archived' ? '?archived=true' : ''}`),
-    view === 'home' || view === 'archived' ? api(`/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel: localStorage.getItem(panelKey(wid)) || 'primary', limit: mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}`).catch(() => null) : null]);   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
+    view === 'home' || view === 'archived' ? api(`/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel: localStorage.getItem(panelKey(wid)) || PANEL_FIRST, limit: mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}`).catch(() => null) : null]);   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
   if (S.route.page !== 'inbox' || S.route.wid !== wid || S.route.arg !== arg) return;   /* the owner moved on while it loaded */
   if (wid === 'zero' && Array.isArray(got)) PULSE.far = [...new Set(got.filter((t) => t.across).map((t) => t.across.workspace))];   /* the projects whose changes move Zero's list (pulse.js) */
   if (fresh) {

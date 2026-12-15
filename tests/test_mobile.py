@@ -12,7 +12,7 @@ def test_the_phone_page_is_served_with_its_shell(home):
     for path in ("/m", "/m/"):
         r = c.get(path)
         assert r.status_code == 200 and "/m/mobile.js" in r.text and 'rel="manifest"' in r.text
-    for path in ("/m/mobile.js", "/m/mobile.css", "/m/manifest.json", "/m/sw.js", "/m/icon-192.png"):
+    for path in ("/m/mobile.js", "/m/mobile.css", "/m/manifest.json", "/m/sw.js", "/m/awake.js", "/m/icon-192.png"):
         assert c.get(path).status_code == 200, path
     assert c.get("/m/manifest.json").json()["start_url"] == "/m/"
     # every script the phone loads is one the web app has

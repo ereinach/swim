@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import focus, mail
+from .. import focus, h2h, mail, mailprio
 from .common import fast
 
 router = APIRouter()
@@ -29,13 +29,15 @@ def _owner(request: Request) -> None:
 
 @router.get("/api/ws/{wid}/mail")
 def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -1, q: str = ""):
-    """The Inbox's conversations, newest first, with each panel's counts and the mail's status. `panel` gives only the
-    one on screen (Primary takes the ones in focus too; one that is gone gives Primary), `limit` only that many of
+    """The Inbox's conversations, newest first, with each panel's counts and the mail's status. Its panels are Zero's
+    sort by priority (mailprio.py), and Other. `panel` gives only the one on screen (the first takes the ones in focus
+    too; one that is gone gives the first), `limit` only that many of
     them (0: the status alone), and `more` says how many are left out: Zero's mail is thousands of conversations,
     megabytes the page asked for and drew at each refresh. `q` searches every panel instead."""
-    focused, rows = focus.picked(wid), mail.inbox(wid, archived)
-    panels: dict[str, dict] = {}  # each panel's conversations and how many are unread, for its tab
-    for r in rows:
+    focused, rows, items = focus.picked(wid), mail.inbox(wid, archived), mailprio.sorted_(wid)
+    panels: dict[str, dict] = {c: {"count": 0, "unread": 0} for c in mailprio.CATS}  # each panel's count and unread, for its tab
+    for r in rows:  # the panel Zero sorted it in (mailprio.py); not sorted yet, or too old to be: Other
+        r["panel"], r["prio"] = mailprio.panel_of(r, items)
         p = panels.setdefault(r["panel"], {"count": 0, "unread": 0})
         p["count"] += 1
         p["unread"] += r["unread"]
@@ -44,10 +46,12 @@ def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -
         rows = [r for r in rows if all(w in f"{r['from']} {r['subject']} {r['snippet']}".lower() for w in words)]
         panel = ""
     elif panel:
-        panel = panel if panel in panels else "primary"
-        rows = [r for r in rows if r["panel"] == panel or (panel == "primary" and r["key"] in focused)]
+        first = mailprio.CATS[0]  # the first panel shows the threads, and the mail in focus from every panel
+        panel = panel if panel in panels else first
+        rows = [r for r in rows if r["panel"] == panel or (panel == first and r["key"] in focused)]
     shown = rows if limit < 0 else rows[:limit]
-    return fast({"conversations": [{**r, "focus": focused.get(r["key"], "")} for r in shown], "panels": panels,
+    drafts = {x["conv"]: x["thread"] for x in h2h.ready(wid)}  # the replies prepared and waiting, each in its thread
+    return fast({"conversations": [{**r, "focus": focused.get(r["key"], ""), "draft": drafts.get(r["key"], "")} for r in shown], "panels": panels,
                  "panel": panel, "more": len(rows) - len(shown), **mail.status(wid)})
 
 
@@ -84,7 +88,26 @@ def mail_file(wid: str, mk: str, n: int):
 @router.get("/api/ws/{wid}/mail/{ck}")
 def mail_conversation(wid: str, ck: str, request: Request):
     """A conversation. The owner opening it marks it read, here and on its mailbox; an agent reading it does not."""
-    return mail.conversation(wid, ck, read=not getattr(request.state, "agent", None), whole=True)
+    c = mail.conversation(wid, ck, read=not getattr(request.state, "agent", None), whole=True)
+    x = mailprio.sorted_(wid).get(ck)
+    return {**c, "prio": {"panels": mailprio.CATS, "cat": x["cat"] if x else mailprio.OTHER, "why": x.get("why", "") if x else "", "by": x.get("by", "") if x else ""}}
+
+
+class Move(BaseModel):
+    panel: str
+    text: str = ""  # the owner's words: why it goes there
+
+
+@router.post("/api/ws/{wid}/mail/{ck}/prio")
+def mail_prio(wid: str, ck: str, body: Move, request: Request):
+    """The owner moves a conversation to another panel: kept, and a lesson for Zero's next sort (mailprio.py)."""
+    _owner(request)
+    try:
+        return mailprio.move(wid, ck, body.panel, body.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except KeyError:
+        raise HTTPException(404, "no such conversation") from None
 
 
 @router.post("/api/ws/{wid}/mail/{ck}/send")

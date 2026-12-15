@@ -88,12 +88,9 @@ function accountRows(w, zero, spaces) {
 }
 /* Connecting an account: the usual apps as buttons, any other by name. In Settings it is Zero's, shared by ticks;
    in a workspace's Preferences it is that workspace's own. */
-function connectGrid() {
-  const webBtns = WEB_PICKS.map(([slug, name, url]) => `<button type="button" class="appbtn" data-webapp="${slug}" data-url="${esc(url)}" title="${DESK ? `Sign in to ${esc(name)} in Zero's browser` : 'Needs the desktop app'}">${appIcon(slug, name)}<span>${esc(name)}</span></button>`).join('');
-  return catalogGrid(S.settings, webBtns);
-}
+const webBtns = () => WEB_PICKS.map(([slug, name, url]) => `<button type="button" class="appbtn" data-webapp="${slug}" data-url="${esc(url)}" title="${DESK ? `Sign in to ${esc(name)} in Zero's browser` : 'Needs the desktop app'}">${appIcon(slug, name)}<span>${esc(name)}</span></button>`).join('');
 function connectForm(zero) {
-  return `${zero ? connectGrid() : ''}
+  return `<div class="appgrid">${PICKS.map(([slug, name]) => `<button type="button" class="appbtn" data-app="${slug}" title="Connect a ${esc(name)} account: opens its sign-in page">${appIcon(slug, name)}<span>${esc(name)}</span></button>`).join('')}${zero ? webBtns() : ''}</div>
       <form class="inline" id="addapp"><span class="appfind"><input class="field" name="app" placeholder="Another app, for example Shopify" aria-label="App" spellcheck="false" autocomplete="off" role="combobox" aria-autocomplete="list" required><div class="cmdmenu appmenu" hidden role="listbox"></div></span><input class="field" name="name" placeholder="Label (optional), for example work" aria-label="Label" autocomplete="off"><button class="pill">Connect</button><button type="button" class="outline" id="refreshapps">Refresh</button></form>`;
 }
 function appsSection(w, zero, spaces) {
@@ -104,14 +101,14 @@ function appsSection(w, zero, spaces) {
       <div class="note">The agent can act on the accounts that are ticked, and on no other: a mailbox ticked here is out of reach from every other workspace until it is ticked there too. An account connected here is this workspace's own: no other can tick it. To share one, connect it in <a href="${settingsTab('access')}">Settings</a>. A change applies from Main's next turn in each thread.</div></section>
     <section class="stack" id="wsessions" hidden></section>
     <section class="stack" id="wsignins" hidden></section>`;
-  const webs = connectGrid();
+  const webs = `<div class="appgrid">${webBtns()}</div>`;
   const body = a.key ? `<div>
       <div class="line"><span class="on">Composio user</span><span style="overflow:visible;flex-grow:2"><input class="field" id="appsuser" aria-label="Composio user id" spellcheck="false" autocomplete="off" value="${esc(a.user)}"></span></div>
       ${listed || none('No account yet. Connect one below, or press Refresh if you connected it in Composio.')}</div>
       ${connectForm(true)}`
     : `${listed ? `<div>${listed}</div>` : ''}${webs}<form class="inline" id="appskey"><input class="field" name="value" type="password" placeholder="Composio project API key, ak_…" aria-label="Composio API key" autocomplete="off" style="flex-grow:2" required><button class="pill">Save key</button></form>`;
   const note = a.key
-    ? `The buttons are Swim's own integrations: click one to add it (it asks for a key when it needs one, saved under Keys). For anything else, type its name, pick it from the services Composio supports, and press Connect: it opens the service's own sign-in page; press Refresh once you are through. A label tells two accounts of one app apart, and lists together the accounts that share it. Accounts are filed in Composio under the user above: change it only to reach accounts connected under another. To replace the key, remove <code>${APPS_KEY}</code> under Keys.`
+    ? `Click an app to connect an account: it opens the service's own sign-in page; press Refresh once you are through. To add a second account of the same app, type a label first (for example <code>work</code>), then click the app. For one not listed, type its name, pick it from the services Composio supports, and press Connect. A label tells two accounts of one app apart, and lists together the accounts that share it. Accounts are filed in Composio under the user above: change it only to reach accounts connected under another. To replace the key, remove <code>${APPS_KEY}</code> under Keys.`
     : 'Start with the API key of your Composio project, in its Settings, under API Keys: it begins with <code>ak_</code>. A key that begins with <code>ck_</code> is a Connect key, for a single MCP address, and does not work here.';
   return `<section class="stack" id="apps"><h2>Apps</h2>${body}
       <div class="note">Your accounts on outside services: a mailbox, a calendar, a Slack, a shop. They are connected once, here, through Composio. Each column is a workspace: an account is on where it is ticked. A new one is ticked in Zero, and in no other workspace until you tick it there. One connected from a workspace's own Preferences is that workspace's alone. Main never gets the key: in a thread it reaches the accounts ticked for its workspace, and no other. ${note}</div>
@@ -137,6 +134,7 @@ function accessTab(w, zero) {
   return `${appsSection(w, zero, spaces)}
     ${browsersSection(w, zero, spaces)}
     <section class="stack"><h2>Connections</h2><div>${conns || none('No connections yet.')}</div>
+      ${catalogGrid(g)}
       <form class="inline" id="addconn"><input class="field" name="name" placeholder="Name, for example Composio" aria-label="Connection name" required><input class="field" name="url" placeholder="MCP server address, https://…, or the command that starts it" aria-label="MCP server address or command" spellcheck="false" style="flex-grow:2" required>
         <select class="field" name="key" aria-label="Key to send" style="width:auto;flex:0 1 180px"><option value="">No key</option>${g.keys.map((k) => `<option>${esc(k.name)}</option>`).join('')}</select><button class="pill">Add connection</button></form>
       <div class="note">A connection is an MCP server that agents can use: an address, or a command this computer runs, like <code>npx -y resend-mcp</code>. It is off in every workspace, Zero too, until you tick it in its column. With a key, Swim sends the key's value to a server at an address as a bearer token, and to a command as an environment variable. The agent itself does not get the key.</div></section>

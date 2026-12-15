@@ -237,13 +237,11 @@ function generalPrefs(w) {
 function agentsTab(w, zero) {
   const p = S.settings.preferences;
   const models = zero ? S.models : w.models || S.models;
-  return `<section class="stack"><h2>Runner, permissions and model</h2><div>
-${zero ? `      <div class="line"><span class="on">Permissions</span><span style="overflow:visible;flex-grow:2"><select class="field" id="gperm" aria-label="Default permissions">${S.modes.map((m) => `<option value="${m}" ${m === p.permission_mode ? 'selected' : ''}>${esc(modeText(m))}</option>`).join('')}</select></span></div>
-      <div class="line"><span class="on">Runs on</span><span style="overflow:visible;flex-grow:2">${runnerSelect('grunner', p.runner || 'claude')}</span></div>
-      <div class="line"><span class="on">Model</span><span style="overflow:visible;flex-grow:2">${modelSelect('gmodel', p.model, p.model_source, S.models, DEFAULT_MODEL + ', on what Claude Code finds')}</span>` : `      <div class="line"><span class="on">Permissions</span><span style="overflow:visible;flex-grow:2"><select class="field" id="wperm" aria-label="Permissions"><option value="">From Zero: ${esc(modeText(p.permission_mode))}</option>${S.modes.map((m) => `<option value="${m}" ${m === w.permission_mode ? 'selected' : ''}>${esc(modeText(m))}</option>`).join('')}</select></span></div>
-      <div class="line"><span class="on">Runs on</span><span style="overflow:visible;flex-grow:2">${runnerSelect('wrunner', w.runner || '', p.runner || 'claude')}</span></div>
+  return `<section class="stack"><h2>How far the agent goes by itself</h2>${slidersHtml(w, zero)}</section>
+    <section class="stack"><h2>Runner and model</h2><div>
+${zero ? `      <div class="line"><span class="on">Runs on</span><span style="overflow:visible;flex-grow:2">${runnerSelect('grunner', p.runner || 'claude')}</span></div>
+      <div class="line"><span class="on">Model</span><span style="overflow:visible;flex-grow:2">${modelSelect('gmodel', p.model, p.model_source, S.models, DEFAULT_MODEL + ', on what Claude Code finds')}</span>` : `      <div class="line"><span class="on">Runs on</span><span style="overflow:visible;flex-grow:2">${runnerSelect('wrunner', w.runner || '', p.runner || 'claude')}</span></div>
       <div class="line"><span class="on">Model</span><span style="overflow:visible;flex-grow:2">${modelSelect('wmodel', w.model, w.model_source, w.models || S.models, 'From Zero: ' + modelLabel(p.model, p.model_source, w.models || S.models))}</span>`}</div></div>
-      ${MODE_NOTE}
       ${RUNNER_NOTE}
       <div class="note">${zero ? 'Zero\'s, and the default of every workspace, which can choose its own.' : 'This workspace\'s own choice, or Zero\'s.'} The models listed are the ones within reach: the Claude sign-in, and <code>ANTHROPIC_API_KEY</code> once it is saved under Access${zero ? '' : ' and ticked here, or saved as a key of this workspace'}. On the sign-in, the API key is kept from Main, so it is never billed by mistake.</div>
       ${modelNote(models)}</section>
@@ -252,14 +250,13 @@ ${zero ? `      <div class="line"><span class="on">Permissions</span><span style
     ${zero ? '' : generalPrefs(w)}`;
 }
 function bindAgents(w, zero, c) {
+  slidersWire(w, zero, c);
   if (zero) {
-    const prefs = () => guard(async () => { await api('/preferences', 'PUT', { permission_mode: $('#gperm').value, ...modelValue($('#gmodel')) }); await c.again(); });
-    $('#gperm').onchange = prefs;
+    const prefs = () => guard(async () => { await api('/preferences', 'PUT', modelValue($('#gmodel'))); await c.again(); });
     $('#gmodel').onchange = prefs;
     $('#grunner').onchange = () => guard(async () => { await api('/preferences', 'PUT', { runner: $('#grunner').value }); await c.again(); });
     return;
   }
-  $('#wperm').onchange = () => c.save({ permission_mode: $('#wperm').value });
   $('#wmodel').onchange = () => c.save(modelValue($('#wmodel')));
   $('#wrunner').onchange = () => c.save({ runner: $('#wrunner').value });
   $('#main').querySelectorAll('[data-general]').forEach((box) => { box.onchange = () => {

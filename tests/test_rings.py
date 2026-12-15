@@ -13,10 +13,10 @@ AT = lambda m: (NOW + timedelta(minutes=m)).isoformat()  # noqa: E731
 def google(slug, acc, args):
     if slug == "GOOGLECALENDAR_LIST_CALENDARS":
         return {"calendars": [{"id": "me@x", "summary": "Me", "accessRole": "owner", "primary": True, "defaultReminders": [{"method": "popup", "minutes": 10}]},
-                              {"id": "gabriel@x", "summary": "Gabriel", "accessRole": "writer"}]}  # a colleague's, followed
-    if args.get("calendarId") == "gabriel@x":  # his own meeting: on his calendar, "self" is him
-        return {"items": [{"id": "g", "summary": "Gabriel <> Patrick", "start": {"dateTime": AT(2)}, "end": {"dateTime": AT(30)},
-                           "attendees": [{"email": "gabriel@x", "self": True, "responseStatus": "accepted"}, {"email": "p@y"}]}]}
+                              {"id": "sam@x", "summary": "Sam", "accessRole": "writer"}]}  # a colleague's, followed
+    if args.get("calendarId") == "sam@x":  # his own meeting: on his calendar, "self" is him
+        return {"items": [{"id": "g", "summary": "Sam <> Patrick", "start": {"dateTime": AT(2)}, "end": {"dateTime": AT(30)},
+                           "attendees": [{"email": "sam@x", "self": True, "responseStatus": "accepted"}, {"email": "p@y"}]}]}
     me = {"email": "me@x", "self": True}
     return {"items": [
         {"id": "a", "summary": "Client call", "start": {"dateTime": AT(8)}, "end": {"dateTime": AT(38)}, "reminders": {"useDefault": True},

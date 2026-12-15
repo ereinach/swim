@@ -1,11 +1,14 @@
 /* The catalog (catalog.py): the MCP servers an agent can reach, added in a click from Settings.
    A service has routes: a remote MCP server, or a local one this computer runs. Adding one makes a connection,
-   asking first for the keys it still needs. Shown as logo buttons under Apps; Composio is only the autocomplete line beside them.
+   asking first for the keys it still needs. Shown as logo buttons under Connections. Accounts (Gmail, Calendar, Drive…) are connected through Composio, under Apps.
    Loaded before app.js, whose helpers ($, esc, api, guard) it uses. */
 'use strict';
 
 const CAT = { route: {}, open: null };
 const GOOGLE = { data: null, error: '' };  /* the owner's Google Cloud project: which APIs are enabled (googleapis.py) */  /* the route picked for each service, by id */
+/* Swim's own Google sign-in (the Cloud project strip and the Gmail, Calendar, Drive and Analytics servers) is hidden:
+   accounts are connected through Composio, under Apps. True shows it again. */
+const NATIVE_GOOGLE = false;
 const VIA = { remote: 'Remote server', local: 'Runs on this computer' };
 
 function catalogRow(s, conns) {
@@ -25,16 +28,17 @@ function catalogRow(s, conns) {
 /* Google's strip above the buttons: sign in once to read which APIs the project has enabled. */
 function googleStrip() {
   const d = GOOGLE.data;
-  if (!d || !d.client) return '';
+  if (!NATIVE_GOOGLE || !d || !d.client) return '';
   const err = GOOGLE.error ? `<div class="note" style="color:var(--adv)">${esc(GOOGLE.error)}</div>` : '';
   if (!d.connected) return `<div class="line"><span class="on">Your Google Cloud project</span><span class="mu" style="flex-grow:2">Sign in once, read only, to see which APIs it has enabled.</span><button class="pill fix" data-gconnect>Connect</button></div>${err}`;
   const other = d.other.length ? `<details class="note"><summary>${d.other.length} other enabled API${d.other.length > 1 ? 's' : ''} with no integration yet</summary>${d.other.map((x) => `<code>${esc(x.name)}</code>`).join(' ')}</details>` : '';
   return `<div class="line"><span class="on">Your Google Cloud project</span><span class="mu" style="flex-grow:2">${d.enabled.length} APIs enabled in project ${esc(d.project)}${d.read ? ' · read ' + when(d.read, true) : ''}</span><button class="fix" data-grefresh>Refresh</button><button class="fix adv" data-gdisconnect>Disconnect</button></div>${err}${other}`;
 }
-/* The native integrations as logo buttons: a click opens that service's form (route, keys, Add) under the grid. */
-function catalogGrid(g, extra) {
-  const open = g.catalog.find((s) => s.id === CAT.open), state = (GOOGLE.data && GOOGLE.data.connected && GOOGLE.data.entries) || {};
-  return `${googleStrip()}<div class="appgrid">${g.catalog.map((s) => `<button type="button" class="appbtn${s.id === CAT.open ? ' on' : ''}${state[s.id] === 'off' ? ' off' : ''}" data-catopen="${esc(s.id)}" title="${esc(state[s.id] === 'off' ? s.name + ': its API is not enabled in your Google Cloud project' : s.about)}">${appIcon(s.icon || s.id, s.name)}<span>${esc(s.name)}</span>${state[s.id] === 'off' ? '<small class="mu">API off</small>' : ''}</button>`).join('')}${extra || ''}</div>
+/* The catalog's servers as logo buttons, under Connections: a click opens that service's form (route, keys, Add) under the grid. */
+function catalogGrid(g) {
+  const list = g.catalog.filter((s) => NATIVE_GOOGLE || !s.google_api);
+  const open = list.find((s) => s.id === CAT.open), state = (NATIVE_GOOGLE && GOOGLE.data && GOOGLE.data.connected && GOOGLE.data.entries) || {};
+  return `${googleStrip()}<div class="appgrid">${list.map((s) => `<button type="button" class="appbtn${s.id === CAT.open ? ' on' : ''}${state[s.id] === 'off' ? ' off' : ''}" data-catopen="${esc(s.id)}" title="${esc(state[s.id] === 'off' ? s.name + ': its API is not enabled in your Google Cloud project' : s.about)}">${appIcon(s.icon || s.id, s.name)}<span>${esc(s.name)}</span>${state[s.id] === 'off' ? '<small class="mu">API off</small>' : ''}</button>`).join('')}</div>
     ${open ? `<div class="catalog-open">${state[open.id] === 'off' ? `<div class="note">The API for ${esc(open.name)} is not enabled in your project. <a href="https://console.cloud.google.com/apis/library/${esc(open.google_api)}?project=${esc(GOOGLE.data.project)}" target="_blank" rel="noopener">Enable it</a>, then press Refresh.</div>` : ''}${catalogRow(open, g.connections)}</div>` : ''}`;
 }
 async function googleLoad(redraw) {
@@ -43,7 +47,7 @@ async function googleLoad(redraw) {
 }
 
 function bindCatalog(again, redraw) {
-  if (!GOOGLE.data) googleLoad(redraw);
+  if (NATIVE_GOOGLE && !GOOGLE.data) googleLoad(redraw);
   const gdo = (fn) => guard(async () => { GOOGLE.error = ''; try { GOOGLE.data = await fn(); } catch (e) { GOOGLE.error = String(e.message || e); } redraw(); });
   const gc = $('#main').querySelector('[data-gconnect]');
   if (gc) gc.onclick = () => guard(async () => {

@@ -205,7 +205,9 @@ def run(wid: str, tid: str, command: str, timeout: float = 1800) -> dict:
     _target(cfg)
     t = store.get_thread(wid, tid)
     if not allowed(cfg, command):
-        why = permissions.owner_says(wid, tid, "Build machine", f"{command}\non {cfg['host']}", RISK)
+        from . import gate
+        why = permissions.owner_says(wid, tid, "Build machine", f"{command}\non {cfg['host']}", RISK,
+                                     critical=bool(gate.critical("Bash", {"command": command})))
         if why:
             return {"error": why, "refused": True}
     place = _place(wid, tid)

@@ -135,10 +135,7 @@ def _store(acc: str, data: dict) -> None:
     reading it. Under the lock."""
     _keep_bodies(data["messages"])
     p = _path(acc)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(p)
+    store.write_atomic(p, json.dumps(data, ensure_ascii=False))
     _HELD.pop(str(p), None)
     for w in {"zero", *(w["id"] for w in store.workspaces() if acc in _ticked(w))}:
         pulse.changed(w)
@@ -268,11 +265,7 @@ def _hits_save() -> None:
     with lock:
         _HITS_STATE["dirty"] = False
         p = _hits_path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps({k: [[op, want, hit] for (op, want), hit in said.items()] for k, said in list(_HITS.items()) if said}),
-                       encoding="utf-8")
-        tmp.replace(p)
+        store.write_atomic(p, json.dumps({k: [[op, want, hit] for (op, want), hit in said.items()] for k, said in list(_HITS.items()) if said}))
 
 
 def _shard(day: str) -> dict:
@@ -308,10 +301,7 @@ def _keep_bodies(ms: dict[str, dict]) -> None:
     for day, got in days.items():
         p = _bodies() / f"{day}.json"
         held_ = {**_shard(day), **got}
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps(held_, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(p)
+        store.write_atomic(p, json.dumps(held_, ensure_ascii=False))
         _SHARDS.pop(str(p), None)
         for k in got:
             if _HITS.pop(k, None):
@@ -477,6 +467,8 @@ def fetch(acc: str, app: str, now: datetime | None = None, stale: bool = False) 
         if got:
             from . import solicit  # the solicitation policy, when the owner turned it on for this account
             solicit.soon(acc, app)
+            from . import h2h  # replies prepared, in the workspaces that turned it on (their H2H slider)
+            h2h.soon(acc)
         return len(got)
     finally:
         _FETCHING.discard(acc)
@@ -644,10 +636,7 @@ def _why_save(wid: str) -> None:
     stamp, kept = _WHY[k]
     p = _dir(wid) / "why.json"
     try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps({"stamp": stamp, "why": {ck: [sig, why] for ck, (sig, why) in kept.items()}}), encoding="utf-8")
-        tmp.replace(p)
+        store.write_atomic(p, json.dumps({"stamp": stamp, "why": {ck: [sig, why] for ck, (sig, why) in kept.items()}}))
     except OSError as exc:
         print(f"[mail] {wid}: the sort was not kept: {exc}", file=sys.stderr)
 
@@ -768,13 +757,15 @@ def _ready(wid: str) -> tuple | None:
 
         def make() -> None:
             time.sleep(0.5)  # the request that asked answers first: it would share the interpreter with this
+            new = None
             try:
-                _made(wid)
+                new = _made(wid)
             except Exception as exc:
                 print(f"[mail] {wid}: the Inbox was not made: {exc}", file=sys.stderr)
             finally:
                 _MAKING.discard(wid)
-            pulse.changed(wid)
+            if not (hit and new and new[2] == hit[2]):  # made again the same: no page needs to hear of it
+                pulse.changed(wid)
         threading.Thread(target=make, daemon=True, name=f"inbox-{wid}").start()
     return hit
 
@@ -786,12 +777,14 @@ def ready(wid: str) -> list[dict] | None:
 
 
 def unread_count(wid: str, wait: bool = True) -> int:
-    """How many conversations of the Inbox's Primary panel are unread: the other panels are not counted, as in Gmail.
-    Without `wait`, the last count, made again in the background when it is out of date (0 the first time)."""
+    """How many conversations of the pressing panels (urgent and important, to delegate: mailprio.TOP) are unread: the
+    others are not counted, as Gmail counts Primary alone. Without `wait`, the last count, made again in the background
+    when it is out of date (0 the first time)."""
     if not _ticked(store.workspace(wid)):
         return 0
     hit = _made(wid) if wait else _ready(wid)
-    return hit[3] if hit else 0
+    from . import mailprio  # it reads the Inbox through this module
+    return mailprio.unread(wid, hit[2]) if hit else 0
 
 
 def _seen(wid: str) -> str:

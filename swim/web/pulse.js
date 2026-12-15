@@ -36,8 +36,21 @@ function pulseOpen() {
   if (PULSE.src || document.hidden || !window.EventSource) return;
   PULSE.src = new EventSource('/api/events');
   PULSE.src.onopen = () => pulseAsk();   /* what changed while it was closed is not known */
-  PULSE.src.onmessage = (e) => { try { pulseAsk(JSON.parse(e.data)); } catch (err) { pulseAsk(); } };
+  PULSE.src.onmessage = (e) => {
+    let ev;
+    try { ev = JSON.parse(e.data); } catch (err) { pulseAsk(); return; }
+    if (ev.live) pulseLive(ev.live);
+    if (!ev.live || ev.ws.length) pulseAsk(ev);   /* what a turn says as it goes changes that one message, nothing is read again */
+  };
   PULSE.src.onerror = () => { if (PULSE.src && PULSE.src.readyState === EventSource.CLOSED) pulseClose(); };   /* refused: it will not come back by itself */
+}
+/* What a running turn says as it goes (store.live on the server): the reply being written and what the agent does, for the
+   thread on screen, drawn from what the page holds with those fields changed, without asking the server. */
+function pulseLive(said) {
+  const t = S.thread, now = t && said[t.id];
+  if (!now || !t.running || typeof thread !== 'function') return;
+  const { ws, ...fields } = now;
+  thread(false, { ...t, ...fields }).catch(() => {});
 }
 function pulseClose() { if (PULSE.src) PULSE.src.close(); PULSE.src = null; }
 

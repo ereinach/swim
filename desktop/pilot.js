@@ -102,7 +102,7 @@ async function run(cmd, wc, opts = {}) {
 }
 
 /* Ask the server what to do, for as long as Swim runs. */
-function start({ home, token, pane, show, save, logs }) {
+function start({ home, token, pane, show, save, logs, useProfile }) {
   const auth = token ? { Authorization: 'Bearer ' + token } : {};   /* a Swim on another machine lets in its owner token */
   const call = async (route, body) => {
     const r = await fetch(home + route, body === undefined ? { headers: auth } : {
@@ -116,7 +116,16 @@ function start({ home, token, pane, show, save, logs }) {
         const cmd = await call('/api/browser/next');
         if (!cmd || !cmd.id) continue;
         let result;
-        try { result = await run(cmd, pane(cmd.wid).webContents, { home, show: (url) => show(cmd.wid, url), save, logs }); }
+        try {
+          /* `profile` on a command: the workspace's browser shows that profile first (profiles.js), for the owner too */
+          const chose = cmd.profile !== undefined && useProfile ? await useProfile(cmd.wid, cmd.profile) : null;
+          if (chose && chose.error) result = chose;
+          else {
+            const v = pane(cmd.wid);
+            result = await run(cmd, v.webContents, { home, show: (url) => show(cmd.wid, url), save, logs });
+            if (result && !result.error && !result.image) result = { ...result, profile: v.pid || 'swim' };
+          }
+        }
         catch (err) { result = { error: String((err && err.message) || err).slice(0, 300) }; }
         await call('/api/browser/done', { id: cmd.id, result });
       } catch { await pause(5000); }   /* the server is away, or an older one that has no pilot */

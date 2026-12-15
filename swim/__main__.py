@@ -23,6 +23,7 @@ def main() -> None:
     window.add_argument("--token", default=None, help="the owner token of that server (`swim token` there)")
     window.add_argument("--autostart", choices=["on", "off"], default=None, help="open the window at login (or stop doing so)")
     window.add_argument("--update", action="store_true", help="pull this checkout from its repo before opening (the login launch does)")
+    window.add_argument("--install", action="store_true", help="make Swim.app in ~/Applications: a double click updates Swim and opens it (Mac)")
     add = sub.add_parser("add", help="make a workspace from a folder")
     add.add_argument("folder")
     add.add_argument("--name")
@@ -100,6 +101,9 @@ def main() -> None:
         from . import desktop
         if args.autostart:
             print(("Swim opens at login: " if args.autostart == "on" else "Removed: ") + desktop.autostart(args.autostart == "on"))
+            return
+        if args.install:
+            print("Made " + desktop.install() + ": open it from Launchpad or Spotlight, or drag it to the Dock.")
             return
         return desktop.main(int(os.environ.get("SWIM_PORT", "4747")), args.dev, args.server, args.token, args.update)
     import uvicorn

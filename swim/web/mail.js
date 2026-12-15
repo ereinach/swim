@@ -31,9 +31,9 @@ function mailRow(c) {
   return S.route.wid === 'zero' ? `<div class="mailline">${row}<button class="icon mailoutrow" data-mailout="${esc(c.key)}" title="Filter out: keep mail like this out of Zero" aria-label="Filter out ${esc(c.subject)}">${FUNNEL_ICON}</button></div>` : row;
 }
 function mailRowButton(c) {
-  return `<button class="row mailrow ${c.unread ? 'unread' : ''}" data-go="${base()}/m/${esc(c.key)}" title="${esc(mailWhy(c.why))}">
+  return `<button class="row mailrow ${c.unread ? 'unread' : ''}" data-go="${c.draft ? `${base()}/t/${esc(c.draft)}` : `${base()}/m/${esc(c.key)}`}" title="${esc(c.draft ? 'A reply is ready: open its thread' : mailWhy(c.why) + (c.prio ? ` · ${c.prio}` : ''))}">
     <span class="from"><span class="mark">${mailIcon(c)}</span><span class="nm">${esc(c.from)}</span>${c.count > 1 ? `<span class="msgb"><span class="cond">${c.count}</span></span>` : ''}</span>
-    <span class="text"><span class="title">${esc(c.subject)}</span><span class="preview">${esc(c.snippet)}</span></span>
+    <span class="text">${readyTag(c.draft)}<span class="title">${esc(c.subject)}</span><span class="preview">${esc(c.snippet)}</span></span>
     <span class="cond">${c.focus ? esc(c.focus) : c.attachments ? 'Attachment' : ''}</span><span class="time cond">${when(c.date)}</span></button>`;
 }
 
@@ -332,6 +332,28 @@ function mailPlacedWire(c) {
   box.querySelectorAll('[data-place]').forEach((b) => { b.onclick = () => send(at.includes(b.dataset.place) ? at.filter((w) => w !== b.dataset.place) : [...at, b.dataset.place]); });
 }
 
+/* Its panel by priority (mailprio.py), with why Zero put it there, and a chip per panel: a click moves it there, with
+   the owner's words when they wrote some. Each move is a lesson for Zero's next sort. */
+function mailPrio(c) {
+  const p = c.prio;
+  if (!p || c.session) return '';
+  const name = (k) => (INBOX_PANELS.find(([x]) => x === k) || [k, k])[1];
+  const said = p.cat === 'other' ? 'Not sorted by priority yet.' : p.by === 'you' ? `You put it in ${name(p.cat)}.` : `Zero put it in ${name(p.cat)}${p.why ? `: ${p.why}` : ''}.`;
+  return `<div class="mailplaced mailprio"><div>${esc(said)}</div>
+    <div class="inline mailchips"><span class="mu">Move to</span>${p.panels.map((k) => `<button class="pill ${k === p.cat ? 'on' : ''}" data-prio="${esc(k)}" aria-pressed="${k === p.cat}">${esc(name(k))}</button>`).join('')}</div>
+    <input type="text" id="mailpriowhy" placeholder="Why, in a few words (optional): Zero learns from it" aria-label="Why it goes there"></div>`;
+}
+function mailPrioWire(c) {
+  const box = $('#main .mailprio');
+  if (!box) return;
+  box.querySelectorAll('[data-prio]').forEach((b) => {
+    b.onclick = () => guard(async () => {
+      await api(`/ws/${S.route.wid}/mail/${encodeURIComponent(c.key || S.route.arg)}/prio`, 'POST', { panel: b.dataset.prio, text: $('#mailpriowhy').value });
+      await mail(true);
+    });
+  });
+}
+
 /* A conversation, opened like a thread. The box below starts a thread with the agent about it. */
 async function mail(fresh) {
   const c = await api(`/ws/${S.route.wid}/mail/${encodeURIComponent(S.route.arg)}`);
@@ -353,6 +375,7 @@ async function mail(fresh) {
       <div class="mu with mailwith"><span class="faces">${who.slice(0, 2).map((p) => mailFace(p, 20)).join('')}</span>
         <span>${esc(names)}, ${c.messages.length} message${c.messages.length === 1 ? '' : 's'}</span>${mailActions(c, false)}</div>
       ${mailPlaced(c)}
+      ${mailPrio(c)}
       <div id="mailout"></div>
       <div class="msgs mailmsgs">${c.messages.map((m, i) => mailMessage(m, i === c.messages.length - 1, i === c.messages.length - 1)).join('')}</div>
       ${c.session ? mailDraftBar(c, last) : mailReplyBar(c)}
@@ -364,6 +387,7 @@ async function mail(fresh) {
   floatWatch($('#tbar'), $('#mailsubj'));
   if (c.session) mailDraftWire(c, last); else mailReplyWire(c);
   mailPlacedWire(c);
+  mailPrioWire(c);
   if ($('#mailoutbtn')) $('#mailoutbtn').onclick = () => mailOut($('#mailout'), c.key, () => go(base()));
   $('#main .conv').addEventListener('click', (e) => {
     if (e.target.closest('[data-mailall]')) mailAll(root);

@@ -28,7 +28,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import settings
+from . import confine, settings
 
 
 class ClaudeCode:
@@ -65,7 +65,7 @@ class ClaudeCode:
                 prompt = "Before you answer, read with the Read tool: " + ", ".join(f"./{n}" for n in names) + \
                     ". Then answer exactly in the format asked, and nothing else.\n\n" + prompt
             try:
-                done = subprocess.run(cmd, input=prompt, text=True, capture_output=True, cwd=cwd,
+                done = subprocess.run(confine.wrap(cmd, "step"), input=prompt, text=True, capture_output=True, cwd=cwd,
                                       env=_env(eff), timeout=self.timeout)
             except subprocess.TimeoutExpired:
                 raise RuntimeError(f"Claude Code did not answer within {self.timeout} seconds.") from None
@@ -119,7 +119,7 @@ class Codex:
                     ". Then answer exactly in the format asked, and nothing else.\n\n" + prompt
             cmd += ["-"]
             try:
-                done = subprocess.run(cmd, input=prompt, text=True, capture_output=True, cwd=cwd,
+                done = subprocess.run(confine.wrap(cmd, "step"), input=prompt, text=True, capture_output=True, cwd=cwd,
                                       env=_env(eff), timeout=self.timeout)
             except subprocess.TimeoutExpired:
                 raise RuntimeError(f"Codex did not answer within {self.timeout} seconds.") from None

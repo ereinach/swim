@@ -13,7 +13,7 @@ vm.createContext(page);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'swim', 'web', 'browserhome.js'), 'utf8') + '\nthis.f = { BH, homeRows, visited, history_ };', page);
 const { BH, homeRows, visited, history_ } = page.f;
 
-test('servers first, then the pages visited; typing filters both by address and title', () => {
+test('the files first, then servers, then the pages visited; typing filters both by address and title', () => {
   visited('https://chat.paloma.example/', 'Sign in');
   visited('http://localhost:5173/', 'Dev');
   visited('https://chat.paloma.example/', 'Sign in');
@@ -22,9 +22,11 @@ test('servers first, then the pages visited; typing filters both by address and 
   assert.equal(history_().find((h) => h.url.includes('paloma')).n, 1);   /* the same load said twice counts once */
   BH.servers = [{ url: 'http://localhost:5173/', label: 'Start', up: false, launch: 'pnpm dev' }];
   BH.q = '';
-  assert.deepEqual(JSON.parse(JSON.stringify(homeRows().map((r) => [r.kind, r.url]))), [['server', 'http://localhost:5173/'], ['page', 'https://chat.paloma.example/']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(homeRows().map((r) => [r.kind, r.url]))), [['files', ''], ['server', 'http://localhost:5173/'], ['page', 'https://chat.paloma.example/']]);
   BH.q = 'sign';
   assert.deepEqual(JSON.parse(JSON.stringify(homeRows().map((r) => r.url))), ['https://chat.paloma.example/']);
   BH.q = 'star';
   assert.deepEqual(JSON.parse(JSON.stringify(homeRows().map((r) => r.url))), ['http://localhost:5173/']);
+  BH.q = 'files';
+  assert.deepEqual(JSON.parse(JSON.stringify(homeRows().map((r) => r.kind))), ['files']);
 });

@@ -106,10 +106,10 @@ def test_an_agent_asks_and_only_the_owner_connects(home):  # noqa: F811
         assert c.delete("/api/ws/zero/clis/railway", headers=H).json()["connected"] is False
 
 
-def test_the_gate_asks_before_a_tool_deploys_or_destroys():
-    for cmd in ("wrangler deploy", "npx wrangler pages deploy dist", "railway up", "supabase db push", "vercel rollback"):
-        assert gate._PUBLISH.search(cmd), cmd
+def test_the_gate_asks_before_a_tool_destroys_not_before_it_deploys():
+    """Deploying is the owner's to ask for, and done when they do; destroying what a service holds is critical."""
     for cmd in ("wrangler d1 delete shop", "supabase db reset", "fly apps destroy api"):
-        assert gate._INFRA_LOSS.search(cmd), cmd
-    for cmd in ("wrangler whoami", "railway logs", "gh pr list", "supabase projects list"):
-        assert not gate._PUBLISH.search(cmd) and not gate._INFRA_LOSS.search(cmd), cmd
+        assert gate._INFRA_LOSS.search(cmd) and gate.critical("Bash", {"command": cmd}), cmd
+    for cmd in ("wrangler deploy", "npx wrangler pages deploy dist", "railway up", "supabase db push", "vercel rollback",
+                "fly deploy", "vercel deploy --prod", "wrangler whoami", "railway logs", "gh pr list", "supabase projects list"):
+        assert not gate._INFRA_LOSS.search(cmd) and not gate.risk("Bash", {"command": cmd}, []), cmd

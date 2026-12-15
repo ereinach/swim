@@ -1,0 +1,4 @@
+/* H2H (h2h.js): the mark of a reply Swim prepared and that waits to be read and sent, in the lists. */
+.readytag { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-right: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  line-height: 18px; white-space: nowrap; color: var(--ac); border: 1px solid var(--ac); vertical-align: 1px; }
+.readytag svg { flex: none; }

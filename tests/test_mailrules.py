@@ -172,6 +172,9 @@ def test_the_owner_edits_a_rule_tested_first(shared, monkeypatch):
     assert mailrules.edit(lambi, made["id"], {"on": False})["on"] is False
     every = mailrules.every()
     assert [(x["workspace"], x["zero"], x["caught"]) for x in every] == [("Lambi", True, 1)]
+    seen = mailrules.caught(lambi, made["id"])  # what the modal shows: the conversation, its message caught
+    assert len(seen) == 1 and "cinoche" in seen[0]["subject"].lower() and any(m["hit"] for m in seen[0]["messages"])
+    assert mail.conversation(lambi, seen[0]["key"], read=False)["subject"] == seen[0]["subject"]  # its page opens
     out = records.create("zero", "filter", {"title": "Shop", "conditions": [cond("domain", "noise.com")], "out": True})
     with pytest.raises(ValueError):
         mailrules.edit("zero", out["id"], {"on": False})  # Zero's OUT filters stay where they are
@@ -190,6 +193,9 @@ def test_routes_are_the_owners(shared):
         assert [x["id"] for x in c.get("/api/mail/rules").json()["rules"]] == [made["id"]]
         assert c.get("/api/mail/rules", headers=zeros).status_code == 200
         assert c.get("/api/mail/rules", headers=mine).status_code == 403
+        assert len(c.get(f"/api/mail/rules/{lambi}/{made['id']}/caught").json()["conversations"]) == 1
+        assert c.get(f"/api/mail/rules/{lambi}/{made['id']}/caught", headers=mine).status_code == 403
+        assert c.get(f"/api/mail/rules/{lambi}/nope/caught").status_code == 404
         assert c.post("/api/mail/rules/seen", headers=zeros).status_code == 403
         assert c.post(f"/api/mail/rules/{lambi}/{made['id']}", json={"on": False}, headers=zeros).status_code == 403
         r = c.post(f"/api/mail/rules/{lambi}/{made['id']}", json={"conditions": [cond("domain", "noise.com")]}, headers=H)

@@ -37,7 +37,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import deps, permissions, legacy, store
+from . import confine, deps, permissions, legacy, store
 
 TAIL = 64_000  # bytes of output sent to the web app
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
@@ -171,7 +171,7 @@ def start(wid: str, command: str = "", tid: str | None = None, name: str | None 
         env = legacy.old_env({**_env(), "SWIM_FOLDER": store.workspace(wid)["path"]})  # buttons saved with the old names
         path.with_suffix(".log").touch()
         os.mkfifo(path.with_suffix(".in"), 0o600)
-        proc = subprocess.Popen([sys.executable, str(HOST), str(path.with_suffix("")), *argv], cwd=cwd,
+        proc = subprocess.Popen(confine.wrap([sys.executable, str(HOST), str(path.with_suffix("")), *argv], f"{wid} {term_id}"), cwd=cwd,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 start_new_session=True, env=env)
         _procs[term_id] = proc
@@ -276,7 +276,9 @@ def agent_types(wid: str, tid: str, term_id: str, data: str) -> dict:
     if not term["running"]:
         raise ValueError("This terminal has ended.")
     shown = data if len(data) < 500 else data[:500] + "…"
-    why = permissions.owner_says(wid, tid, "Terminal", f"Type in {term['name']} ({term_id}):\n{shown}", TYPE_RISK)
+    from . import gate  # what is typed is held to the floor of the agents' own commands
+    why = permissions.owner_says(wid, tid, "Terminal", f"Type in {term['name']} ({term_id}):\n{shown}", TYPE_RISK,
+                                 critical=bool(gate.critical("Bash", {"command": data})))
     if why:
         return {"error": why, "refused": True}
     send(wid, term_id, data)

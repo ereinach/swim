@@ -15,11 +15,12 @@ body.resizing iframe { pointer-events: none; }
 #projbar button, #projacts a { flex: 0 0 auto; min-height: 32px; padding: 0 10px; border-radius: 8px; display: flex; align-items: center; color: var(--mu); white-space: nowrap; }
 #projtabs button { max-width: 200px; gap: 7px; }
 #projtabs button svg { flex: 0 0 auto; }
+#projtabs button img.fav { flex: 0 0 auto; width: 14px; height: 14px; object-fit: contain; border-radius: 3px; }   /* the site's favicon, on the browser's tab */
 #projtabs button .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #projacts a { text-decoration: none; }
 #projbar button:hover, #projacts a:hover { background: var(--tint); color: var(--fg); }
 #projbar #projexpose.old { opacity: .45; }   /* the window's own code is from before Expose: a click says so */
-#projtabs button.on { color: var(--fg); font-weight: 500; background: var(--tint); }
+#projtabs button.on { color: var(--fg); font-weight: 600; background: var(--tint); box-shadow: inset 0 -2px 0 var(--ac); }   /* the tab on screen: tinted, underlined in the accent */
 #projtabs button.fresh .nm::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--ac); vertical-align: middle; }   /* projected while the owner was at work elsewhere */
 #projtabs button .x { flex: 0 0 auto; width: 18px; height: 18px; margin-right: -4px; border-radius: 5px; display: grid; place-items: center; font-size: 14px; line-height: 1; color: var(--mu); opacity: 0; }
 #projtabs button:hover .x, #projtabs button.on .x, #projtabs button:focus-visible .x { opacity: 1; }

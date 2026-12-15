@@ -445,6 +445,19 @@ function marksOf(wid) {
   return B.marks[wid] || [];
 }
 /* The bookmark a tab's content is saved as (its file's name in the knowledge base), or ''. p: the tab's projection, none for the browser. */
+/* The browser's tab shows the site's favicon (desktop/main.js reads it, as a data address), else the globe. */
+/* The browser's tab is named as the others are: after what it shows, the page's title, else its host; a new tab when empty. */
+function browserName() {
+  const s = B.state || {}, url = s.url && s.url !== 'about:blank' ? s.url : '';
+  if (!url) return 'New tab';
+  if (s.title && s.title !== url) return s.title;
+  try { return new URL(url).host || url; } catch { return url; }
+}
+function browserIcon() {
+  const i = B.state && B.state.icon;
+  return /^data:image\//.test(i || '') && B.state.url && B.state.url !== 'about:blank' ? `<img class="fav" src="${esc(i)}" alt="">` : PIC.browser;
+}
+
 function tabMarked(p) {
   const all = marksOf(S.route.wid || 'zero');
   const url = p ? p.url : browserAt(), file = p && (projLocal(p) ? p.file : p.source);
@@ -491,7 +504,7 @@ function projector() {
   if (typeof AN === 'object' && AN.on && AN.where !== (c ? c.p.id : '')) return annotateOff();   /* another tab: annotate.js draws again */
   const r = (id, what) => `<span class="x r" data-refresh="${esc(id)}" role="button" aria-label="Refresh ${esc(what)}" title="Refresh">${PIC.refresh}</span>`;   /* shown on hover */
   const x = (id, what) => r(id, what) + `<span class="x" data-close="${esc(id)}" role="button" aria-label="Close ${esc(what)}" title="Close tab">×</span>`;
-  const tabs = (DESK && (!B.noBrowser || !c) ? `<button role="tab" class="${c ? '' : 'on'}" aria-selected="${!c}" data-proj="">${PIC.browser}<span class="nm">Browser</span>${tabMark(null)}${x('', 'the browser')}</button>` : '')
+  const tabs = (DESK && (!B.noBrowser || !c) ? `<button role="tab" class="${c ? '' : 'on'}" aria-selected="${!c}" data-proj="" title="${esc(browserName())}">${browserIcon()}<span class="nm">${esc(browserName())}</span>${tabMark(null)}${x('', 'the browser')}</button>` : '')
     + [...(c && !c.p.none && !list.includes(c.p) ? [c.p] : []), ...list].map((p) => `<button role="tab" class="${shows(p) ? 'on' : B.fresh.has(p.id) ? 'fresh' : ''}" aria-selected="${shows(p)}" data-proj="${esc(p.id)}" title="${esc(p.title)}${B.fresh.has(p.id) ? ' (new)' : ''}">${PIC[kindOf(p)]}<span class="nm">${esc(p.title)}</span>${tabMark(p)}${isArtefact(p, t) ? `${r(p.id, p.title)}<span class="x pin" data-unpin="${esc(p.id)}" role="button" aria-label="Unpin ${esc(p.title)}" title="An artefact of this thread. Click to unpin it">${PIC.pin}</span>` : x(p.id, p.title)}</button>`).join('')
     + (DESK ? `<button id="projnew" aria-label="New browser tab" title="New tab (Cmd+T)">${pic('<path d="M12 5v14M5 12h14"/>')}</button>` : '');
   const held = !!projHeld();
@@ -605,6 +618,7 @@ function initProjector() {
     $('#browsernote').hidden = !s.error || !!B.cur;
     $('#browsernote').textContent = s.error ? `This page did not load: ${s.error}.` : '';
     if (typeof lockSync === 'function') lockSync();   /* the lock speaks of the site on screen (lock.js) */
+    if (typeof profileDraw === 'function') profileDraw(s);   /* and the chip of the profile it shows (browserprofile.js) */
     if (B.open && !B.cur) projector();   /* and so does the pin */
   });
   new ResizeObserver(() => { if (B.open && !B.cur) DESK.browser.bounds(browserRect()); }).observe($('#browserview'));
@@ -619,6 +633,7 @@ function initProjector() {
   $('#browserbar').onsubmit = (e) => { e.preventDefault(); browserGo($('#browserurl').value); };
   $('#browserbar').onclick = (e) => { const b = e.target.closest('button[data-b]'); if (b) DESK.browser[b.dataset.b](); };
   if (typeof lockBind === 'function') lockBind();
+  if (typeof profileBind === 'function') profileBind();
   $('#browserurl').onfocus = () => $('#browserurl').select();
   if (typeof initBrowserHome === 'function') initBrowserHome();
 }

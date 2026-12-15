@@ -94,7 +94,7 @@ def command(job: dict) -> tuple[list[str], dict]:
     """The command line of one turn, and the environment it adds (the MCP servers' keys)."""
     mode = job["mode"]
     cmd = [job["program"], "exec", "--json", "--skip-git-repo-check", "-C", job["cwd"]]
-    if mode == "evil":  # Chaotic evil: no sandbox and nothing asked, as with Claude Code
+    if mode == "evil":  # Free: no sandbox and nothing asked, as with Claude Code
         cmd += ["--dangerously-bypass-approvals-and-sandbox"]
     else:
         sandbox = SANDBOX.get(mode, "workspace-write")

@@ -213,7 +213,7 @@ class Event(Linked):
 class Habit(Linked):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     when: Literal["thread.started", "thread.replied", "turn.ended", "thread.merged", "thread.archived",
-                  "branch.pushed", "task.created", "task.done", "task.blocked", "event.due", "command.run"]
+                  "branch.pushed", "task.created", "task.done", "task.blocked", "event.due", "command.run", "mail.waiting"]
     match: str = ""  # a pattern searched in the action's text (the command, the title); empty: every time
     do: Literal["run", "remind", "ask", "tell"]
     what: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]  # the command, or the instruction
@@ -500,7 +500,7 @@ def find(wid: str, kind: str, **where) -> list[dict]:
     """The workspace's records of one type, oldest first. `where` keeps those whose fields match."""
     _model(kind)
     folder = store.state_dir(wid) / "records" / kind
-    found = [_whole(store.read_json(p)) for p in folder.glob("*.json")] if folder.is_dir() else []
+    found = store.kept_folder(folder, lambda: [_whole(r) for r in map(store.read_json, folder.glob("*.json")) if r])
     return sorted((r for r in found if all(r["fields"].get(k) == v for k, v in where.items())), key=lambda r: r["id"])
 
 

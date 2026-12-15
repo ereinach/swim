@@ -86,3 +86,5 @@
 .mailline .mailoutrow:hover { color: var(--fg); background: var(--tint); }
 .mailline:hover .mailoutrow, .mailline:focus-within .mailoutrow { display: flex; align-items: center; justify-content: center; }
 .mailline:hover .mailrow .time, .mailline:focus-within .mailrow .time { visibility: hidden; }
+/* Its panel by priority, and Move to (mailPrio) */
+.mailprio input { min-height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; }

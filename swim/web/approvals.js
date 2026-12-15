@@ -8,7 +8,7 @@ function approval(a, _, all = []) {
   const spoken = a.word ? `<div class="note">In the voice session, saying <b>${esc(a.word)}</b> accepts it once.</div>` : '';   /* voice.js */
   const others = all.filter((x) => x.tool === a.tool && x.id !== a.id).length;
   const b = (answer, label, cls = '') => `<button class="${cls}" data-approve="${answer}" data-aid="${esc(a.id)}">${label}</button>`;
-  /* A call that cannot be taken back (Chaotic good, or deleting production data in Chaotic neutral) is accepted one at a time. */
+  /* A call that cannot be taken back (Balanced, or deleting production data in Broad) is accepted one at a time. */
   if (a.risk) return `<div class="approval risky" role="group" aria-label="${esc(agentName())} asks for your approval">
     <div class="on">${esc(agentName())} wants to use ${esc(a.tool)}. ${esc(a.risk)}</div>
     ${a.what ? `<pre><code>${esc(a.what)}</code></pre>` : ''}

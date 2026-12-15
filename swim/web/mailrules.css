@@ -4,3 +4,21 @@
 .mrline { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .mrline > span:first-child, .mrline > div { min-width: 0; white-space: normal; }
 .mrline code { font-size: 12px; }
+/* What a rule caught: a link to the modal that shows that mail (mrShow). */
+.mrcaught { all: unset; cursor: pointer; color: var(--mu); text-decoration: underline dotted; text-underline-offset: 3px; }
+.mrcaught:hover, .mrcaught:focus-visible { color: var(--fg); text-decoration-style: solid; }
+#mrmodal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#mrmodal .mailsheet { gap: 14px; }
+.mrconvs { display: flex; flex-direction: column; gap: 10px; }
+.mrconv { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px;
+  color: inherit; text-decoration: none; font-size: 13px; }
+.mrconv:hover { background: var(--tint); }
+.mrsubj { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.mrsubj b { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrsubj .mu { flex: 0 0 auto; font-size: 12px; }
+.mrmsg { display: flex; gap: 8px; min-width: 0; padding-left: 8px; border-left: 2px solid transparent; }
+.mrmsg.hit { border-left-color: var(--ac); }
+.mrmsg .mrfrom { flex: 0 0 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrmsg .mu { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrmore { font-size: 12px; padding-left: 10px; }

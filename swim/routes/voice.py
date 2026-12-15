@@ -7,7 +7,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import habits, store, voice
+from .. import habits, store, voice, voiceapps
 from .threads import _send
 
 router = APIRouter()
@@ -35,6 +35,30 @@ class Ref(BaseModel):
 
 class Page(BaseModel):
     url: str
+
+
+class Span(BaseModel):
+    start: str = ""  # the first day, YYYY-MM-DD: today when empty
+    days: int = 1
+
+
+class Edit(BaseModel):
+    do: str
+    event: str = ""
+    title: str = ""
+    start: str = ""
+    end: str = ""
+    calendar: str = ""
+    notify: bool = False
+
+
+class Find(BaseModel):
+    query: str = ""
+    days: int = voiceapps.MAIL_DAYS
+
+
+class Key(BaseModel):
+    key: str
 
 
 class Heard(BaseModel):
@@ -134,6 +158,42 @@ def voice_thread(wid: str, body: Ref):
     """read_thread: the last messages of a thread the voice names, within what this workspace sees."""
     store.workspace(wid)
     return voice.read_thread(wid, body.ref)
+
+
+@router.post("/api/ws/{wid}/voice/calendar")
+def voice_calendar(wid: str, body: Span, request: Request):
+    """calendar: the owner's events of a span, read from Google now (voiceapps.py). The owner's page asks, never an agent."""
+    _owner(request)
+    try:
+        return voiceapps.calendar(wid, body.start, body.days)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+
+@router.post("/api/ws/{wid}/threads/{tid}/voice/calendar")
+def voice_calendar_edit(wid: str, tid: str, body: Edit, request: Request):
+    """calendar_edit: what will change and its word. Nothing is done until the owner says it (voice_heard)."""
+    _owner(request)
+    try:
+        return voiceapps.calendar_edit(wid, tid, body.do, body.event, body.title, body.start, body.end, body.calendar, body.notify)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+
+@router.post("/api/ws/{wid}/voice/mail")
+def voice_mail(wid: str, body: Find, request: Request):
+    """find_mail: the conversations Swim holds that hold the words. Read only."""
+    _owner(request)
+    store.workspace(wid)
+    return voiceapps.find_mail(wid, body.query, body.days)
+
+
+@router.post("/api/ws/{wid}/voice/mail/read")
+def voice_mail_read(wid: str, body: Key, request: Request):
+    """read_mail: one conversation, from what Swim holds. Nothing is marked read."""
+    _owner(request)
+    store.workspace(wid)
+    return voiceapps.read_mail(wid, body.key)
 
 
 @router.post("/api/ws/{wid}/threads/{tid}/voice/approvals/{aid}")

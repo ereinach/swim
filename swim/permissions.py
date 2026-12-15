@@ -20,7 +20,8 @@ on the thread and waits. The owner answers with one of five buttons:
 Claude Code only asks for what its permission mode does not already let through: with
 "acceptEdits", reading and editing inside the thread's folder never comes here.
 
-A risky call (one the gate says cannot be taken back, in the "Chaotic good" mode) is always
+A risky call (one the gate puts on its floor: `gate.risk` in "Balanced", `gate.critical` in "Broad" and in a turn sent
+with `!!go`) is always
 put to the owner, even for a tool that is always accepted or accepted for the session, and
 can only be accepted once: "always" and "session" count as "once" for it, and accepting
 the same tool for good never settles a risky request waiting beside it.
@@ -200,9 +201,13 @@ def poll(wid: str, tid: str, aid: str) -> dict:
         return {"decision": approval["decision"], "message": approval.get("message", "")}
 
 
-def owner_says(wid: str, tid: str, tool: str, what: str, risk: str, patience: float = 600) -> str:
+def owner_says(wid: str, tid: str, tool: str, what: str, risk: str, patience: float = 600, critical: bool = False) -> str:
     """Put one risky step to the owner in the thread, whatever the preferences, and wait for their answer.
-    Returns "" once they allow it, or why not. The browser's final clicks and typing in a shell come here."""
+    Returns "" once they allow it, or why not. The browser's final clicks and typing in a shell come here.
+    In a turn the owner sent with `!!go` (`go` on the thread, agent.start) it goes through, unless it is `critical`:
+    a payment, or deleting production data (gate.critical)."""
+    if not critical and store.get_thread(wid, tid).get("go"):
+        return ""
     got = request(wid, tid, tool, {"command": what}, risk)
     end = time.time() + patience
     while got["decision"] == "wait" and time.time() < end:

@@ -70,9 +70,10 @@ function draw() {
   fit();
 }
 /* Read the conversation and draw what changed. The renderers call it once an answer is sent. */
-async function thread(fresh) {
+async function thread(fresh, given) {   /* given: the thread as the page holds it, changed by what its turn said (pulse.js) */
   if (!Q.t) return draw();
-  const t = await api(`/ws/zero/threads/${Q.t.id}`);
+  if (given && given.id !== Q.t.id) return;
+  const t = given || await api(`/ws/zero/threads/${Q.t.id}`);
   if (!Q.t || t.id !== Q.t.id) return;
   Q.t = S.thread = t;
   if (fresh) S.last = '';

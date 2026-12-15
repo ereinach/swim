@@ -12,7 +12,11 @@ def test_a_profile_is_ticked_where_it_is_added_and_goes_where_ticked(home):
     assert store.workspace(a)["browsers"] == [p["id"]] and not store.workspace(b).get("browsers")
     access.grant(b, "browser", [p["id"]], True)
     assert access.table()["browsers"][p["id"]] == {"on": [a, b], "locked": {}}
-    assert cookiesync.plan() == [{"id": p["id"], "browser": "Chrome", "profile": "Profile 1", "to": [a, b]}]
+    assert cookiesync.plan() == [{"id": p["id"], "browser": "Chrome", "profile": "Profile 1", "name": "Work",
+                                  "account": "me@x.example", "to": [a, b]}]
+    from swim import pilot
+    assert "`chrome-profile-1` (Work, me@x.example)" in pilot.prompt(a) and "`swim`" in pilot.prompt(a)
+    assert "profile" not in pilot.prompt("zero")  # nothing ticked there: not said
 
     cookiesync.add("Chrome", "Profile 1", "Work again", "", "zero")  # added again: same id, same ticks
     assert len(cookiesync.profiles()) == 1 and not store.workspace("zero").get("browsers")

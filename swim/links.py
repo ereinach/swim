@@ -278,10 +278,7 @@ def _kept(wid: str) -> dict:
 def _save(wid: str) -> None:
     """Out of git, and quietly: no page is told (a lookup is a read, and a page refreshes on what it is told)."""
     p = store.state_dir(wid) / "runs" / "links.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(_CACHE[wid], ensure_ascii=False), encoding="utf-8")
-    tmp.replace(p)
+    store.write_atomic(p, json.dumps(_CACHE[wid], ensure_ascii=False))
 
 
 def _read(p: Path, kind: str):

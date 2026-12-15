@@ -4,6 +4,8 @@
    - the workspace's servers (swim/urls.py): the addresses they answer on, or did, each with Play when it needs its
      launch button started first; once started, the page opens when it answers;
    - the pages visited in this workspace's browser, kept in this browser (localStorage), each with a × to forget it.
+   Above them (typing "files" finds it too), the workspace's files: its folder (the thread's copy in a thread) opened in the
+   projector's explorer (files.js).
    Typing filters both; the arrows pick one, Enter opens it (or what was typed). The pane is a view drawn above the page,
    so it is put away while the home shows (`#projector.home` is one of projector.js's COVERS).
    This file loads before core.js: nothing at load time uses its helpers. */
@@ -62,12 +64,17 @@ function homeRows() {
   const known = new Set(servers.map((s) => s.url));
   const hist = history_().filter((h) => !known.has(h.url) && has(h.url, h.title))
     .sort((a, b) => (q ? (b.n || 0) - (a.n || 0) : 0) || b.at - a.at).slice(0, q ? 8 : 12).map((h) => ({ kind: 'page', ...h }));
-  return [...servers, ...hist];
+  const files = has('Browse files', 'folder', 'explorer') ? [{ kind: 'files', url: '' }] : [];
+  return [...files, ...servers, ...hist];
 }
 const play = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>';
 function homeRow(r, i) {
   const on = i === BH.pick ? ' on' : '';
   const host = r.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  if (r.kind === 'files') {
+    const where = shownThread() ? "this thread's copy of the folder" : 'the workspace folder';
+    return `<li class="bhrow${on}" data-files="1" data-i="${i}"><span class="bhfav">${PIC.folder}</span><span class="bhname">Browse files</span><span class="bhsub mu">${esc(where)}</span></li>`;
+  }
   if (r.kind === 'server') {
     const starting = !!BH.starting[r.url];
     const state = r.up ? '<span class="bhdot up" title="Answering"></span>' : `<span class="bhdot" title="${starting ? 'Starting' : 'Not running'}"></span>`;
@@ -84,12 +91,23 @@ function homeDraw() {
   const rows = BH.rows = homeRows();
   if (BH.pick >= rows.length) BH.pick = rows.length - 1;
   const servers = rows.map((r, i) => [r, i]).filter(([r]) => r.kind === 'server'), pages = rows.map((r, i) => [r, i]).filter(([r]) => r.kind === 'page');
-  const typed = BH.q.trim();
+  const typed = BH.q.trim(), files = rows.map((r, i) => [r, i]).filter(([r]) => r.kind === 'files');
   $('#browserhome').innerHTML = `<div class="bhcol">
+    ${files.length ? `<h3>Files</h3><ul>${files.map(([r, i]) => homeRow(r, i)).join('')}</ul>` : ''}
     ${servers.length ? `<h3>Servers in this workspace</h3><ul>${servers.map(([r, i]) => homeRow(r, i)).join('')}</ul>` : typed ? '' : '<h3>Servers in this workspace</h3><p class="mu bhnone">None yet. An address a launch button\'s server prints when it starts shows here.</p>'}
     ${pages.length ? `<h3>${typed ? 'Visited' : 'Recent'}</h3><ul>${pages.map(([r, i]) => homeRow(r, i)).join('')}</ul>` : ''}
     ${typed && !rows.length ? `<p class="mu bhnone">Enter opens ${esc(typed)}</p>` : ''}
   </div>`;
+}
+/* The workspace's folder (the thread's copy in a thread) in the projector's explorer, a tab named after the workspace. */
+async function homeFiles() {
+  const wid = S.route.wid || 'zero', tid = shownThread() ? shownThread().id : '';
+  try {
+    const f = (await api(`/ws/${wid}/files/which`, 'POST', { thread: tid, paths: ['.'] }))['.'];
+    if (!f) return alert('This workspace has no folder to browse.');
+    openFile(f, ws() ? ws().name : '');
+    $('#browserurl').blur();
+  } catch (err) { alert(`The files could not open: ${err.message}`); }
 }
 function homeGo(url) {
   $('#browserurl').value = url;
@@ -126,6 +144,7 @@ function initBrowserHome() {
     } else if (e.key === 'Enter' && BH.pick >= 0 && BH.rows[BH.pick]) {
       e.preventDefault();
       const r = BH.rows[BH.pick];
+      if (r.kind === 'files') return homeFiles();
       if (r.kind === 'server' && !r.up && r.launch) return homeStart(r.url);
       homeGo(r.url);
     } else if (e.key === 'Escape') { e.preventDefault(); bar.value = blankPage() ? '' : B.state.url || ''; bar.blur(); }
@@ -137,6 +156,7 @@ function initBrowserHome() {
     if (x) return forget(x.dataset.forget);
     const p = e.target.closest('[data-play]');
     if (p) return homeStart(p.dataset.play);
+    if (e.target.closest('[data-files]')) return homeFiles();
     const row = e.target.closest('[data-url]');
     if (!row) return;
     const r = BH.rows[+row.dataset.i];

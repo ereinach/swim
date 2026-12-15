@@ -78,7 +78,27 @@ The Gemini API docs moved: `ai.google.dev/gemini-api/docs/…` now redirects to 
 - `briefing(since)`: what is going on now (briefing.py): from Zero (the phone's Home, the quick bar) every workspace's, elsewhere its own (`voice.reach`). The same briefing, of the last 24 hours, is in the instructions when the session opens, so "what is waiting on me?" is answered at once.
 - `read_thread(ref)`: the last messages of a thread the briefing names (`swim:thread/<ws>/<id>`, or words of its title), within what the workspace sees.
 - `show(projection)`: puts a projection on the projector.
-- `answer_approval(id, decision)`: records the owner's spoken yes or no.
+- `calendar(start, days)`: the owner's events of a span (today when not said, 14 days at most), read from Google now
+  through the calendars the workspace takes (`voiceapps.calendar`, on `calendars.live`), every account in parallel. The
+  same event seen through several accounts or calendars is one (by its iCal id and start), the owner's own copy first;
+  each says which calendar it is on: "your @work calendar", or "Sam (shared with you, not yours)". Swim's own
+  events of the owner's are there too. Local times. "What is my day?" without a turn of the agent's.
+- `calendar_edit(do, event, title, start, end, calendar, notify)`: create, move, rename or cancel one event. Nothing
+  is done: Swim checks it now (the calendar writable and on here, the times), answers exactly what will change ("Move
+  \"Standup\" on your @work calendar: from Tue Dec 15, 14:00 to 15:00 to Tue Dec 15, 16:00 to 17:00. Sam will not be
+  told.") and a fun word. The voice model says both; the owner's word does it (below, Spoken approvals), on Google at
+  once (`calendars.create`, `change`, `delete`, as the panel does). Guests are told only when the owner asks. A new
+  event goes on the calendar the owner names (an account's label or a calendar's name); asked again when several fit.
+- `find_mail(query, days)`, `read_mail(key)`: the owner's mail, from what Swim holds of the mailboxes the workspace
+  ticks (mail.py's cache: no call to the mailbox, so it is as fresh as the last fetch, `as_of`). Every word of the query
+  in the sender, the recipients, the subject or the text; newest first, one line per conversation; then one read, its
+  last messages cut short. Read only: nothing sent, archived, labelled or marked read. Zero reads all its mailboxes;
+  another workspace only what its Inbox shows.
+- `answer_approval(id)`: the owner answered an approval, or a calendar edit (an id `cal-…`), out loud.
+
+Direct tools are fast, and the voice model, not the agent, decides what to read. That is the trade: a quick look is
+the voice's; anything to think about, keep or act on beyond one calendar edit (answer a mail, plan a week) goes to the
+agent with `ask_agent`.
 
 ## Agents by their names
 
@@ -128,6 +148,9 @@ it must not cut in, and must not be lost. (Research: `research/voice/follow-up-q
 - Swim checks the word, not the voice model: it must appear in the transcript of the **owner's** speech
   (the session transcribes what comes in), after the question. The voice model only passes the approval's id.
 - No word, or "no": the approval stays as a card for later.
+- A calendar edit (`calendar_edit`) is put the same way: its word, checked in the owner's transcript after the voice
+  model got it. It is kept in the server's memory ten minutes (`voiceapps._plans`), for its thread only; no word,
+  and nothing changes. It never becomes a card: asked again, it is made again.
 
 ## The pill
 
@@ -165,13 +188,25 @@ it must not cut in, and must not be lost. (Research: `research/voice/follow-up-q
   with it) and is answered with the agent's reply, `WHEN_IDLE`, when the queue gives it; its other replies and the
   other follow-ups (through the queue), the approvals and, every 20 seconds at most, what the agent is at, are told
   to the voice model as text starting with `[Swim]`. `look_up` is a plain word
-  search (`voice.look_up`). `show` opens a projection by its title. `answer_approval` sends the owner's transcript
+  search (`voice.look_up`). `calendar`, `find_mail` and `read_mail` ask the server (`…/voice/calendar`, `…/voice/mail`,
+  `…/voice/mail/read`, the owner's only), `calendar_edit` too (`…/threads/<tid>/voice/calendar`), and the page notes
+  where the owner's words start after it, as for an approval. `show` opens a projection by its title. `answer_approval` sends the owner's transcript
   since the question to `…/voice/approvals/<id>`, where Swim looks for the word (`voice.heard`).
 - **Audio**: the microphone with echo cancellation (so the owner can cut it off over speakers), taken down to 16 kHz
   in an AudioWorklet; the answer played at 24 kHz, stopped at once on `interrupted`.
 - **The phone**: the page's session needs nothing of the rest of the web app: `SwimVoice.start({wid, tid, base,
   onShow, onState, onCaption, onError})`, `SwimVoice.mute(on)`, `SwimVoice.stop()`, `SwimVoice.available(wid)`.
   It must be called from a tap. The microphone needs a secure page: localhost, or HTTPS (Tailscale Serve).
+
+## The phone locked mid-talk
+
+The page cannot keep the microphone with the screen off (below), but it must not pretend it does. When the page leaves
+the screen the session notes when; back on screen (`visibilitychange`, `pageshow`), and every poll while it shows, it
+checks itself (`voiceWrong`: hidden over 10 s, the WebSocket closed, the microphone's track ended or muted, the page's
+sound suspended, no sound from the microphone for 4 s) and picks up (`wake`): the sound resumed, the microphone taken
+again, a new connection that carries the conversation on with the session's handle. When the browser gives the sound
+back only after a tap, the pill says "Paused · tap to pick up", and a tap on it or on any Talk button does. What cannot
+be picked up closes the session, and the pill and buttons say so: never "Listening" over a dead microphone.
 
 ## Later: the phone in the pocket
 

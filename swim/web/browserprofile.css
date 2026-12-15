@@ -1,0 +1,7 @@
+/* The profile chip in the browser's bar (browserprofile.js). */
+#browserprofile { display: inline-flex; align-items: center; gap: 6px; width: auto; max-width: 140px; padding: 0 8px 0 4px; color: var(--mu); }
+#browserprofile .bpdot { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  font-size: 10px; font-weight: 600; background: var(--tint); color: currentColor; border: 1px solid var(--line); }
+#browserprofile.on { color: currentColor; }
+#browserprofile.on .bpdot { background: var(--ac); border-color: var(--ac); color: var(--bg); }
+#browserprofile .bpname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

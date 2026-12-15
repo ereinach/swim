@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, connect, consulted, contribute, day, guardian, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
+from . import agents, auth, backlog, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, guardian, h2h, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -282,7 +282,7 @@ The owner's mailboxes, recorded calls, calendars and other outside services serv
 - Read from them, filter what you read, and send through them when the owner asks.
 - Never organize them: no archiving, labelling, moving, marking read, deleting, or setting rules there. Making something new for the work (a Drive folder for the project's files) is not organizing them. Do it only when the owner explicitly asks for that very change, and never suggest it as a way to tidy them around this project.
 - One exception, the owner's: under a solicitation policy they wrote and turned on for a mailbox, Swim itself (its own routine, never an agent's tool call) may unsubscribe from a newsletter by its one-click link and mark a cold email as spam, within that policy's guards. Everything else stays as it was, and you still never organize the accounts yourself.
-{"- The owner runs this workspace in Chaotic evil: nothing is put to them, so hold to this yourself." if settings.effective(ws)["permission_mode"] == "evil" else "- Swim puts each such call to the owner, one at a time, whatever the tool preferences say."}
+{"- The owner runs this workspace with its Tools slider on Free: nothing is put to them, so hold to this yourself." if settings.effective(ws)["permission_mode"] == "evil" else "- Swim puts each such call to the owner, one at a time, whatever the tool preferences say (but in a turn they sent with !!go)."}
 
 {knowledge}
 ## History ({ws['path']}/.swim/history/)
@@ -331,7 +331,7 @@ Where should the tasks be kept?
 - a binary file
 ! a database that git cannot merge between branches
 ```
-- Before an action that leaves this computer or cannot be undone (publishing, deploying, sending a message or an email, deleting data, pushing, paying), stop and end your reply with a confirm block: its first line says the action, the next lines what exactly goes where. Swim shows Go ahead and Don't; do it only once the owner says go ahead.
+- Before an action that leaves this computer or cannot be undone (publishing, deploying, sending a message or an email, deleting data, pushing, paying), stop and end your reply with a confirm block: its first line says the action, the next lines what exactly goes where. Swim shows Go ahead and Don't; do it only once the owner says go ahead. But when the owner's message asks for that very action (deploy it, install this, unsubscribe me, send him that), or they said yes to it in a card, that is their go-ahead: do it, with no confirm block. Keep the block for what you decided on your own. Swim still puts a payment or a deletion of production data to them by itself; a Go ahead lets the rest of the turn that follows through.
 ```confirm
 Publish swim 0.4.0 to PyPI
 Built from the branch at 3f2a1c, with the changelog below.
@@ -386,7 +386,7 @@ A thread
 - Its branch
 - Projections
 ```
-- When you write an email for the owner (a new one, or a reply in a conversation of the Inbox), put it in an email block: header lines (`to:`, `cc:`, `bcc:`, `subject:`, `from:` the mailbox by its label or address when it matters, `reply:` the conversation's key to answer in it, `later:` YYYY-MM-DDTHH:MM only when the owner's message asks for it to go at a given time, such as "send it tomorrow morning": the Later window opens with that time; `attach:` the paths of files that go with it, comma-separated, each a file the owner uploaded in a thread or one of the knowledge base), a blank line, then the body as it will go, in plain text. To show an image inside the body, put `![what it shows](<its path>)` on a line of its own, at its place (an image of the same two places). When the body says a file is attached or shown below, it must be there. Swim shows it as a card the owner edits in place, then saves as a draft in their mailbox or sends: that click is their go-ahead, so no confirm block for it, and never send it yourself. Even when you are asked for a draft in a mailbox (a brief, a calendar note, a skill), write the block and do not make the draft through an app: the card's Save as draft puts it there once the owner has read it, and a draft made behind their back is one they must go and find. One block per email; what you say about it goes outside the block.
+- When you write an email for the owner (a new one, or a reply in a conversation of the Inbox), put it in an email block: header lines (`to:`, `cc:`, `bcc:`, `subject:`, `from:` the mailbox by its label or address when it matters, `reply:` the conversation's key to answer in it, `later:` YYYY-MM-DDTHH:MM only when the owner's message asks for it to go at a given time, such as "send it tomorrow morning": the Later window opens with that time; `attach:` the paths of files that go with it, comma-separated, each a file the owner uploaded in a thread or one of the knowledge base), a blank line, then the body as it will go, in plain text. To show an image inside the body, put `![what it shows](<its path>)` on a line of its own, at its place (an image of the same two places). When the body says a file is attached or shown below, it must be there. Swim shows it as a card the owner edits in place, then saves as a draft in their mailbox or sends: that click is their go-ahead, so no confirm block for it, and never send it yourself, unless the owner's message asks you to send that very mail: then send it through the app and say so. Even when you are asked for a draft in a mailbox (a brief, a calendar note, a skill), write the block and do not make the draft through an app: the card's Save as draft puts it there once the owner has read it, and a draft made behind their back is one they must go and find. One block per email; what you say about it goes outside the block.
 ```email
 to: Jean Martin <jean@example.com>
 subject: The pricing grid
@@ -585,8 +585,14 @@ def start(wid: str, tid: str, port: int) -> dict:
         if t.get("fix"):  # a fix of Swim (reports.fix) runs on Opus or Fable only, whatever was picked since
             model = reports.fix_model(model)
         dirs = [str(cwd), str(uploads), *extra] + ([str(store.state_dir(wid) / "knowledge")] if t.get("branch") else [])
-        # Chaotic good asks before what cannot be taken back; Chaotic neutral before deleting production data (gate.py)
+        # Balanced asks before what cannot be taken back; Broad before what is critical (gate.py)
         risky = {"auto": "1", "bypassPermissions": "prod"}.get(eff["permission_mode"], "")
+        # the owner's !!go, or their Go ahead on a confirm card: this turn asks only what is critical (commands.given)
+        go = eff["permission_mode"] != "evil" and any(m.get("go") for m in pending)
+        if go:
+            eff = {**eff, "permission_mode": "bypassPermissions"}
+            risky = "go"
+        t["go"] = go or None
         gate = Path(__file__).with_name("gate.py")
         cmd, more_env = runner.command({
             "program": program, "mode": eff["permission_mode"], "cwd": str(cwd),
@@ -602,7 +608,8 @@ def start(wid: str, tid: str, port: int) -> dict:
             "at": (t.get("session_id") and again and again.get("at")) or (not t.get("session_id") and (t.get("forked") or {}).get("at")) or "",
             "fork": bool(not t.get("session_id") and t.get("forked"))})
         with open(runs / f"{stem}.in", "rb") as fin, open(log, "wb") as fout, open(runs / f"{stem}.err", "wb") as ferr:
-            proc = subprocess.Popen(cmd, cwd=cwd, stdin=fin, stdout=fout, stderr=ferr,
+            # on a server, in the agents' slice: what it runs never slows Swim (confine.py)
+            proc = subprocess.Popen(confine.wrap(cmd, f"{wid}/{tid}"), cwd=cwd, stdin=fin, stdout=fout, stderr=ferr,
                                     start_new_session=True,
                                     env={**_env(eff, port, wid, tid, (t.get("context") or {}).get("window")), **more_env,
                                          "SWIM_DIRS": os.pathsep.join(dirs),
@@ -852,7 +859,7 @@ def _context(ctx: dict, model: str | None, u: dict) -> dict:
     return {"used": used, "window": window, "model": model or ctx.get("model")}
 
 
-DRAFT_EVERY = 0.5  # seconds between two saves of the reply being written
+DRAFT_EVERY = 0.5  # seconds between two words of the reply being written sent to the pages (store.live)
 SUGGESTION_WAIT = 30  # seconds Claude Code may take to guess the owner's next message
 
 
@@ -983,7 +990,10 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
                     ctx = {**ctx, "used": 0}  # what the session fills is known again at its next reply
                     store.update_thread(wid, tid, activity="Thinking", context=ctx)
                 elif kind == "rate_limit_event":
-                    usage.record_limits(ev.get("rate_limit_info") or {})
+                    try:  # the top bar's figure: never worth the turn
+                        usage.record_limits(ev.get("rate_limit_info") or {})
+                    except Exception:
+                        pass
                 elif kind == "prompt_suggestion":
                     suggestion = ev.get("suggestion")
                 elif kind == "system" and ev.get("subtype") == "background_tasks_changed":
@@ -999,11 +1009,11 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
                         draft = ("" if fresh else draft) + delta.get("text", "")
                         fresh = False
                         if time.time() - wrote > DRAFT_EVERY:
-                            store.update_thread(wid, tid, draft=draft, activity="Writing")
+                            store.live(wid, tid, draft=draft, activity="Writing")
                             wrote = time.time()
                     elif e.get("type") == "content_block_stop" and not fresh:
                         draft += "\n\n"
-                        store.update_thread(wid, tid, draft=draft.strip())
+                        store.live(wid, tid, draft=draft.strip())
                         wrote = time.time()
                 elif kind == "assistant" and not ev.get("parent_tool_use_id"):
                     refused = refused or ev.get("error") == "authentication_failed"
@@ -1022,7 +1032,7 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
                     for block in ev.get("message", {}).get("content", []):
                         if block.get("type") == "text" and block.get("text", "").strip():
                             texts.append(block["text"])
-                            store.update_thread(wid, tid, activity="Writing")
+                            store.live(wid, tid, activity="Writing")
                         elif block.get("type") == "tool_use":
                             name, inp = block.get("name", ""), block.get("input") or {}
                             past = history.recalled(wid, name, inp)
@@ -1049,7 +1059,7 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
                                         t["activity"] = f"Using the {skill['name']} skill"
                                         store.save_thread(t)
                                 else:
-                                    store.update_thread(wid, tid, activity=_describe(name, inp))
+                                    store.live(wid, tid, activity=_describe(name, inp))
                 elif kind == "result" or (kind is None and "stop_reason" in ev and "total_cost_usd" in ev):
                     # A background task the last turn left (a server it started) ends on resume: Claude Code
                     # answers its notice with an empty result of no turns, then starts the owner's turn.
@@ -1139,10 +1149,10 @@ def _follow(wid: str, tid: str, proc: subprocess.Popen | None, t0: dict, runner)
                     store.update_thread(wid, tid, session_id=e["id"], activity="Thinking")
                     _running_on(wid, tid, model)
                 elif k == "activity" and e.get("text"):
-                    store.update_thread(wid, tid, activity=e["text"])
+                    store.live(wid, tid, activity=e["text"])
                 elif k == "text":
                     texts.append(e["text"])
-                    store.update_thread(wid, tid, draft=e["text"].strip(), activity="Writing")
+                    store.live(wid, tid, draft=e["text"].strip(), activity="Writing")
                 elif k == "tool":
                     _consulted(wid, tid, cwd, {"message": {"content": [
                         {"type": "tool_use", "id": None, "name": e["name"], "input": e["input"]}]}}, {})
@@ -1280,6 +1290,7 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
             t["projections"] = [*(t.get("projections") or []), *shown]
             extra["projections"] = [p["id"] for p in shown]  # the reply shows them as cards
         t["run"], t["activity"], t["draft"] = None, "", ""  # the reply as written is now the message
+        t["go"] = None  # !!go lasts one turn
         t["approvals"] = []  # nobody is waiting for an answer any more
         if session_id:
             t["session_id"] = session_id
@@ -1302,6 +1313,7 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
         t["needs_you"] = needs_you or blocks.waits(asks) or blocked
         t["why"] = (why or ("blocked" if blocked else blocks.why(asks))) if t["needs_you"] else ""
         t["unread"] = True
+        h2h.ended(t, asks)  # a reply Swim asked for (the H2H slider), now on its card: the owner is told it is ready
         t.pop("suggest_archive", None)
         if achieved and not t["needs_you"]:
             t["suggest_archive"] = achieved  # the agent's word that the goal is met; the owner archives

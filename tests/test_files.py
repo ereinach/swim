@@ -77,3 +77,26 @@ def test_the_routes_are_the_owners(home):
         f = c.get("/api/ws/shop/files/read", params={"path": p}, headers=H).json()
         assert c.put("/api/ws/shop/files/read", json={"path": p, "text": "KEY=2\n", "stamp": f["stamp"]}, headers=H).status_code == 200
         assert c.get("/api/ws/shop/files/read", params={"path": "/nope"}, headers=H).status_code == 404
+
+
+def test_a_bare_name_is_found_a_few_folders_down_when_it_is_the_only_one(home):
+    shop = home / "shop"
+    (shop / ".env").unlink()
+    (shop / "server").mkdir()
+    (shop / "server" / ".env").write_text("KEY=2\n")
+    (shop / "node_modules" / "x").mkdir(parents=True)
+    (shop / "node_modules" / "x" / ".env").write_text("not this one\n")
+    got = files.which("shop", "", [".env", "app.py"])
+    assert got[".env"]["path"] == str((shop / "server" / ".env").resolve()) and got[".env"]["shown"] == "server/.env"
+    assert got["app.py"]["shown"] == "src/app.py"
+    (shop / "web").mkdir()
+    (shop / "web" / "app.py").write_text("")
+    assert files.which("shop", "", ["app.py"])["app.py"] is None  # two of them: which one is meant is not known
+
+
+def test_an_env_file_is_the_folders_not_the_threads_copy(home):
+    wt = store.state_dir("shop") / "worktrees" / "t1"
+    wt.mkdir(parents=True)
+    (wt / ".env").write_text("KEY=1\n")
+    got = files.which("shop", "t1", [".env"])
+    assert got[".env"]["path"] == str((home / "shop" / ".env").resolve())

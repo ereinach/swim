@@ -41,7 +41,8 @@ def test_the_server_mints_a_locked_token(home, google):  # noqa: F811
     assert sent["url"].endswith("/v1beta/auth_tokens") and sent["key"] == "g-secret-key-1234"
     setup = sent["body"]["authToken"]["bidiGenerateContentSetup"]
     assert setup["model"] == f"models/{voice.MODEL}" and setup["generationConfig"]["responseModalities"] == ["AUDIO"]
-    assert {f["name"] for f in setup["tools"][0]["functionDeclarations"]} == {"ask_agent", "follow_ups", "look_up", "briefing", "read_thread", "read_page", "show", "answer_approval"}
+    assert {f["name"] for f in setup["tools"][0]["functionDeclarations"]} == {"ask_agent", "follow_ups", "look_up", "briefing", "read_thread", "read_page", "show",
+                                                                                       "calendar", "calendar_edit", "find_mail", "read_mail", "answer_approval"}
     assert {"googleSearch": {}} in setup["tools"]  # Google searches the web itself, for a quick fact
     rules = setup["systemInstruction"]["parts"][0]["text"]
     assert "build the landing page" in rules and "pricing.md" in rules  # the preload: the thread and the knowledge index
@@ -304,3 +305,122 @@ def test_agents_are_told_the_web_unless_turned_off(home):  # noqa: F811
     assert "WebFetch" not in agent.web(ws) and "WebSearch" in agent.web(ws)
     permissions.set_global("WebSearch", "deny")
     assert agent.web(ws) == ""
+
+
+# ------------------------------------------------------------------ calendars and mail (voiceapps.py)
+
+from datetime import date, datetime  # noqa: E402
+
+from swim import calendars, composio, mail, mailboxes, voiceapps  # noqa: E402
+from test_mail import acme, box  # noqa: E402,F401  (fixtures)
+
+DAY = date.today()
+WROTE = []
+
+
+def _at(h):
+    return datetime.combine(DAY, datetime.min.time()).replace(hour=h).astimezone().isoformat()
+
+
+STANDUP = {"id": "s1", "iCalUID": "s1@g", "summary": "Standup", "start": {"dateTime": _at(14)}, "end": {"dateTime": _at(15)},
+           "attendees": [{"email": "sam@work.com", "displayName": "Sam"}, {"email": "me@work.com", "self": True}]}
+
+
+def _gcal(slug, acc, args):
+    """Two accounts of the owner's, each also seeing Sam's calendar, read only; the standup on both calendars."""
+    if slug in ("GOOGLECALENDAR_CREATE_EVENT", "GOOGLECALENDAR_PATCH_EVENT", "GOOGLECALENDAR_DELETE_EVENT"):
+        WROTE.append((slug, acc, args))
+        return {"response_data": {"id": "n1"}}
+    if slug == "GOOGLECALENDAR_LIST_CALENDARS":
+        own = {"ca_1": "me@work.com", "ca_2": "me@home.com"}[acc]
+        return {"calendars": [{"id": own, "summary": own, "primary": True, "accessRole": "owner"},
+                              {"id": "sam@work.com", "summary": "Sam", "accessRole": "reader"}]}
+    if args["calendarId"] == "sam@work.com":
+        return {"items": [{"id": "g1", "iCalUID": "g1@g", "summary": "Dentist", "start": {"dateTime": _at(9)}, "end": {"dateTime": _at(10)}},
+                          STANDUP]}
+    return {"items": [STANDUP] if args["calendarId"] == "me@work.com" else []}
+
+
+@pytest.fixture
+def gcal(home, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(mailboxes, "_run", _gcal)
+    monkeypatch.setattr(calendars, "refresh", lambda accs, force=False: False)
+    calendars._live.clear()
+    voiceapps._seen.clear()
+    accounts = [{"id": "ca_1", "app": "googlecalendar", "alias": "@work", "name": "", "status": "ACTIVE"},
+                {"id": "ca_2", "app": "googlecalendar", "alias": "@home", "name": "", "status": "ACTIVE"}]
+    monkeypatch.setattr(composio, "public", lambda: {"key": True, "user": "u", "accounts": accounts, "seen": ""})
+    for a in ("ca_1", "ca_2"):
+        calendars.fetch(a)
+    WROTE.clear()
+    return store.create_thread("zero", "hi")
+
+
+def test_the_voice_reads_the_day_once_per_event_and_says_whose_calendar(gcal):
+    got = voiceapps.calendar("zero")
+    ev = {e["title"]: e for e in got["events"]}
+    assert [e["title"] for e in got["events"]] == ["Dentist", "Standup"]  # seen through four calendars, each once
+    assert ev["Standup"]["on"] == "your @work calendar" and ev["Standup"]["can_edit"]  # the owner's own copy speaks
+    assert any("not yours" in x for x in ev["Standup"]["also_on"]) and ev["Standup"]["guests"] == ["Sam"]
+    assert ev["Dentist"]["on"] == "Sam (shared with you, not yours)" and not ev["Dentist"]["can_edit"]
+    assert ev["Standup"]["start"] == f"{DAY.isoformat()}T14:00"  # local time
+
+
+def test_a_calendar_edit_waits_for_the_owners_word(gcal):
+    from swim.server import app
+    tid = gcal["id"]
+    sid = next(e["id"] for e in voiceapps.calendar("zero")["events"] if e["title"] == "Standup")
+    plan = voiceapps.calendar_edit("zero", tid, "move", sid, start=f"{DAY.isoformat()}T16:00")
+    assert plan["approval"].startswith("cal-") and plan["word"] in voice.WORDS
+    assert "14:00 to 15:00" in plan["will"] and "16:00 to 17:00" in plan["will"] and "Sam will not be told" in plan["will"]
+    assert WROTE == []  # nothing done on the voice model's say-so
+    badge = {**H, "X-Swim-Agent": permissions.badge("zero", tid)}
+    with TestClient(app) as client:
+        assert client.post("/api/ws/zero/voice/calendar", json={}, headers=badge).status_code == 403
+        assert client.post(f"/api/ws/zero/threads/{tid}/voice/calendar", json={"do": "cancel", "event": sid}, headers=badge).status_code == 403
+        url = f"/api/ws/zero/threads/{tid}/voice/approvals/{plan['approval']}"
+        assert client.post(url, json={"transcript": "yes, do it"}, headers=H).json()["decision"] == "wait"
+        assert WROTE == []
+        assert client.post(url, json={"transcript": f"ok {plan['word']}"}, headers=H).json()["decision"] == "allow"
+        assert client.post(url, json={"transcript": plan["word"]}, headers=H).json()["decision"] == "gone"  # once
+    slug, acc, a = WROTE[-1]
+    assert slug == "GOOGLECALENDAR_PATCH_EVENT" and acc == "ca_1" and a["calendar_id"] == "me@work.com" and a["event_id"] == "s1"
+    assert a["start_time"].startswith(f"{DAY.isoformat()}T16:00") and a["end_time"].startswith(f"{DAY.isoformat()}T17:00")
+    assert a["send_updates"] == "none"
+
+
+def test_a_calendar_edit_is_checked_before_it_is_put_to_the_owner(gcal):
+    tid = gcal["id"]
+    dentist = next(e["id"] for e in voiceapps.calendar("zero")["events"] if e["title"] == "Dentist")
+    with pytest.raises(ValueError, match="read-only"):
+        voiceapps.calendar_edit("zero", tid, "cancel", dentist)  # Sam's: not the owner's to change
+    with pytest.raises(ValueError, match="Say which calendar"):
+        voiceapps.calendar_edit("zero", tid, "create", title="Lunch", start=f"{DAY.isoformat()}T12:00")  # two accounts
+    plan = voiceapps.calendar_edit("zero", tid, "create", title="Lunch", start=f"{DAY.isoformat()}T12:00", calendar="home")
+    assert "your @home calendar" in plan["will"]
+    assert voice.heard("zero", tid, plan["approval"], plan["word"])["decision"] == "allow"
+    slug, acc, a = WROTE[-1]
+    assert slug == "GOOGLECALENDAR_CREATE_EVENT" and acc == "ca_2" and a["summary"] == "Lunch" and a["calendar_id"] == "me@home.com"
+    other = store.create_thread("zero", "other")
+    plan = voiceapps.calendar_edit("zero", tid, "cancel", next(k for k, e in voiceapps._seen.items() if e["eid"] == "s1"))
+    assert voice.heard("zero", other["id"], plan["approval"], plan["word"])["decision"] == "gone"  # another thread's word
+
+
+def test_the_voice_finds_and_reads_mail_without_touching_the_mailbox(box):  # noqa: F811
+    mail.sync("zero")
+    box.clear()
+    got = voiceapps.find_mail("zero", "ada contract")
+    assert [r["subject"] for r in got["found"]] == ["Contract"] and got["found"][0]["mailbox"] == "work"
+    assert len(voiceapps.find_mail("zero")["found"]) == 5
+    assert voiceapps.find_mail("zero", "nobody wrote this")["found"] == []
+    read = voiceapps.read_mail("zero", got["found"][0]["key"])
+    assert read["subject"] == "Contract" and read["messages"][0]["text"] == "Hello" and read["messages"][0]["files"] == ["a.pdf"]
+    assert box == []  # nothing asked of the mailbox: no fetch, nothing marked read, no label
+    assert "error" in voiceapps.read_mail("zero", "nope")
+
+
+def test_a_project_reads_only_the_mail_its_inbox_shows(acme):  # noqa: F811
+    mail.sync(acme)
+    shown = {r["key"] for r in mail.inbox(acme)}
+    found = {r["key"] for r in voiceapps.find_mail(acme)["found"]}
+    assert found == shown and not voiceapps.find_mail(acme, "bank")["found"]

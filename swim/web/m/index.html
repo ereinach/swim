@@ -17,6 +17,7 @@
 <!-- The desktop page's styles for what both draw (a conversation, its cards), then the phone's own. -->
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/thread.css">
+<link rel="stylesheet" href="/reply.css">
 <link rel="stylesheet" href="/across.css">
 <link rel="stylesheet" href="/dock.css">
 <link rel="stylesheet" href="/blocks.css">
@@ -40,6 +41,7 @@
 <link rel="stylesheet" href="/consulted.css">
 <link rel="stylesheet" href="/voice.css">
 <link rel="stylesheet" href="/a2ui.css">
+<link rel="stylesheet" href="/h2h.css">
 <link rel="stylesheet" href="/m/mobile.css">
 </head>
 <body class="mobile">
@@ -48,6 +50,7 @@
 <footer id="mfoot">
   <ol id="queue" class="mqueue" hidden aria-label="Queued messages"></ol>
   <form id="mcompose" class="mcompose" hidden>
+    <div id="replies" class="replies" hidden></div>
     <div id="files" class="files" hidden></div>
     <div class="mrow">
       <label class="mbtn" id="attach" title="Attach a photo or a document" aria-label="Attach a photo or a document">
@@ -93,6 +96,7 @@
 <script src="/approvals.js"></script>
 <script src="/thread.js"></script>
 <script src="/rewind.js"></script>
+<script src="/reply.js"></script>
 <script src="/across.js"></script>
 <script src="/archive.js"></script>
 <script src="/attachments.js"></script>
@@ -101,5 +105,6 @@
 <script src="/a2ui.js"></script>
 <script src="/m/mobile.js"></script>
 <script src="/m/browser.js"></script>
+<script src="/m/awake.js"></script>
 </body>
 </html>

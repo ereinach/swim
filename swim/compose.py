@@ -354,6 +354,8 @@ def _done(wid: str, tid: str, message: int, item: int, e: dict, do: str, account
         m["emails"][item] = {**e, "account": account or e.get("account", ""), **stamp}
         if all(x.get("sent") or x.get("drafted") for x in m["emails"]):
             t["needs_you"] = False
+            from . import h2h
+            h2h.gone(t)  # a reply Swim prepared by itself is no longer waiting for the owner
         store.save_thread(t)
     return t
 

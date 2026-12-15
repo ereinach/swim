@@ -128,4 +128,4 @@ PROMPT = """- When the work needs an outside service this workspace does not hav
 def prompt() -> str:
     """The line of "How to reply" that teaches the block."""
     return PROMPT.format(clis=", ".join(f"`{c['id']}`" for c in clis.tools()),
-                         services=", ".join(f"`{s['id']}`" for s in catalog.services()[:6]))
+                         services=", ".join(f"`{s['id']}`" for s in [x for x in catalog.services() if not x.get("google_api")][:6]))  # Google's accounts go through Composio: an app

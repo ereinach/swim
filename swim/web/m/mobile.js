@@ -192,7 +192,7 @@ function row(t, depth = 0) {
   const why = t.approval ? `Asks to use ${t.approval}` : t.running ? (t.activity || 'Working') : '';
   return `<div class="mswipe${depth ? ' sub' : ''}" style="--depth:${depth}" data-wid="${esc(t.workspace)}" data-tid="${esc(t.id)}"><span class="march" aria-hidden="true">Archive</span><a class="mrow-t ${t.unread ? 'unread' : ''}"${depth ? ' aria-label="Sub-thread: ' + esc(t.title) + '"' : ''} href="#/w/${esc(t.workspace)}/t/${esc(t.id)}">
     <div class="l1">${wsChip(w)}<span class="time cond">${when(t.updated)}</span></div>
-    <div class="l2"><span class="st">${state}</span><span class="nm">${esc(t.title)}</span>${artBadge(t.artefacts)}${t.tasks_total ? `<small class="mu">${t.tasks_done}/${t.tasks_total}</small>` : ''}</div>
+    <div class="l2"><span class="st">${state}</span><span class="nm">${esc(t.title)}</span>${t.reply_ready ? '<span class="readytag">Reply ready</span>' : ''}${artBadge(t.artefacts)}${t.tasks_total ? `<small class="mu">${t.tasks_done}/${t.tasks_total}</small>` : ''}</div>
     <div class="l3">${why ? `<b>${esc(why)}</b> · ` : ''}${t.from ? `${esc(t.from)}: ` : ''}${esc(plain(t.preview))}</div></a></div>`;
 }
 /* Rows with each sub-thread under the thread it came from, indented (inbox.js): a parent left out comes back, unless archived. */
@@ -458,10 +458,10 @@ async function threadOpen() {
 }
 /* Read the thread on screen and draw what changed. Called by the renderers (blocks.js, approvals.js…) once an answer
    is sent, as thread.js's thread() is on the desktop page. */
-async function thread(fresh) {
+async function thread(fresh, given) {   /* given: the thread as the page holds it, changed by what its turn said (pulse.js) */
   const { wid, arg } = S.route;
-  if (!arg || !$('#msgs')) return;
-  const t = await api(`/ws/${wid}/threads/${arg}`);
+  if (!arg || !$('#msgs') || (given && given.id !== arg)) return;
+  const t = given || await api(`/ws/${wid}/threads/${arg}`);
   if (S.route.arg !== arg || !$('#msgs')) return;   /* left while it loaded */
   S.thread = t;
   if (fresh) S.last = '';
@@ -473,6 +473,7 @@ async function thread(fresh) {
       `<a class="icon" href="#/w/${esc(wid)}/browser" aria-label="Browser">${M_ICON.globe}</a>` + (mergeButton(t) ? `<button class="mmerge pill" data-merge>${CONFLICT[t.id] ? 'Fix and merge' : 'Merge'}</button>` : '') + headArchive(t), headSub(t, `${esc(w.num)} ${esc(w.name)}`));
   }
   queueDraw(t);
+  replyDraw();
   const { msgs, pieces, plan } = threadParts(t);
   if (msgs + plan === S.last) return;
   const main = $('#main'), first = !S.last, end = main.scrollTop + main.clientHeight >= main.scrollHeight - 120;
@@ -589,7 +590,7 @@ $('#mcompose').onsubmit = (e) => { e.preventDefault(); guard(() => send($('#say'
 /* Send what was typed: a reply in the thread on screen, or a new thread (Zero's new chat, or the New page). */
 async function send(text) {
   text = (text || '').trim();
-  if (M.sending || M.files.some((f) => !f.id) || (!text && !M.files.length)) return;
+  if (M.sending || M.files.some((f) => !f.id) || (!text && !M.files.length && !rpList().length)) return;
   const r = S.route, files = M.files.map((f) => f.id), key = $('#say').dataset.key;
   M.sending = true; $('#saysend').disabled = true;
   try {
@@ -601,8 +602,8 @@ async function send(text) {
       else { M.pick = wid; localStorage.setItem('m:pick', wid); location.hash = `#/w/${wid}/t/${t.id}`; }
     } else {
       const own = S.thread && S.thread.id === r.arg ? S.thread : null;   /* the answers its cards hold go along (held.js) */
-      await api(`/ws/${r.wid}/threads/${r.arg}/messages`, 'POST', { text: heldWith(own, text), files });
-      heldClear(own);
+      await api(`/ws/${r.wid}/threads/${r.arg}/messages`, 'POST', { text: heldWith(own, replyWith(text)), files });
+      heldClear(own); replyClear();   /* reply.js: the messages and passages it answers */
       clearBox(key);
       await thread(false);
       $('#main').scrollTo({ top: $('#main').scrollHeight, behavior: 'smooth' });

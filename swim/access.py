@@ -65,9 +65,9 @@ def accounts() -> dict:
     return {**got, "accounts": out}
 
 
-def _things(kind: str) -> list[dict]:
+def _things(kind: str, listed: dict | None = None) -> list[dict]:
     if kind == "account":
-        return accounts()["accounts"]
+        return (listed or accounts())["accounts"]
     if kind == "connection":
         return settings.connections()
     if kind == "browser":
@@ -106,13 +106,14 @@ def _state(kind: str, thing: dict, ws: dict) -> tuple[bool, str, bool]:
     return on, "", False
 
 
-def table() -> dict:
+def table(listed: dict | None = None) -> dict:
     """Every thing, by kind then id: the workspaces it is on in (`on`), and for each workspace where its tick
-    cannot change, why (`locked`). A tick that is on and only softly locked may still be taken off."""
+    cannot change, why (`locked`). A tick that is on and only softly locked may still be taken off. `listed`: what
+    accounts() gave, when the caller has it already."""
     spaces, out = store.workspaces(), {}
     for kind, name in KINDS.items():
         rows = out[name] = {}
-        for thing in _things(kind):
+        for thing in _things(kind, listed):
             row = rows[thing["id"]] = {"on": [], "locked": {}}
             for ws in spaces:
                 on, why, hard = _state(kind, thing, ws)

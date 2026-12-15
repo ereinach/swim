@@ -31,17 +31,17 @@ const runnerName = (id) => (S.runners.find((r) => r.id === (id || 'claude')) || 
 const runnerOption = (r, value) => `<option value="${esc(r.id)}" ${r.id === value ? 'selected' : ''}>${esc(r.name)}${r.installed ? '' : ' (not installed)'}</option>`;
 const runnerSelect = (id, value, inherit) => `<select class="field" id="${id}" aria-label="Runs on">${inherit ? `<option value="">From Zero: ${esc(runnerName(inherit))}</option>` : ''}${S.runners.map((r) => runnerOption(r, value)).join('')}</select>`;
 const RUNNER_NOTE = '<div class="note">What the agents run on, with your own subscription: Claude Code (<code>claude</code>) or Codex (<code>codex</code>), installed and signed in on this computer. On Codex, a thread runs in Codex\'s own sandbox: Swim\'s tool preferences and approvals do not apply there, and writing a reply again, compacting in place, copying a conversation into a sub-thread and fast mode are Claude Code\'s only. Claude\'s models are for Claude Code; Codex runs on the model it is set to.</div>';
-/* Permission modes, named after the alignment chart: lawful asks more, chaotic less; good stays careful. */
+/* Permission modes by name: the four notches of the Tools slider (sliders.js), and the two from before it, which a
+   workspace keeps until the owner moves the slider. */
 const MODE = {
-  plan: ['Lawful good', 'plan only, change nothing'],
-  default: ['Lawful neutral', 'ask for everything'],
-  acceptEdits: ['Neutral good', 'edit files, ask for the rest'],
-  auto: ['Chaotic good', 'free rein, asks before anything it cannot undo'],
-  bypassPermissions: ['Chaotic neutral', 'full autonomy, asks only before deleting production data'],
-  evil: ['Chaotic evil', 'full autonomy, never asks anything'],
+  plan: ['Plan only', 'plans, changes nothing'],
+  default: ['Ask everything', 'asks before every tool'],
+  acceptEdits: ['Careful', 'edits files, asks for the rest'],
+  auto: ['Balanced', 'free rein, asks before anything it cannot undo'],
+  bypassPermissions: ['Broad', 'full autonomy, asks only before deleting production data'],
+  evil: ['Free', 'full autonomy, never asks anything'],
 };
 const modeText = (m) => MODE[m] ? `${MODE[m][0]} · ${MODE[m][1]}` : m || '';
-const MODE_NOTE = '<div class="note">Lawful asks more, chaotic asks less. Chaotic good lets Claude Code\'s own judge pass routine work and stop what looks out of line, and Swim always asks you before anything that cannot be taken back: deleting, pushing, publishing or deploying, sending data out, writing outside the thread\'s folder, or a connection that sends, pays or deletes. It also asks before Main changes Swim itself beyond what it is taught to do, such as merging a thread, answering an approval or changing these preferences. Chaotic neutral asks only before deleting production data: rows or tables of a database, infrastructure, a remote\'s history or a repository, data on another server or through a connection, or something in Swim. Deleting files on this computer is not asked. Chaotic evil never asks anything, not even before deleting production data, organizing your accounts or changing these preferences. Main still works on its own branch, so the folder changes only when you merge.</div>';
 const keyRow = (k, rm) => `<div class="line"><span class="on"><code>${esc(k.name)}</code></span><span class="mu" style="flex-grow:2">${k.hint ? 'ends in ' + esc(k.hint) : 'saved'}</span><button class="fix adv hard" ${rm}="${esc(k.name)}">Remove</button></div>`;
 const keyForm = (id) => `<form class="inline" id="${id}"><input class="field" name="name" placeholder="Name, for example STRIPE_API_KEY" aria-label="Key name" spellcheck="false" autocomplete="off" required><input class="field" name="value" type="password" placeholder="Value" aria-label="Key value" autocomplete="off" style="flex-grow:2" required><button class="pill">Save key</button></form>`;
 const none = (text) => `<div class="line mu" style="font-size:13px"><span>${text}</span></div>`;
