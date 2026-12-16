@@ -425,6 +425,10 @@ ipcMain.handle('sessions:look', (e) => { if (holder(e)) sessions.look(); return 
 /* Browser profiles synced (cookies.js): Access lists the owner's browsers and their profiles, and syncs one now. */
 ipcMain.handle('cookies:browsers', (e) => (holder(e) ? cookies.available() : []));
 ipcMain.handle('cookies:sync', (e, id) => (holder(e) ? cookies.sync(typeof id === 'string' ? id : undefined) : false));
+/* The meetings open in a pane now, floating or not (rings.js: a meeting joined rings no more). Any of Swim's windows may ask:
+   only meeting addresses are given (mini.meeting), never another page. */
+ipcMain.handle('browser:meetings', (e) => (e.senderFrame && e.senderFrame.url.startsWith(HOME + '/')
+  ? [...views.values()].filter(alive).map((v) => v.webContents.getURL()).filter(mini.meeting) : []));
 /* The bar's chip (web/browserprofile.js): the menu of the profiles a workspace's browser may show. */
 ipcMain.handle('browser:profiles', (e, wid) => (holder(e) ? profileMenu(e, wid) : false));
 /* Annotate: the owner picks a part of the page on screen; answers what it is, its picture and the console, or null. */

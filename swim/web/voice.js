@@ -463,12 +463,12 @@ function voiceCan() {
 /* The thread a Talk button starts where there is none yet (dock.js's chat): what was typed goes as its first message,
    else the owner says it. The phone's page defines this again. */
 function voiceNewTarget() {
-  const m = chatMode(), text = $('#say').value.trim(), files = F.files.filter((f) => f.id).flatMap((f) => [f.id, ...(f.more || [])]);
+  const m = chatMode(), text = $('#say').value.trim(), list = F.files, files = F.files.filter((f) => f.id).flatMap((f) => [f.id, ...(f.more || [])]);
   return {
     wid: S.route.wid,
     body: { text, files, parent: m.parent, model: F.model, effort: F.effort, ...(m.parent ? {} : { agent: F.agent }) },
     done: (t) => {
-      $('#say').value = ''; grow($('#say')); clearFiles(); keepDraft(S.dkey, ''); F.model = ''; F.effort = ''; F.agent = '';
+      $('#say').value = ''; grow($('#say')); clearFiles(list); keepDraft(S.dkey, ''); F.model = ''; F.effort = ''; F.agent = '';
       go(`#/w/${t.workspace}/t/${t.id}`);
     },
   };

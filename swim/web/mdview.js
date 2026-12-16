@@ -708,9 +708,9 @@ function mdView(box, p, src) {
   $m('.mdnotes').onclick = (e) => {
     const rm = e.target.closest('[data-rm]'), x = noteAt(e);
     if (!rm) { if (x && x.el) x.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
-    const [gone] = V.notes.splice(+rm.dataset.rm, 1), i = gone.f ? F.files.indexOf(gone.f.item) : -1;
+    const [gone] = V.notes.splice(+rm.dataset.rm, 1), inBox = !!(gone.f && gone.f.item && filed(gone.f.item));
     if (gone.calm) gone.calm();   /* one still waiting leaves the message box too */
-    if (gone.state === 'draft' && i >= 0) { const [f] = F.files.splice(i, 1); if (f.preview) URL.revokeObjectURL(f.preview); drawFiles(); }
+    if (gone.state === 'draft' && inBox) { unfile(gone.f.item); drawFiles(); }
     body.querySelectorAll('.mdon').forEach((el) => el.classList.remove('mdon'));
     mdKeep(); drawNotes();
   };
@@ -722,7 +722,7 @@ function mdView(box, p, src) {
       if (x.state !== 'draft') continue;
       if (tid && mdNoteSent(msgs, x.id)) {   /* it left with a message: the agent has it, its passage shuffles (drawNotes) */
         Object.assign(x, { state: 'sent', live: true, tid, t: Date.now() }); V.until = Date.now() + 8000; mdKeep();
-      } else if (x.f.item && !F.files.includes(x.f.item) && ++x.tries > 8) x.state = 'gone';   /* taken out of the message box */
+      } else if (x.f.item && !filed(x.f.item) && ++x.tries > 8) x.state = 'gone';   /* taken out of the message box */
     }
     V.notes = V.notes.filter((x) => x.state !== 'gone');
     for (const x of V.notes) if (x.live && x.state === 'sent' && x.tid === tid && !S.thread.running && Date.now() > x.t + 8000) { x.live = false; mdKeep(); }   /* the turn ended: the passage is the owner's again */

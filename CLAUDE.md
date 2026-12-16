@@ -759,7 +759,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   and between them `shortcuts.js`, `inbox.js`, `signin.js`, `approvals.js`, `thread.js`, `knowledge.js`, `admin.js`
   (the Agents page, and the helpers of Preferences), `prefs.js` (Preferences, in tabs: General, Agents, Access, Mail & calls,
   Habits, Guardian, Danger zone; the Access tab is `access.js`; Settings is Zero's Preferences, the global level the other workspaces take from, never the reverse),
-  `dock.js` (the chat and terminals). `people.js` is the People
+  `dock.js` (the chat and terminals; what waits for the next message, its text and its documents, is a place's, kept per
+  `draftKey` in this browser: `filesOf`, `keepFiles`). `people.js` is the People
   screen, `agents.js` the specialists' pages, `tasks.js` the Backlog panel: a workspace's backlog, shown where `panels` in
   its workspace.json holds `tasks`. The styles are split the same way, `base.css` first, then one `.css` per part. A new
   part gets its own files rather than growing a shared one: threads that touch the same file conflict at merge.

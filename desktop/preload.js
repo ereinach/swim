@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('swimDesktop', {
     outside: (url, via) => ipcRenderer.invoke('browser:outside', url, via),   /* open an address in the owner's own browser, not the pane; via: one choose() answered */
     choose: () => ipcRenderer.invoke('browser:choose'),
     profiles: (wid) => ipcRenderer.invoke('browser:profiles', wid),   /* the menu of the profiles the workspace's browser may show (profiles.js) */   /* the menu of the owner's browsers and profiles: { browser, profile }, {} for the default, or null */
+    meetings: () => ipcRenderer.invoke('browser:meetings'),   /* the addresses of the meetings open in a pane now (rings.js) */
     onState: (fn) => ipcRenderer.on('browser:state', (e, state) => fn(state)),
     onWant: (fn) => ipcRenderer.on('browser:want', (e, url, by) => fn(url, by)),   /* a link was clicked in Swim; by 'pilot': the page an agent opened, to show */
     find: send('find'),           /* (text, { findNext, forward }): find in the page (findInPage); findNext true starts again */

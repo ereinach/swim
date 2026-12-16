@@ -35,13 +35,14 @@ function chat(focus) {
   $('#dock').classList.toggle('wide', !!m && (m.wide || writing()));
   place();
   if (!m) return;
-  if (F.wid !== S.route.wid) { clearFiles(); F.wid = S.route.wid; F.model = ''; F.effort = ''; F.agent = ''; }
+  if (F.wid !== S.route.wid) { F.wid = S.route.wid; F.model = ''; F.effort = ''; F.agent = ''; }
+  const key = draftKey();
+  if (key !== F.key) { F.key = key; F.files = filesOf(key); drawFiles(); }   /* each place its own documents, as its own text */
   picker();
   if (typeof voiceComposer === 'function') voiceComposer(voiceCan());   /* voice.js: the Talk button */
   $('#say').placeholder = m.hint;
   $('#say').setAttribute('aria-label', m.hint);
   sendLabel();
-  const key = draftKey();
   if (key !== S.dkey) { S.dkey = key; $('#say').value = localStorage.getItem(key) || ''; fitChat(); }
   if (S.draft && S.route.page === 'new') {   /* a pre-prompt, e.g. from "Edit in a thread" in Knowledge */
     $('#say').value = S.draft; S.draft = '';
@@ -168,7 +169,7 @@ window.addEventListener('keydown', holdNow);
 window.addEventListener('keyup', holdNow);
 window.addEventListener('blur', () => holdNow(null));
 async function say(now, branch) {
-  const m = chatMode(), el = $('#say'), text = el.value.trim(), wid = S.route.wid, key = S.dkey;
+  const m = chatMode(), el = $('#say'), text = el.value.trim(), wid = S.route.wid, key = S.dkey, list = F.files;
   if (!m || (!text && !F.files.length && !(typeof rpList === 'function' && rpList().length)) || $('#saysend').disabled) return;
   if (F.files.some((f) => !f.id)) return alert('Wait for the documents to finish uploading.');
   const files = F.files.flatMap((f) => [f.id, ...(f.more || [])]);   /* an annotation is a note and its picture (annotate.js) */
@@ -177,7 +178,7 @@ async function say(now, branch) {
     if (S.route.page === 'thread' && branch) {
       const t = await api(`/ws/${wid}/threads/${S.route.arg}/branch`, 'POST', { text: replyWith(text), files });
       replyClear();
-      el.value = ''; grow(el); clearFiles(); keepDraft(key, '');
+      el.value = ''; grow(el); clearFiles(list); keepDraft(key, '');
       NOW.held = NOW.branch = false;
       go(`#/w/${wid}/t/${t.id}`);
       guardianLook(wid);
@@ -185,12 +186,12 @@ async function say(now, branch) {
       const own = S.thread && S.thread.id === S.route.arg ? S.thread : null;   /* the answers its cards hold go along (held.js) */
       await api(`/ws/${wid}/threads/${S.route.arg}/messages`, 'POST', { text: heldWith(own, replyWith(text)), files, now: !!now && !!(own && own.running) });
       heldClear(own); replyClear();   /* reply.js */
-      el.value = ''; grow(el); clearFiles(); keepDraft(key, '');
+      el.value = ''; grow(el); clearFiles(list); keepDraft(key, '');
       await thread(false);
       guardianLook(wid);   /* guardian.js */
     } else {
       const t = await api(`/ws/${wid}/threads`, 'POST', { text: m.quote && S.mailQuote ? `${text}\n\n${S.mailQuote}` : text, ...(m.quote ? { mail: S.route.arg } : {}), parent: m.parent, files, model: F.model, effort: F.effort, ...(m.parent ? {} : { agent: F.agent }) });
-      el.value = ''; grow(el); clearFiles(); keepDraft(key, ''); F.model = ''; F.effort = ''; F.agent = '';
+      el.value = ''; grow(el); clearFiles(list); keepDraft(key, ''); F.model = ''; F.effort = ''; F.agent = '';
       go(`#/w/${wid}/t/${t.id}`);
       guardianLook(wid);
     }
@@ -209,7 +210,30 @@ $('#say').addEventListener('input', () => { fitChat(); keepDraft(S.dkey, $('#say
 /* Documents pasted or dropped into the chat (a folder too: each file in it) go with the next message. Each is uploaded to the
    workspace as soon as it arrives, and the agent gets the path. While a file is dragged over the
    window, the chat says where to drop it. */
-const F = { wid: '', files: [], model: '', effort: '', agent: '', drag: 0, menu: false };
+const F = { wid: '', key: '', files: [], lists: new Map(), model: '', effort: '', agent: '', drag: 0, menu: false };
+/* The documents waiting for the next message are a place's, as its text is (draftKey): a thread keeps its own when the owner
+   goes to another thread or workspace and back, and after a reload. F.files is the list of the place on screen; F.lists holds
+   every place's, in memory while they upload, and in this browser (`files:<key>`) once uploaded. An upload finishes into the
+   list it was put in, wherever the owner went meanwhile. */
+function filesOf(key) {
+  if (!F.lists.has(key)) {
+    let kept = [];
+    try { kept = JSON.parse(localStorage.getItem(`files:${key}`) || '[]'); } catch (e) { kept = []; }
+    F.lists.set(key, (Array.isArray(kept) ? kept : []).filter((f) => f && f.id));
+  }
+  return F.lists.get(key);
+}
+function keepFiles() {
+  for (const [key, list] of F.lists) {
+    const done = list.filter((f) => f.id).map(({ id, name, size, type, more }) => ({ id, name, size, type, ...(more && more.length ? { more } : {}) }));
+    if (done.length) localStorage.setItem(`files:${key}`, JSON.stringify(done)); else localStorage.removeItem(`files:${key}`);
+  }
+}
+const filed = (item) => [...F.lists.values()].some((list) => list.includes(item));   /* still waiting in some place's box */
+function unfile(item) {
+  for (const list of F.lists.values()) { const i = list.indexOf(item); if (i >= 0) list.splice(i, 1); }
+  if (item.preview) URL.revokeObjectURL(item.preview);
+}
 const fileSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const isImage = (f) => /^image\/(png|jpe?g|gif|webp|avif)$/.test(f.type || '') || /\.(png|jpe?g|gif|webp|avif)$/i.test(f.name);
 function attached(files) {
@@ -221,16 +245,21 @@ function attached(files) {
 function drawFiles() {
   const box = $('#files');
   box.hidden = !F.files.length;
+  const up = (id) => `/api/ws/${F.wid || S.route.wid}/uploads/${encodeURIComponent(id)}`;
+  /* its picture: while it uploads, the file in the page; then the upload (an annotation's is its second file, `more`) */
+  const thumb = (f) => f.preview || (f.id && isImage(f) ? up(f.id) : f.more && f.more[0] && /\.png$/i.test(f.more[0]) ? up(f.more[0]) : '');
   box.innerHTML = F.files.map((f, i) => `<span class="file ${f.id ? '' : 'busy'}" title="${esc(f.name)}"${f.id || f.preview ? ` data-pend="${i}"` : ''}>
-    ${f.preview ? `<img src="${f.preview}" alt="">` : ICON.file}<span class="nm">${esc(f.name)}</span><small>${f.id ? fileSize(f.size) : 'Uploading'}</small>
+    ${thumb(f) ? `<img src="${thumb(f)}" alt="">` : ICON.file}<span class="nm">${esc(f.name)}</span><small>${f.id ? fileSize(f.size) : 'Uploading'}</small>
     <button type="button" data-unfile="${i}" aria-label="Remove ${esc(f.name)}">&times;</button></span>`).join('');
-  box.querySelectorAll('[data-unfile]').forEach((b) => { b.onclick = () => { const [f] = F.files.splice(+b.dataset.unfile, 1); if (f && f.preview) URL.revokeObjectURL(f.preview); drawFiles(); $('#say').focus(); }; });
+  box.querySelectorAll('[data-unfile]').forEach((b) => { b.onclick = () => { const f = F.files[+b.dataset.unfile]; if (f) unfile(f); drawFiles(); $('#say').focus(); }; });
   /* a click on one opens it above the box (attachments.js): its picture at once, a document once it is uploaded */
-  F.files.forEach((f) => { f.src = f.id ? `/api/ws/${F.wid || S.route.wid}/uploads/${encodeURIComponent(f.id)}` : f.preview || ''; });
+  F.files.forEach((f) => { f.src = f.id ? up(f.id) : f.preview || ''; });
   attPending(F.files, box);
+  keepFiles();
   fitChat(); place();
 }
-function clearFiles() { F.files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview)); F.files = []; drawFiles(); }
+/* Empties a place's box (the one on screen by default): a message that went takes its own, wherever the owner is now. */
+function clearFiles(list = F.files) { list.splice(0).forEach((f) => f.preview && URL.revokeObjectURL(f.preview)); drawFiles(); }
 async function attach(list) {
   const wid = S.route.wid;
   if (!chatMode() || !list.length) return;
@@ -245,10 +274,10 @@ async function attach(list) {
       const data = await res.json().catch(() => ({}));
       if (res.status === 405) throw new Error('this Swim is older than the page. Click "Restart Swim" in Settings, then try again.');
       if (!res.ok) throw new Error(data.detail || res.statusText);
-      if (F.wid !== wid || !F.files.includes(item)) continue;   /* removed, or another workspace, while it uploaded */
+      if (!filed(item)) continue;   /* removed while it uploaded */
       Object.assign(item, { id: data.id, name: data.name, size: data.size });
     } catch (err) {
-      F.files = F.files.filter((x) => x !== item);
+      unfile(item);
       alert(`${name} could not be attached: ${err.message}`);
     }
     drawFiles();

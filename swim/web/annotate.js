@@ -68,10 +68,10 @@ async function annotateAttach(f, note) {
   try {
     const pic = png ? await annotateUpload(wid, `annotation-${stamp}.png`, png, 'image/png') : null;
     const doc = await annotateUpload(wid, `annotation-${f.nid || stamp}.md`, annotateMd(f, note, pic && pic.name), 'text/markdown');
-    if (F.wid !== wid || !F.files.includes(item)) return;
+    if (!filed(item)) return;   /* removed while it uploaded (dock.js) */
     Object.assign(item, { id: doc.id, size: doc.size + (pic ? pic.size : 0), more: pic ? [pic.id] : [] });
   } catch (err) {
-    F.files = F.files.filter((x) => x !== item);
+    unfile(item);
     alert(`The annotation could not be attached: ${err.message}`);
   }
   drawFiles();

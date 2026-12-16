@@ -4,7 +4,7 @@
    Loaded before core.js, whose helpers it uses when it draws. */
 'use strict';
 
-const RG = { list: [] };
+const RG = { list: [], in: [] };   /* in: the meetings open in a browser pane now (the desktop window's word) */
 
 /* Once per reminder across every window of Swim (the main one, the projector's, the day's, a tab): each runs this file and
    shares the browser's storage, so what was done is read there afresh each time, never from a copy made when the page loaded.
@@ -30,6 +30,22 @@ function ringShown(r) {
   return Date.now() - t.at < t.wait;
 }
 
+/* A meeting the owner has joined rings no more: its address is open in a pane of the browser, floating or not (Meet adds
+   ?authuser=… to its address: the same page whatever its query says). */
+function ringSame(a, b) {
+  try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname.replace(/\/$/, '').toLowerCase() === y.pathname.replace(/\/$/, '').toLowerCase(); } catch (err) { return false; }
+}
+function ringJoined(r) {
+  if (!r.join) return false;
+  const here = typeof B !== 'undefined' && B.state ? [B.state.url] : [];   /* the pane on screen, for a window too old to be asked */
+  return [...RG.in, ...here].some((u) => u && ringSame(u, r.join));
+}
+async function ringsIn() {
+  const d = window.swimDesktop;
+  if (!d || !d.browser || !d.browser.meetings) return;
+  try { RG.in = (await d.browser.meetings()) || []; } catch (err) { RG.in = []; }
+}
+
 function ringWhen(r) {
   const min = Math.round((new Date(r.start) - Date.now()) / 60000);
   return min > 1 ? `in ${min} min` : min >= 0 ? (min === 1 ? 'in 1 min' : 'now') : `started ${-min} min ago`;
@@ -47,7 +63,7 @@ function ringHtml(r) {
 
 /* above the message box when there is one, else at the bottom of the screen; and in the screensaver's foot */
 function ringsDraw() {
-  const html = RG.list.filter(ringShown).map(ringHtml).join('');
+  const html = RG.list.filter((r) => !ringJoined(r) && ringShown(r)).map(ringHtml).join('');
   let box = $('#rings');
   if (!box) { box = document.createElement('div'); box.id = 'rings'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Meetings'); box.setAttribute('aria-live', 'polite'); document.body.append(box); }
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
@@ -77,7 +93,7 @@ function ringTell(r) {
 /* Each reminder rings once out loud (chime.js), notifications allowed or not, in one window only, and not again after a
    reload. Several reminders come at once: one chime. */
 function ringSound() {
-  const fresh = RG.list.map((r) => `${r.id}#${r.at}`).filter((k) => ringOnce('rung-heard', k));
+  const fresh = RG.list.filter((r) => !ringJoined(r)).map((r) => `${r.id}#${r.at}`).filter((k) => ringOnce('rung-heard', k));
   if (fresh.length && typeof chimePlay === 'function') chimePlay('meeting');
 }
 
@@ -97,7 +113,7 @@ function ringJoin(r) {
 
 async function ringsLoad() {
   try { RG.list = await api('/rings'); } catch (err) { return; }   /* server restarting: next time */
-  RG.list.forEach(ringTell);
+  RG.list.filter((r) => !ringJoined(r)).forEach(ringTell);   /* joined already: no notification */
   ringSound();
   ringsDraw();
 }
@@ -114,5 +130,5 @@ document.addEventListener('click', (e) => {
 }, true);
 
 setInterval(ringsLoad, 15000);
-setInterval(ringsDraw, 1000);   /* follows the message box as it moves, and the minutes as they pass */
+setInterval(() => ringsIn().then(ringsDraw), 1000);   /* follows the message box as it moves, the minutes as they pass, and the meetings joined */
 setTimeout(ringsLoad, 700);
