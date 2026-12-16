@@ -24,6 +24,7 @@ def main() -> None:
     window.add_argument("--autostart", choices=["on", "off"], default=None, help="open the window at login (or stop doing so)")
     window.add_argument("--update", action="store_true", help="pull this checkout from its repo before opening (the login launch does)")
     window.add_argument("--install", action="store_true", help="make Swim.app in ~/Applications: a double click updates Swim and opens it (Mac)")
+    window.add_argument("--prepare", action="store_true", help=argparse.SUPPRESS)  # Swim.app's, before its window opens
     add = sub.add_parser("add", help="make a workspace from a folder")
     add.add_argument("folder")
     add.add_argument("--name")
@@ -101,6 +102,9 @@ def main() -> None:
         from . import desktop
         if args.autostart:
             print(("Swim opens at login: " if args.autostart == "on" else "Removed: ") + desktop.autostart(args.autostart == "on"))
+            return
+        if args.prepare:
+            desktop.prepare(int(os.environ.get("SWIM_PORT", "4747")))
             return
         if args.install:
             print("Made " + desktop.install() + ": open it from Launchpad or Spotlight, or drag it to the Dock.")

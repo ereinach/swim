@@ -203,9 +203,11 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   works. The one place that names the old name, with `desktop/legacy.js` and the lines marked `legacy-name`;
   `scripts/rename-to-swim.py` renames a checkout and leaves them, and brings a branch started before the rename up to it.
 - `swim/desktop.py`: `swim app`, which starts the desktop window (and the server if it is not running), or shows a
-  Swim on another machine (`--server`, `--token`, kept in `$SWIM_HOME/desktop.json`). `swim app --install` makes `~/Applications/Swim.app`, the launcher
-  (Launchpad, Spotlight, the Dock): a script that runs this checkout's `swim app --update` (a pull, and the window's packages
-  when it changed them) and ends; a second launch shows the window already open (`requestSingleInstanceLock` in `desktop/main.js`).
+  Swim on another machine (`--server`, `--token`, kept in `$SWIM_HOME/desktop.json`). `swim app --install` makes `~/Applications/Swim.app`: Electron's app copied and named Swim, so the window is that app,
+  one icon in the Dock (Launchpad, Spotlight). Its start (`Resources/app/index.js`, `desktop._start`) runs `swim app --prepare` (a
+  pull, the window's packages when it changed them, the server started when none listens), then this checkout's `desktop/main.js`;
+  a second launch shows the window already open (`requestSingleInstanceLock` in `desktop/main.js`); a switch of server relaunches it
+  (`SWIM_BUNDLE`). Made again when Electron changes version (the log, `~/Library/Logs/Swim.log`, says so).
 - `desktop/windows.js`, `desktop/layouts.js`: Swim's windows and the screens they go on. Each window has a role (`main`,
   `projector`: the projector alone, which then holds the browser pane; `day`: the owner's day, `#/w/zero/day`, a simple page
   until it is built), and they pass each other messages (`win:send`; `web/windows.js`: the projector's window follows the main
@@ -281,7 +283,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `web/projects.js`: projects. A workspace is a hard perimeter (access, mail, a number on the rail); a project is a workspace
   that lives in another (`under: "<workspace id>"` in its workspace.json, `store.is_project`; any workspace, Zero too, never a
   project in a project, and a workspace that has projects cannot become one): the same folder, threads, knowledge and agent,
-  numbered after its workspace (`0a`, `0b` under 00, `3a` under 03), off the rail (its workspace's entry counts what its
+  numbered after its workspace (`0a`, `0b` under 00, `3a` under 03) and wearing its colour (none of its own: Zero's neutral palette under Zero, `_workspaces`), off the rail (its workspace's entry counts what its
   projects hold, `railEntry`, and is lit while one is on screen), listed on its workspace's home (`projectsDraw`, from `open`
   and `latest` of its /api/state entry). Graduate, and "Make it a project there" with the workspace picked, are in the
   Danger zone (`projectSection`), the owner's only. A project has no settings of its own: while it is in a workspace
@@ -429,7 +431,10 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   guesses so this read places them again. Background work off under pytest: tests fake `judge`.
 - `swim/codes.py`, `web/codes.js`: verification codes. A sign-in code, a one-time password or a confirmation code that a
   service sent to any mailbox some workspace reads shows in a small card at the top of Swim (and in the quick bar), whatever
-  workspace is on screen: who sent it (name, site, address), the code, a click copies it. No model: `find`, a pattern match
+  workspace is on screen, and on the phone (`web/m/`, a quick look each time the owner comes back to Swim): who sent it
+  (name, site, address), the code, a click copies it. A sign-in link ("magic link") too,
+  copied and never opened (`link`; `links` reads it from the HTML before it becomes text, `_signin` in mailboxes.py on what a
+  fetch or a quick look brings, taken off by `mail.fetch` before the mail is kept). No model: `find`, a pattern match
   (a code word, a code near `code`, no mailing list nor promotion, no year nor amount), on what `mail.fetch` brings (`take`)
   and on a quick look (`watch`: every `EVERY` seconds for `WATCH`, each mailbox's last minutes in one call, `recent` on each
   service), started when the quick bar opens or the projector's browser lands on a sign-in page (`codesNear`). Kept in

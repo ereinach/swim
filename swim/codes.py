@@ -1,4 +1,5 @@
-"""Verification codes: the sign-in codes, one-time passwords and confirmation codes services send by mail, shown at the
+"""Verification codes: the sign-in codes, one-time passwords and confirmation codes services send by mail (and the sign-in
+links, "magic links", copied too, never opened), shown at the
 top of Swim whatever workspace is on screen, copied in one click (web/codes.js).
 
 Every mailbox some workspace reads counts, Zero's too: the owner signs in to services for every project, and a code
@@ -38,6 +39,13 @@ MIXED = re.compile(r"(?<![\w-])(?=[A-Z0-9-]{6,9}(?![\w-]))(?=[A-Z-]*\d)(?=[\d-]*
 SECOND = {"co", "com", "org", "net", "gov", "gouv", "ac", "edu", "ne", "or"}  # bank.co.uk is bank's, as bnc.ca is bnc's
 NEAR = 160  # characters between the code and its anchor at most
 
+# a sign-in link (a "magic link"): the mail says so, and the button or the line before the address says so too
+LINKED = re.compile(r"sign[- ]?in|log[- ]?in|magic link|verify your|confirm your|connexion|connecter|vérifie|confirme", re.I)
+BUTTON = re.compile(r"sign[- ]?in|log[- ]?in|magic|verify|confirm|connexion|connecter|vérifier|confirmer|continue|access your", re.I)
+NOT_LINK = re.compile(r"unsubscribe|désabonn|privacy|help|support|terms|preferences|report|not you|wasn.?t you|reset", re.I)
+_A = re.compile(r"""(?is)<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>""")
+_URL = re.compile(r"https://[^\s<>\"')\]]+")
+
 _lock = threading.Lock()
 _codes: dict[str, dict] = {}  # message key -> the code shown
 _gone: dict[str, float] = {}  # message key -> when it was copied or dismissed: not shown again
@@ -70,6 +78,33 @@ def find(m: dict) -> str:
             if d < far:
                 best, far = code, d
     return best
+
+
+def links(raw: str) -> str:
+    """A body's sign-in link, read before its HTML becomes text (mailboxes.py): the address of the first button that says
+    sign in, verify or confirm; in plain text, the first address the words just before it say so of. "" when none."""
+    import html as _html
+    for href, label in _A.findall(raw or ""):
+        href, label = _html.unescape(href.strip()), " ".join(re.sub(r"<[^>]+>", " ", label).split())
+        if href.startswith("https://") and BUTTON.search(label) and not NOT_LINK.search(f"{label} {href}"):
+            return href
+    if "<a" in (raw or "").lower():
+        return ""
+    for u in _URL.finditer(raw or ""):
+        before = (raw or "")[max(0, u.start() - 100):u.start()]
+        if BUTTON.search(before) and not NOT_LINK.search(before[-40:] + u.group(0)):
+            return u.group(0).rstrip(".,;")
+    return ""
+
+
+def link(m: dict) -> str:
+    """The sign-in link a mail sends, or "" (a mailing list's, or one selling something, is none)."""
+    if m.get("list"):
+        return ""
+    head = f"{m.get('subject') or ''}\n{m.get('snippet') or ''}"
+    if PROMO.search(head) or not LINKED.search(f"{head}\n{str(m.get('body') or '')[:1500]}"):
+        return ""
+    return m.get("signin") or links(str(m.get("body") or ""))
 
 
 def _domain(address: str) -> str:
@@ -105,7 +140,9 @@ def take(ms, now: datetime | None = None) -> int:
         k = m.get("key") or f"{m.get('account', '')}:{m.get('id', '')}"
         if k in _codes or k in _gone:
             continue
-        code = find(m)
+        code, kind = find(m), "code"
+        if not code:
+            code, kind = link(m), "link"
         if not code:
             continue
         sender = m.get("from") or {}
@@ -113,7 +150,7 @@ def take(ms, now: datetime | None = None) -> int:
         domain = _domain(address) if "@" in address else ""
         copy = re.sub(r"[ -]", "", code) if code.replace(" ", "").replace("-", "").isdigit() else code
         with _lock:
-            _codes[k] = {"id": k, "code": code, "copy": copy, "service": _service(str(sender.get("name") or ""), domain),
+            _codes[k] = {"id": k, "kind": kind, "code": code if kind == "code" else "Sign-in link", "copy": copy, "service": _service(str(sender.get("name") or ""), domain),
                          "address": address, "domain": domain, "subject": str(m.get("subject") or "")[:120],
                          "to": str(m.get("account") or ""), "date": when.isoformat(timespec="seconds")}
         new += 1

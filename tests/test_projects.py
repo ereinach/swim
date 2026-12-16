@@ -29,6 +29,18 @@ def test_a_project_takes_no_number_and_graduates_back(tmp_path):
     assert [w["num"] for w in store.workspaces()] == ["00", "01", "02"]
 
 
+def test_a_project_wears_its_workspace_colour(tmp_path):
+    a, b = _two(tmp_path)
+    own = store.workspace(a)["colour"]
+    assert own and store.workspace("zero")["colour"] is None
+    store.update_workspace(a, {"under": "zero"})
+    assert store.workspace(a)["colour"] is None  # Zero's neutral palette, never a colour of its own
+    store.update_workspace(a, {"under": b})
+    assert store.workspace(a)["colour"] == store.workspace(b)["colour"]
+    store.update_workspace(a, {"under": ""})
+    assert store.workspace(a)["colour"] == own  # graduated, its own again
+
+
 def test_what_cannot_be_a_project(tmp_path):
     a, b = _two(tmp_path)
     with pytest.raises(ValueError):

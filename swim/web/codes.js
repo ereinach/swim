@@ -1,8 +1,10 @@
 /* Verification codes (codes.py): a code a service just sent to any mailbox some workspace reads shows in a small card at
-   the top of Swim, whatever workspace is on screen, with who sent it (their name, site and address). A click on the
+   the top of Swim, whatever workspace is on screen, with who sent it (their name, site and address). A sign-in link
+   (a "magic link") shows the same way and is copied, never opened: the owner pastes it where they sign in. A click on the
    card copies the code and puts it away; × puts it away. Each card goes by itself once its code is 10 minutes old.
    Asked every 15 seconds, every 3 while a quick look runs. A quick look starts when the projector's browser lands on
-   a sign-in page (`codesNear`, from projector.js), and when the quick bar opens (quick.js).
+   a sign-in page (`codesNear`, from projector.js), when the quick bar opens (quick.js), and on the phone (web/m/) when
+   the owner comes back to Swim.
    Not a <dialog>: an overlay would put the projector's browser away, and that is where the code is typed. */
 'use strict';
 
@@ -13,7 +15,7 @@ function codeHtml(c) {
   const min = Math.max(1, Math.ceil(c.left / 60));
   const from = [c.domain, c.address].filter(Boolean).join(' · ');
   return `<div class="cdcard" data-cd="${esc(c.id)}">
-    <button class="cdcopy" data-cdcopy="${esc(c.id)}" title="Copy ${esc(c.copy)}">
+    <button class="cdcopy${c.kind === 'link' ? ' link' : ''}" data-cdcopy="${esc(c.id)}" title="${c.kind === 'link' ? 'Copy the sign-in link (it is not opened)' : `Copy ${esc(c.copy)}`}">
       <span class="cdwho"><b>${esc(c.service)}</b><span class="mu">${esc(from)}</span></span>
       <span class="cdcode">${esc(c.code)}</span><span class="cdicon">${CD_COPY}</span></button>
     <span class="cdleft mu" title="Sent to ${esc(c.to)}">${min} min</span>
@@ -39,7 +41,7 @@ async function codesLoad() {
   let got = null;
   try { got = await api('/codes'); } catch (err) { /* server restarting: next time */ }
   if (got) { CD.list = got.codes || []; codesDraw(); }
-  CD.timer = setTimeout(codesLoad, got && got.watching ? 3000 : 15000);
+  CD.timer = setTimeout(codesTick, got && got.watching ? 3000 : 15000);
 }
 
 /* The owner is signing in somewhere: look at the mailboxes every few seconds for a while (once a minute at most from here). */
@@ -82,4 +84,15 @@ document.addEventListener('click', (e) => {
   if (b.dataset.cdcopy) codeCopy(c, b); else codeGone(c.id);
 }, true);
 
+/* The phone (web/m/): no quick bar nor projector there, so coming back to Swim is the sign. The owner who switches from a
+   sign-in to Swim is most often fetching the code: a quick look starts, and the cards are asked at once. Hidden, no asking. */
+if (document.body.classList.contains('mobile') || location.pathname.startsWith('/m')) {
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { codesWatch(); codesLoad(); } });
+  setTimeout(codesWatch, 1500);
+}
+
+async function codesTick() {
+  if (document.hidden) { clearTimeout(CD.timer); CD.timer = setTimeout(codesTick, 15000); return; }
+  return codesLoad();
+}
 setTimeout(codesLoad, 900);

@@ -471,6 +471,8 @@ def fetch(acc: str, app: str, now: datetime | None = None, stale: bool = False) 
             codes.take([{**m, "key": k} for k, m in got.items()], now)
         except Exception as exc:
             print(f"Codes of {acc}: {exc}", file=sys.stderr)
+        for m in got.values():  # a sign-in link is held in memory only, never kept with the mail
+            m.pop("signin", None)
         old = (now - timedelta(days=DAYS)).isoformat()
 
         def merge(data: dict) -> None:

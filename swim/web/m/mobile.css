@@ -277,3 +277,7 @@ body[data-page="browser"] #main { display: flex; flex-direction: column; overflo
 .mswipe.sub .march { left: calc(var(--depth, 0) * 22px); }   /* the archive layer starts at the indent, never a grey band beside the row */
 .mswipe.sub::before { content: ''; position: absolute; z-index: 1; left: calc(var(--depth, 0) * 22px - 15px); top: 0; width: 9px; height: 21px;
   border-left: 1.5px solid color-mix(in srgb, var(--mu) 55%, transparent); border-bottom: 1.5px solid color-mix(in srgb, var(--mu) 55%, transparent); border-bottom-left-radius: 6px; pointer-events: none; }
+/* verification codes (codes.js): below the phone's notch, the width of the screen, big enough to tap */
+#codes { top: calc(env(safe-area-inset-top) + 8px); width: calc(100vw - 16px); }
+.cdcopy { min-height: 48px; }
+.cdx { width: 40px; height: 40px; }

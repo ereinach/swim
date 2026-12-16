@@ -138,37 +138,110 @@ def update() -> str:
 
 
 LAUNCHER = Path("~/Applications/Swim.app").expanduser()
+LOG = Path("~/Library/Logs/Swim.log").expanduser()
+
+
+def _electron_app() -> Path | None:
+    """Electron's own app, in `desktop/node_modules` (this checkout's, or the main folder's)."""
+    electron = find_electron()
+    found = electron and electron.resolve().parent / "dist" / "Electron.app"
+    return found if found and found.exists() else None
+
+
+def _version(app: Path) -> str:
+    try:
+        with open(app / "Contents" / "Info.plist", "rb") as f:
+            return str(plistlib.load(f).get("CFBundleVersion", ""))
+    except (OSError, ValueError):
+        return ""
+
+
+def _start(command: list[str]) -> str:
+    """The start of Swim.app, `Contents/Resources/app/index.js`: Electron runs it before the window's own main.js. It runs
+    `swim app --prepare` (the update, the server), reads which Swim to show from its last line, then loads main.js. Launched
+    from the Dock, a Mac app gets almost no PATH: the one Swim.app was made with is written here."""
+    j = json.dumps
+    return f"""/* Swim.app's start, made by `swim app --install` (swim/desktop.py): updates Swim, starts its server, opens the window. */
+const fs = require('fs');
+const path = require('path');
+const {{ spawnSync }} = require('child_process');
+process.env.PATH = {j(os.environ.get("PATH", "/usr/bin:/bin"))};
+delete process.env.SWIM_SERVER; delete process.env.SWIM_TOKEN;   /* a relaunch reads the choice again */
+const log = path.join(require('os').homedir(), 'Library', 'Logs', 'Swim.log');
+const done = spawnSync({j(command[0])}, {j(command[1:])}, {{ cwd: {j(str(SHELL.parent))}, encoding: 'utf8', timeout: 900000 }});
+try {{ fs.appendFileSync(log, `== ${{new Date().toString()}}\\n${{done.stderr || ''}}${{done.error ? done.error + '\\n' : ''}}`); }} catch (e) {{}}
+let got = {{}};
+try {{ got = JSON.parse((done.stdout || '').trim().split('\\n').pop()) || {{}}; }} catch (e) {{}}
+if (got.port) process.env.SWIM_PORT = String(got.port);
+if (got.server) {{ process.env.SWIM_SERVER = got.server; process.env.SWIM_TOKEN = got.token || ''; }}
+if (got.pid) process.on('exit', () => {{ try {{ process.kill(got.pid); }} catch (e) {{}} }});   /* the server it started ends with it */
+process.env.SWIM_BUNDLE = '1';   /* a switch of server relaunches the app (server.js) */
+require({j(str(SHELL / "main.js"))});
+"""
 
 
 def install(at: Path = LAUNCHER) -> str:
-    """Swim.app, the launcher (`swim app --install`, Mac only): opened from Launchpad, Spotlight or the Dock, it updates
-    this checkout and opens the window (`swim app --update`), or shows the one already open (one window per profile,
-    main.js). It holds no Swim of its own: a script that runs this folder's, with the PATH it was made with, then ends.
-    What it says goes to ~/Library/Logs/Swim.log. Made again by the same command, to move it to another checkout."""
+    """Swim.app (`swim app --install`, Mac only): the desktop window as an app of its own, opened from Launchpad, Spotlight or
+    the Dock. It is Electron's app copied and named Swim, so the window it opens is that app, with one icon in the Dock (a
+    launcher that opened Electron showed a second one). On each launch it updates this checkout and starts the server
+    (`swim app --prepare`), then runs this checkout's `desktop/main.js`; a second launch shows the window already open.
+    What it says goes to ~/Library/Logs/Swim.log. Made again by the same command, to move it to another checkout or when
+    the window's Electron changed version (the log says so)."""
     if sys.platform != "darwin":
         sys.exit("Swim.app is for a Mac. Elsewhere: swim app --autostart on")
+    electron = _electron_app()
+    if electron is None:
+        sys.exit(f"Swim.app is made from Electron, installed once with: npm install --prefix {SHELL}")
     uv = shutil.which("uv")
-    run = [uv, "run", "swim", "app", "--update"] if uv else [sys.executable, "-m", "swim", "app", "--update"]
-    q = lambda s: "'" + str(s).replace("'", "'\\''") + "'"  # noqa: E731  a shell word
+    run = [uv, "run", "swim", "app", "--prepare"] if uv else [sys.executable, "-m", "swim", "app", "--prepare"]
     contents = at / "Contents"
     shutil.rmtree(at, ignore_errors=True)
-    (contents / "MacOS").mkdir(parents=True)
-    (contents / "Resources").mkdir()
-    script = contents / "MacOS" / "swim"
-    script.write_text("#!/bin/sh\n# Swim's launcher, made by `swim app --install`: updates Swim, opens its window, and ends.\n"
-                      f"cd {q(SHELL.parent)} || exit 1\nexport PATH={q(os.environ.get('PATH', '/usr/bin:/bin'))}\n"
-                      'log="$HOME/Library/Logs/Swim.log"\necho "== $(date)" >> "$log"\n'
-                      f"nohup {' '.join(q(c) for c in run)} >> \"$log\" 2>&1 &\n")
-    script.chmod(0o755)
+    at.parent.mkdir(parents=True, exist_ok=True)
+    if subprocess.run(["cp", "-cR", str(electron), str(at)], capture_output=True).returncode != 0:  # a clone on APFS
+        shutil.rmtree(at, ignore_errors=True)
+        subprocess.run(["ditto", str(electron), str(at)], check=True)
+    start = contents / "Resources" / "app"
+    start.mkdir(exist_ok=True)
+    # the same name as desktop/package.json: the window keeps its sign-ins (its profile is named after it)
+    (start / "package.json").write_text(json.dumps({"name": "swim-desktop", "productName": "Swim", "main": "index.js"}, indent=2))
+    (start / "index.js").write_text(_start(run))
     icon = _icns(contents / "Resources" / "Swim.icns")
+    with open(contents / "Info.plist", "rb") as f:
+        info = plistlib.load(f)
+    info.update({"CFBundleName": "Swim", "CFBundleDisplayName": "Swim", "CFBundleIdentifier": "app.swim.desktop",
+                 **({"CFBundleIconFile": "Swim"} if icon else {})})
+    info.pop("LSUIElement", None)
     with open(contents / "Info.plist", "wb") as f:
-        plistlib.dump({"CFBundleName": "Swim", "CFBundleDisplayName": "Swim", "CFBundleIdentifier": "app.swim.launcher",
-                       "CFBundleExecutable": "swim", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0",
-                       "CFBundleVersion": "1", **({"CFBundleIconFile": "Swim"} if icon else {}),
-                       # the launcher has no Dock icon of its own while it runs: the window has one
-                       "LSUIElement": True, "LSMinimumSystemVersion": "11.0"}, f)
+        plistlib.dump(info, f)
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(at)], capture_output=True)  # sealed again, ad hoc
     subprocess.run(["touch", str(at)])  # Finder and the Dock read the icon again
     return str(at)
+
+
+def prepare(port: int) -> dict:
+    """What Swim.app runs before its window opens (`swim app --prepare`): the update, the server started when this computer's is shown and none listens. Its last line is JSON for the
+    app's start: the port, the Swim on another machine (`server`, `token`) or the server it started (`pid`), which ends
+    with the window as with `swim app`."""
+    print(f"Update: {update()}", file=sys.stderr)
+    electron = _electron_app()
+    if electron and LAUNCHER.exists() and _version(electron) != _version(LAUNCHER):
+        print(f"Swim.app runs Electron {_version(LAUNCHER)}, the window now wants {_version(electron)}: swim app --install", file=sys.stderr)
+    out: dict = {"port": port}
+    far = remote()
+    if far:
+        out.update(server=far["server"], token=far.get("token", ""))
+    elif not listening(port):
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG, "ab") as log:
+            server = subprocess.Popen([sys.executable, "-m", "swim", "serve"], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                                      env={**os.environ, "SWIM_PORT": str(port)}, start_new_session=True)
+        for _ in range(150):
+            if listening(port) or server.poll() is not None:
+                break
+            time.sleep(0.1)
+        out["pid"] = server.pid
+    print(json.dumps(out))
+    return out
 
 
 def _icns(out: Path) -> bool:

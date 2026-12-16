@@ -1,6 +1,6 @@
 /* Which Swim the window shows, picked from the tray: this computer's, or one on another machine (private/docs/HOSTING.md).
    The choice is kept in $SWIM_HOME/desktop.json, as `swim app --server` keeps it; the window then quits with
-   SWITCH, which `swim app` takes as "start me again" and reads the file. */
+   SWITCH, which `swim app` takes as "start me again" and reads the file; Swim.app relaunches itself instead. */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -20,6 +20,7 @@ function keep(server, token) {
 
 function switchTo(server, token) {
   keep(server, token);
+  if (process.env.SWIM_BUNDLE) { app.relaunch(); app.exit(0); return; }   /* Swim.app starts itself again, and reads the file */
   app.exit(SWITCH);
 }
 

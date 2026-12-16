@@ -15,3 +15,4 @@
 .cdcard.copied .cdcode { color: var(--ac); letter-spacing: 0; font-size: 14px; }
 .cdleft { flex: none; font-size: 12px; }
 .cdx { flex: none; width: 30px; height: 30px; color: var(--mu); }
+.cdcopy.link .cdcode { font-family: inherit; font-size: 14px; font-weight: 500; letter-spacing: 0; }

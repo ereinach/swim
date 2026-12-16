@@ -95,3 +95,44 @@ def test_no_agent_reads_a_code(home):  # noqa: F811
         assert c.post("/api/codes/watch", headers=badge).status_code == 403
     assert c.post(f"/api/codes/{codes.due(NOW)[0]['id']}/gone", headers={"X-Swim": "1"}).json() == {"ok": True}
     assert c.get("/api/codes").json()["codes"] == []
+
+
+SLACK = ('<p>Click below to sign in to Acme.</p><a href="https://acme.slack.com/z/abc?x=1&amp;y=2" class="b">Sign in to Slack</a>'
+         '<a href="https://slack.com/unsubscribe">Unsubscribe</a>')
+
+
+def test_a_sign_in_link_is_found_in_a_button_or_after_its_words():
+    assert codes.links(SLACK) == "https://acme.slack.com/z/abc?x=1&y=2"
+    assert codes.links("Hi,\nUse this magic link to log in:\nhttps://app.notion.so/loginwithemail?t=Q9.\nThanks") == \
+           "https://app.notion.so/loginwithemail?t=Q9"
+    assert codes.links('<a href="https://acme.com/privacy">Privacy</a> <a href="http://x.com/login">Log in</a>') == ""  # no https
+    assert codes.links("Read our blog: https://acme.com/blog") == ""
+
+
+def test_a_sign_in_link_shows_and_is_copied_whole_never_kept_with_the_mail():
+    m = mail("Sign in to Slack", "Click below to sign in", sender=("Slack", "no-reply@slack.com"),
+             signin=codes.links(SLACK))
+    assert codes.find(m) == "" and codes.take([m], NOW) == 1
+    c, = codes.due(NOW)
+    assert (c["kind"], c["code"], c["copy"], c["domain"]) == ("link", "Sign-in link", "https://acme.slack.com/z/abc?x=1&y=2", "slack.com")
+    news = mail("Log in to see our sale", "50% off: sign in now", signin="https://shop.com/login", ago=0)
+    assert codes.take([news], NOW) == 0  # selling something
+
+
+def test_the_fetch_takes_the_link_off_before_the_mail_is_kept(home, monkeypatch):  # noqa: F811
+    from swim import mail as mailmod
+    from swim import mailboxes
+    raw = {"messageId": "m1", "threadId": "t1", "sender": "Slack <no-reply@slack.com>", "subject": "Sign in to Slack",
+           "messageText": SLACK, "messageTimestamp": NOW.isoformat(), "labelIds": ["INBOX", "UNREAD"]}
+    monkeypatch.setattr(mailboxes, "_run", lambda slug, acc, args: {"messages": [raw]} if slug == "GMAIL_FETCH_EMAILS" and args.get("query", "").startswith("after:") and not args.get("ids_only") else {"messages": []})
+    monkeypatch.setattr(mailmod, "_me", lambda acc: "me@x")
+    assert mailmod.fetch("ca_1", "gmail", NOW) == 1
+    assert [c["copy"] for c in codes.due(NOW)] == ["https://acme.slack.com/z/abc?x=1&y=2"]
+    kept = mailmod._account("ca_1")["messages"]
+    assert kept and all("signin" not in m for m in kept.values())
+
+
+def test_the_phone_shows_the_card_too(home):  # noqa: F811
+    from swim.server import app
+    page = TestClient(app).get("/m").text
+    assert '<script src="/codes.js"></script>' in page and '<link rel="stylesheet" href="/codes.css">' in page

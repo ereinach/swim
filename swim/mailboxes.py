@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import formataddr, getaddresses, parseaddr
 from pathlib import Path
 
-from . import composio, mime, richtext, sessions, store
+from . import codes, composio, mime, richtext, sessions, store
 
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 GMAIL_UP = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
@@ -117,6 +117,13 @@ def _text(raw: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", html.unescape(re.sub(r"<[^>]+>", "", raw))).strip()
 
 
+def _signin(raw) -> dict:
+    """A fresh message's sign-in link, read from its body before the HTML becomes text (codes.py). Only what a fetch or a
+    quick look brings carries it; mail.fetch takes it off before the mail is kept."""
+    link = codes.links(str(raw or ""))
+    return {"signin": link} if link else {}
+
+
 def _when(v) -> str:
     """A date as the service gives it, as ISO with an offset."""
     s = str(v or "").strip()
@@ -197,7 +204,7 @@ class Gmail:
             data = _run("GMAIL_FETCH_EMAILS", account, {
                 "query": f"after:{int(since.timestamp())} -in:sent -in:chats", "max_results": size,
                 "verbose": True, "include_payload": True, **({"page_token": token} if token else {})})
-            return [Gmail.read(account, m) for m in _list(data, "messages")], data.get("nextPageToken") or ""
+            return [{**Gmail.read(account, m), **_signin(m.get("messageText"))} for m in _list(data, "messages")], data.get("nextPageToken") or ""
         return _paged(page)
 
     @staticmethod
@@ -205,7 +212,7 @@ class Gmail:
         """The last few messages received since then, one call, no files: a quick look for a code (codes.py)."""
         data = _run("GMAIL_FETCH_EMAILS", account, {"query": f"after:{int(since.timestamp())} -in:sent -in:chats",
                                                     "max_results": most, "verbose": True, "include_payload": False})
-        return [Gmail.read(account, m) for m in _list(data, "messages")]
+        return [{**Gmail.read(account, m), **_signin(m.get("messageText"))} for m in _list(data, "messages")]
 
     @staticmethod
     def sent(account: str, since: datetime) -> list[str]:
@@ -445,7 +452,7 @@ class Outlook:
             data = _run("OUTLOOK_LIST_MESSAGES", account, {
                 "folder": "inbox", "top": size, "received_date_time_ge": since.astimezone(timezone.utc).isoformat(timespec="seconds"),
                 **({"page_token": token} if token else {})})
-            return [Outlook.read(account, m) for m in _list(data, "value", "messages")], data.get("next_page_token") or ""
+            return [{**Outlook.read(account, m), **_signin((m.get("body") or {}).get("content"))} for m in _list(data, "value", "messages")], data.get("next_page_token") or ""
         return _paged(page)
 
     @staticmethod
@@ -453,7 +460,7 @@ class Outlook:
         """The last few messages received since then, one call: a quick look for a code (codes.py)."""
         data = _run("OUTLOOK_LIST_MESSAGES", account, {
             "folder": "inbox", "top": most, "received_date_time_ge": since.astimezone(timezone.utc).isoformat(timespec="seconds")})
-        return [Outlook.read(account, m) for m in _list(data, "value", "messages")]
+        return [{**Outlook.read(account, m), **_signin((m.get("body") or {}).get("content"))} for m in _list(data, "value", "messages")]
 
     @staticmethod
     def sent(account: str, since: datetime) -> list[str]:

@@ -277,6 +277,9 @@ def _workspaces() -> tuple[bytes, dict[str, bytes]]:
     for w in out[len(spaces):]:
         i = nth[w["under"]] = nth.get(w["under"], -1) + 1
         w["num"] = f"{of[w['under']]}" + (chr(ord("a") + i) if i < 26 else "+")
+        # A project has no colour of its own: it wears its workspace's (none for Zero, its neutral palette), wherever it
+        # shows. Its own file keeps what it had, for the day it graduates.
+        w["colour"] = spaces[of[w["under"]]].get("colour")
     for w in out:
         w["agent_name"] = ZERO_NAME if w["id"] == "zero" else (w.get("agent_name") or "").strip() or default_agent_name(w["name"])
     blob = pickle.dumps(out, pickle.HIGHEST_PROTOCOL)

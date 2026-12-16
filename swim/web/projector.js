@@ -38,6 +38,8 @@ if (DESK && DESK.mac) document.documentElement.classList.add('desk');
    `windows.expose` (its own code loads only when it is quit and opened again): with two screens the button then shows
    greyed and says so (EXPOSE_OLD), rather than being missing with no word. */
 const EXPOSE_OLD = "This window's own code is too old to show the projector on another screen, even if you just opened it: it runs the Swim checkout on this Mac, which has not got that change yet. Update that checkout (git pull), then quit Swim (menu bar icon, Quit Swim) and open it again.";
+/* The same for the browser's tabs: a window from before them has no `browser.close` (Cmd+T, newTab). */
+const TABS_OLD = "This window's own code is from before the browser had tabs: a new tab would take the place of the one on screen. Quit Swim (menu bar icon, Quit Swim) and open it again to load it (if Swim runs on another machine, update this Mac's checkout first: git pull).";
 let screenCount = 1;
 function screensWatch() {
   if (!DESK || !DESK.windows || !DESK.screens || PROJ_ROLE !== 'main') return;
@@ -433,6 +435,7 @@ function newTab() {
   /* a tab of its own, as in a browser; but the one on screen when it is still empty, or when no tab shows at all */
   const empty = B.open && !B.cur && isBTab(B.tab) && !browserAt() && !B.state.loading;
   if (!B.open || B.noBrowser || empty) openBrowser();
+  else if (!DESK.browser.close) return alert(TABS_OLD);   /* a window from before the tabs (desktop/preload.js): one pane per place, which the new tab's page would replace */
   else openBrowser(undefined, false, 'b:' + Math.random().toString(36).slice(2, 8));
   $('#browserurl').value = '';
   $('#browserurl').focus();
