@@ -5,7 +5,7 @@
 const STALE = 7 * 24 * 3600 * 1000;   /* untouched this long: red, not bold */
 function threadLook(t) {
   if (!t.archived && !t.running && !t.approval && Date.now() - new Date(t.updated) > STALE) return 'stale';
-  if (t.approval || (t.needs_you && !t.running)) return 'asks';
+  if (t.approval || (t.needs_you && !t.running && t.why !== 'lock' && !t.nightly)) return 'asks';   /* a tool refused, the nightly pass: not bold */
   if (t.archived) return 'gone';
   if (t.suggest_archive && !t.running) return 'ready';
   return 'open';
@@ -58,32 +58,55 @@ function familySections(threads, tests, every = threads) {
 }
 
 /* ----------------------------------------------------------------- inbox */
+/* The Home list, by who waits on whom. "For you" first, one list ranked: a person who wrote and is waiting (mail.person,
+   sorted urgent or important by Zero, or in focus), then the same with a reply Swim already prepared (a click away),
+   then a thread whose agent asks the owner something (a question, a go-ahead, an approval it waits on now, a turn that
+   broke) in the last week. A thread an agent started is rarely worth more than what a person sends. A tool refused
+   mid-turn (`why` lock), Noctambulist's nightly pass and a question left a week stay with the rest, their icon on the
+   line. Within a rank, what Focus picked first, then the newest. Alerts (a machine's urgent mail: a build failed, a
+   card refused) fold apart under it, the same alert once with its count. Then Working, Later, Today, Earlier. */
+const ASKS = 7 * 24 * 3600 * 1000;   /* a thread's question older than this leaves "For you" */
+function forYou(t) {
+  if (t.approval) return true;
+  return t.needs_you && !t.running && !t.nightly && (t.why || 'reply') !== 'lock' && Date.now() - new Date(t.updated) < ASKS;
+}
+/* An alert's family: the same sender and the same subject once its numbers and ids are out ("Build failed for x" ×3). */
+const alertKind = (c) => `${c.from}|${String(c.subject).toLowerCase().replace(/[\d#()[\]:,.-]+/g, ' ').replace(/\s+/g, ' ').trim()}`;
+function alertRows(convs) {
+  const by = new Map();
+  for (const c of convs.sort((a, b) => (b.date > a.date ? 1 : -1))) {
+    const k = alertKind(c);
+    if (by.has(k)) by.get(k).also++;
+    else by.set(k, { ...c, also: 0 });
+  }
+  return [...by.values()];
+}
 function inboxRows(threads, convs = []) {
   const at = (x) => x.key ? x.date : x.at;   /* a mail conversation has a key; a family of threads its newest member's date */
-  const calm = (t) => !t.running && !t.needs_you && !t.later && !t.approval;
+  const calm = (t) => !t.running && !t.later && !forYou(t);
   const tests = [
-    (t) => (t.needs_you && !t.running) || t.approval,
-    (t) => calm(t) && t.focus,   /* picked every hour (focus.py) */
+    forYou,
     (t) => t.running && !t.approval,
-    (t) => t.later && !t.running && !t.needs_you,   /* sent with !!later: they wait for the 5-hour window to have room */
-    (t) => calm(t) && !t.focus && isToday(t.updated),
-    (t) => calm(t) && !t.focus && !isToday(t.updated),
+    (t) => t.later && !t.running && !forYou(t),   /* sent with !!later: they wait for the 5-hour window to have room */
+    (t) => calm(t) && isToday(t.updated),
+    (t) => calm(t) && !isToday(t.updated),
   ];
-  const [you, focus, work, later, today, earlier] = familySections(threads, tests);   /* a sub-thread stays under its parent, the family in its most pressing section */
-  const mails = (test) => convs.filter(test).map((c) => ({ ...c }));
+  const [you, work, later, today, earlier] = familySections(threads, tests);   /* a sub-thread stays under its parent, the family in its most pressing section */
+  const people = convs.filter((c) => c.attn === 'you'), alerts = convs.filter((c) => c.attn === 'alert'), rest = convs.filter((c) => !c.attn);
+  const rank = (x) => x.key ? (x.draft ? 1 : 0) : 2;
+  const focused = (x) => x.key ? !!x.focus : x.rows.some(([t]) => t.focus);
+  const ranked = [...people, ...you].sort((a, b) => rank(a) - rank(b) || focused(b) - focused(a) || (at(b) > at(a) ? 1 : -1));
   const by = (xs) => xs.sort((a, b) => (at(b) > at(a) ? 1 : -1));
   const groups = [
-    ['Needs you', you, true],
-    ['Focus', by([...focus, ...mails((c) => c.focus)]), true],
+    ['For you', ranked, true],
+    ['Alerts', alertRows(alerts), false, true],
     ['Working', work],
     ['Later', later],
-    ['Today', by([...today, ...mails((c) => !c.focus && isToday(c.date))])],
-    ['Earlier', by([...earlier, ...mails((c) => !c.focus && !isToday(c.date))])],
+    ['Today', by([...today, ...rest.filter((c) => isToday(c.date))])],
+    ['Earlier', by([...earlier, ...rest.filter((c) => !isToday(c.date))])],
   ].filter((g) => g[1].length);
   if (!groups.length) return `<div class="empty">${Life.icon('sending', { size: 36, board: true })}<span>Nothing here yet. Start a thread to talk to ${esc(agentName())}.</span></div>`;
-  return groups.map(([label, items, hot]) => `
-    <div class="section ${hot ? 'hot' : ''}"><div class="label">${label}</div>
-    ${items.map((x) => x.key ? mailRow(x) : `<div class="family">${x.rows.map(([t, depth]) => {   /* mail.js draws a conversation */
+  const one = (x) => x.key ? mailRow(x) : `<div class="family">${x.rows.map(([t, depth]) => {   /* mail.js draws a conversation */
       const meta = t.focus && calm(t) ? esc(t.focus) : t.approval ? `Wants to use ${esc(t.approval)}` : t.running ? esc(t.activity || 'Working') : t.later ? 'Waits for room' : t.tasks_total ? (t.tasks_done === t.tasks_total ? 'Done' : `${t.tasks_done} of ${t.tasks_total}`) : '';
       const state = t.running && !t.approval ? Life.icon('working', { size: 10, label: 'Working' })
         : t.approval ? Life.icon('asking', { size: 10, label: 'Waiting for permission' })
@@ -96,8 +119,13 @@ function inboxRows(threads, convs = []) {
         <span class="cond">${meta}</span><span class="time cond">${when(t.updated)}</span></button>`;
       /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Noctambulist's countdown (archive.js) */
       return archLine(t, row);
-    }).join('')}</div>`).join('')}</div>`).join('');
+    }).join('')}</div>`;
+  return groups.map(([label, items, hot, fold]) => fold
+    ? `<details class="section alerts"${ALERTS_OPEN ? ' open' : ''}><summary class="label">${label} <span class="cond">${items.length}</span></summary>${items.map(one).join('')}</details>`
+    : `<div class="section ${hot ? 'hot' : ''}"><div class="label">${label}</div>${items.map(one).join('')}</div>`).join('');
 }
+let ALERTS_OPEN = false;   /* the Alerts fold, kept open across refreshes once the owner opened it */
+document.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('details.alerts')) ALERTS_OPEN = e.target.open; }, true);
 /* Mail's panels, by priority (mailprio.py): Zero sorts the recent mail by what it asks of the owner now, reading their goals
    of the week and the day and the backlog; what is older or not sorted yet is in Other. The first panel shows the threads
    and its mail, with the focus picked from every panel; each other panel shows only its mail. Every tab shows, with its
@@ -122,8 +150,8 @@ function panelTabs(panels, on) {
   }).join('')}</div>`;
 }
 function panelRows(threads, convs, on) {
-  if (on === PANEL_FIRST) return inboxRows(threads, convs.filter((c) => c.panel === PANEL_FIRST || c.focus));
-  return inboxRows([], convs.filter((c) => c.panel === on).map((c) => ({ ...c, focus: '' })));
+  if (on === PANEL_FIRST) return inboxRows(threads, convs.filter((c) => c.panel === PANEL_FIRST || c.focus || c.attn));
+  return inboxRows([], convs.filter((c) => c.panel === on).map((c) => ({ ...c, focus: '', attn: '' })));
 }
 /* History: the workspace's changelog, read as an overview. A past day, week, month or year shows its digest, a few lines;
    a click opens what it was made of, down to the entries. An entry shows two lines, and a click opens its whole text. */
@@ -181,11 +209,10 @@ async function inbox(fresh) {
           <button class="${view === 'history' ? 'on' : ''}" data-go="${base()}/history" data-layer="ctrl" data-key="y">History</button>
         </div>
         <div class="inline"><span class="inline mailbar" id="mailbar"></span><button class="pill" data-go="${base()}/new" data-layer="ctrl" data-key="n">New thread</button></div>
-      </div>${wid === 'zero' && view === 'home' ? '<div id="mailrules" hidden></div>' : ''}${view === 'home' ? '<div id="projects"></div>' : ''}${dash ? '<div id="dash"></div>' : `${view === 'home' || view === 'archived' ? `<div class="msearch"><input id="msearch" type="search" placeholder="Search mail and threads" aria-label="Search mail and threads" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
+      </div>${view === 'home' ? '<div id="projects"></div>' : ''}${dash ? '<div id="dash"></div>' : `${view === 'home' || view === 'archived' ? `<div class="msearch"><input id="msearch" type="search" placeholder="Search mail and threads" aria-label="Search mail and threads" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
     const qi = $('#msearch'); let qt;
     if (qi) qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { MAIL_Q[wid] = qi.value.trim(); delete MAIL_SHOWN[wid]; inbox(false); }, 200); };
   }
-  if (fresh && $('#mailrules')) mailRulesWeek().catch(() => {});   /* the rules Zero kept this week (mailrules.js) */
   if (dash) return dashboard(fresh).catch(() => {});   /* dashboard.js */
   window.projectsDraw?.();   /* the workspace's projects, above its threads (projects.js) */
   const bar = view === 'home' ? mailBar(mailbox) : '';
@@ -196,7 +223,7 @@ async function inbox(fresh) {
   const found = q.length && view !== 'history' && view !== 'dashboard';
   const hit = (t) => q.every((w) => `${t.title} ${t.preview || ''}`.toLowerCase().includes(w));
   const html = view === 'history' ? historyRows(got) : found
-    ? (inboxRows((got || []).filter(hit), ((mailbox || {}).conversations || []).map((c) => ({ ...c, focus: '' }))) || '<div class="empty"><span>Nothing matches.</span></div>') + more
+    ? (inboxRows((got || []).filter(hit), ((mailbox || {}).conversations || []).map((c) => ({ ...c, focus: '', attn: '' }))) || '<div class="empty"><span>Nothing matches.</span></div>') + more
     : panelTabs(panels, on) + panelRows(got, (mailbox || {}).conversations || [], on) + more;
   if (html === S.last || !$('#list')) return;
   $('#list').innerHTML = html; S.last = html;

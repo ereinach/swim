@@ -12,7 +12,7 @@ PROGRAM = "claude"
 MISSING = "Claude Code is not installed or not on the PATH. Install it and sign in with `claude`, then reply here."
 MODE = {"evil": "bypassPermissions"}  # Swim's modes that Claude Code knows under another name
 # What only this runner does. Another runner says, for each, what it does instead (agent.py asks `can`).
-FEATURES = {"fork", "regenerate", "compact", "plugins", "fast", "approvals", "news", "suggestions", "limits"}
+FEATURES = {"fork", "regenerate", "compact", "plugins", "fast", "approvals", "news", "suggestions", "limits", "hooks"}
 
 
 def command(job: dict) -> tuple[list[str], dict]:
@@ -65,8 +65,9 @@ def _settings(job: dict) -> dict:
     out["hooks"] = {"PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook + " news"}]}]}
     # Balanced and Broad: their floor is still put to the owner. In every mode: organizing an account (gate.py)
     # Free: no floor at all, nothing is ever asked
-    if job["mode"] != "evil":
-        out["hooks"]["PreToolUse"] = [{"matcher": "*" if risky else "mcp__.*",
+    # A specialist: what it may write to people is checked on every call, in every mode, Free too (gate.writes)
+    if job["mode"] != "evil" or job.get("specialist"):
+        out["hooks"]["PreToolUse"] = [{"matcher": "*" if risky or job.get("specialist") else "mcp__.*",
                                        "hooks": [{"type": "command", "command": hook + " hook"}]}]
     if job.get("did"):  # say what it ran, for the habits that listen to it (gate.py)
         out["hooks"]["PostToolUse"].append({"matcher": "Bash", "hooks": [{"type": "command", "command": hook + " did"}]})

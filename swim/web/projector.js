@@ -45,6 +45,11 @@ function screensWatch() {
   ask(); DESK.screens.onChange(ask);
 }
 const projExt = (p) => ((p.name || '').match(/\.([^.]+)$/)?.[1] || '').toLowerCase();
+const projView = async (src) => {
+  const r = await fetch(src + (src.includes('?') ? '&' : '?') + 'view=1'), d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail ? `This file could not be shown: ${String(d.detail).replace(/\.$/, '')}.` : 'This file could not be read.');
+  return d;
+};
 const projText = async (src) => { const r = await fetch(src); if (!r.ok) throw new Error('This projection could not be read.'); return r.text(); };
 /* Rows of a CSV or TSV file: quoted cells, doubled quotes and line breaks inside quotes. */
 function cells(text, sep) {
@@ -80,6 +85,8 @@ const PIC = {
   browser: pic('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>'),
   address: pic('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5s1.1-6 3.5-8.5z"/>'),
   figure: pic('<rect x="3" y="9" width="6" height="6" rx="1.5"/><rect x="15" y="3.5" width="6" height="5" rx="1.5"/><rect x="15" y="15.5" width="6" height="5" rx="1.5"/><path d="M9 12h3M12 6v12M12 6h3M12 18h3"/>'),
+  sheet: pic('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M10 9.5v10"/>'),
+  word: pic('<path d="M6 2.5h8l4.5 4.5v14.5H6z"/><path d="M14 2.5V7h4.5M9 12h6M9 15h6M9 18h4"/>'),
   image: pic('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 3.5 3.5L15 14l5 4.5"/>'),
   audio: pic('<path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
   video: pic('<rect x="3" y="5.5" width="13" height="13" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/>'),
@@ -128,7 +135,23 @@ const SHOWS = [
     const keys = list ? [...new Set(list.flatMap((x) => Object.keys(x)))] : [];
     box.innerHTML = `<div class="pscroll">${list ? tableOf([keys, ...list.map((x) => keys.map((k) => flat(x[k])))]) : `<pre class="kpre">${esc(data == null ? text : JSON.stringify(data, null, 2))}</pre>`}</div>`;
   } },
-  { name: 'text', test: (p) => (p.size || 0) < 2 * 1048576 && !/^(zip|gz|tar|tgz|7z|dmg|exe|bin|docx?|xlsx?|pptx?|mp[34]|mov|wav|webm|ttf|otf|woff2?)$/.test(projExt(p)), draw: async (box, p, src) => { box.innerHTML = `<div class="pscroll"><pre class="kpre">${esc(await projText(src))}</pre></div>`; } },
+  /* a spreadsheet or a Word document: read into data by the server (swim/office.py, `view=1` on the file's address) */
+  { name: 'sheet', test: (p) => /^(xlsx|xlsm|xls|ods)$/.test(projExt(p)), draw: async (box, p, src) => {
+    const { sheets } = await projView(src);
+    if (!sheets.length) { box.innerHTML = '<div class="pscroll mu">This spreadsheet has no sheet.</div>'; return; }
+    const one = (i) => {
+      const s = sheets[i];
+      box.innerHTML = `<div class="pscroll">${sheets.length > 1 ? `<div class="psheets" role="tablist">${sheets.map((x, j) => `<button type="button" role="tab" data-sheet="${j}" aria-selected="${i === j}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+        ${s.rows.length ? tableOf(s.rows) : '<div class="mu">This sheet is empty.</div>'}${s.more ? '<div class="pfoot mu">The sheet goes on: open the file to see it all.</div>' : ''}</div>`;
+      box.querySelectorAll('[data-sheet]').forEach((b) => { b.onclick = () => one(+b.dataset.sheet); });
+    };
+    one(0);
+  } },
+  { name: 'word', test: (p) => /^(docx?|odt)$/.test(projExt(p)), draw: async (box, p, src) => {
+    const { paragraphs } = await projView(src);
+    box.innerHTML = `<div class="pscroll"><div class="msg"><div class="body doc pword">${paragraphs.map((t) => t.trim() ? `<p>${esc(t)}</p>` : '').join('') || '<span class="mu">Empty.</span>'}</div></div></div>`;
+  } },
+  { name: 'text', test: (p) => (p.size || 0) < 2 * 1048576 && !/^(zip|gz|tar|tgz|7z|dmg|exe|bin|docx?|xlsx?|xlsm|ods|odt|odp|pptx?|mp[34]|mov|wav|webm|ttf|otf|woff2?)$/.test(projExt(p)), draw: async (box, p, src) => { box.innerHTML = `<div class="pscroll"><pre class="kpre">${esc(await projText(src))}</pre></div>`; } },
   { name: 'file', test: () => true, draw: (box, p, src) => { box.innerHTML = `<div class="pscroll mu">This kind of file cannot be shown here. <a href="${src}" target="_blank" rel="noopener">Open ${esc(p.name)}</a></div>`; } },
 ];
 
@@ -680,6 +703,7 @@ function browserState(s) {
   $('#browsernote').hidden = !s.error || !!B.cur;
   $('#browsernote').textContent = s.error ? `This page did not load: ${s.error}.` : '';
   if (typeof lockSync === 'function') lockSync();   /* the lock speaks of the site on screen (lock.js) */
+  if (typeof codesNear === 'function') codesNear(s);   /* a sign-in page: a code may be on its way (codes.js) */
   if (typeof profileDraw === 'function') profileDraw(s);   /* and the chip of the profile it shows (browserprofile.js) */
   if (B.open && !B.cur) projector();   /* and so does the pin */
 }

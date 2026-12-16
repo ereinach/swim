@@ -1,5 +1,5 @@
-"""The mail rules Zero keeps (mailrules.py): the week's card in Zero's Inbox, and every rule in Zero's Preferences.
-Read by the owner and Zero's agent (the rules of every workspace); editing, switching and removing a rule, and dismissing the card, are the owner's: an agent is refused."""
+"""The mail rules (mailrules.py): every rule of every workspace, in Zero's Preferences.
+Read by the owner and Zero's agent; editing, switching and removing a rule are the owner's: an agent is refused."""
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
@@ -34,12 +34,6 @@ def rules_every(request: Request):
     return {"rules": mailrules.every()}
 
 
-@router.get("/api/mail/rules/week")
-def rules_week(request: Request):
-    _reader(request)
-    return mailrules.week()
-
-
 @router.get("/api/mail/rules/{wid}/{rid}/caught")
 def rules_caught(wid: str, rid: str, request: Request):
     """The conversations a rule catches, for the owner to read before keeping, editing or removing it."""
@@ -48,12 +42,6 @@ def rules_caught(wid: str, rid: str, request: Request):
         return {"conversations": mailrules.caught(wid, rid)}
     except KeyError:
         raise HTTPException(404, "this rule is gone")
-
-
-@router.post("/api/mail/rules/seen")
-def rules_seen(request: Request):
-    _owner(request)
-    return mailrules.seen()
 
 
 @router.post("/api/mail/rules/{wid}/{rid}")

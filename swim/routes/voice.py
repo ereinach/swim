@@ -19,6 +19,7 @@ class Open(BaseModel):
 
 class Ask(BaseModel):
     text: str
+    said: str = ""  # the owner's own words since the last ask, as the session transcribed them
 
 
 class Query(BaseModel):
@@ -112,14 +113,14 @@ def voice_news(wid: str, tid: str, since: int = 0):
 def voice_ask(wid: str, tid: str, body: Ask, request: Request):
     """ask_agent: the owner's words, passed on by the voice model, as a message of theirs marked spoken."""
     _owner(request)
-    text = body.text.strip()
+    text, brief = voice.spoken(body.said, body.text)
     if not text:
         raise ValueError("empty message")
     first = not store.get_thread(wid, tid)["messages"]  # a thread started by voice: this names it
     if first and not store.get_thread(wid, tid).get("quick"):
         line = text.splitlines()[0]
         store.save_thread({**store.get_thread(wid, tid), "title": line[:70] + ("…" if len(line) > 70 else "")})
-    t = store.add_message(wid, tid, "You", "user", text, pending=True, extra={"voice": True})
+    t = store.add_message(wid, tid, "You", "user", text, pending=True, extra={"voice": True, **({"brief": brief} if brief else {})})
     sent = t["messages"][-1]["id"]
     habits.happened(wid, "thread.started" if first else "thread.replied", text, tid)
     t = _send(wid, t, [])

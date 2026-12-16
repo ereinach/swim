@@ -131,6 +131,20 @@ function agentModels(model) {
 }
 const noteLinks = (files, here) => files.map((f) => `<button class="link" data-note="${esc(f.name)}" ${here ? 'data-here="1"' : ''}>${esc(f.name)}</button>`).join('');
 
+/* What it spends and what it leaves waiting for the owner (budget.py). */
+function budgetHTML(a) {
+  const b = a.budget;
+  if (!b) return '';
+  const w = b.week, n = b.cards.reduce((s, c) => s + c.count, 0);
+  const link = (x) => `<a href="#/w/${esc(x.workspace)}/t/${esc(x.thread)}">${esc(x.title)}</a>`;
+  const lefts = Object.entries(b.left).map(([k, v]) => `${v} % of the ${esc(k)} window`).join(', ');
+  return `<section class="stack"><h2>Budget</h2><div>
+      <div class="line"><span class="on">Last 7 days</span><span>$${w.usd.toFixed(2)} over ${plural(w.runs, 'run')}${w.before ? `, $${w.before.toFixed(2)} the week before` : ''}</span></div>
+      <div class="line"><span class="on">Waiting for you</span><span>${n ? `${n} ${n === 1 ? 'email or message' : 'emails or messages'} to send: ${b.cards.map((c) => `${link(c)} (${c.count})`).join(', ')}` : 'Nothing to send'}</span></div>
+      ${b.held.length ? `<div class="line"><span class="on">Held</span><span>${b.held.map((h) => `${link(h)}, since ${when(h.since)}`).join(', ')}: less than ${b.reserve} % of the ${esc(b.held[0].window)} window is left</span></div>` : ''}
+    </div><div class="note">Cost is what the tokens would cost on the API: on a subscription, a measure of size. ${lefts ? `Left of the subscription now: ${lefts}. ` : ''}${esc(a.name)}'s own turns wait while less than ${b.reserve} % is left, kept for you (Settings → Agents); what you send it always runs.</div></section>`;
+}
+
 async function agentPage(aid) {
   const wid = S.route.wid;
   let a;
@@ -151,6 +165,7 @@ async function agentPage(aid) {
         <div class="note">The page ${esc(a.name)} writes for itself and reads on every turn: how you like the work done. You can correct it here.</div></section>
       <div class="inline"><button class="pill" id="asave">Save</button>${a.here ? `<button type="button" id="adapt">${a.here.brief ? 'Adapt again' : `Adapt to ${esc(ws().name)}`}</button><button type="button" id="letgo">Let go from ${esc(ws().name)}</button>` : ''}</div>
     </form>
+    ${budgetHTML(a)}
     <section class="stack"><h2>Its calendar</h2><div>${clockHTML(a.clock, a.id)}</div>
       <div class="note">Its events come back to it as messages when they are due; its habits run when you turned them on. Removing ${esc(a.name)} removes them too.</div></section>
     <section class="stack"><h2>Scratchpad</h2>${a.scratchpad ? `<div class="hist" style="padding:0"><div class="body">${md(a.scratchpad)}</div></div>` : `<div class="note">Empty. ${esc(a.name)} writes what it notices here, and reads it on every turn.</div>`}</section>

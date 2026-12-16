@@ -128,14 +128,31 @@ def _longest(words: list[str], names: dict[str, object]) -> tuple[object, int]:
 MARK = re.compile(r"(?<!\S)([#+@*])")
 
 
+def _week_mark(line: str, now: datetime | None) -> tuple[str, str]:
+    """The `*` that names a goal of the week, taken out of the line first: a goal's text may hold marks of its own
+    (`*Ship the offer #acme`), which would cut it. The line without it, and the goal's id ("" when none)."""
+    if "*" not in line:
+        return line, ""
+    goals = sorted(((" ".join(g["text"].split()), g["id"]) for g in week_goals(_now(now).date())),
+                   key=lambda g: -len(g[0]))
+    low = line.lower()
+    for at in (m.start() for m in re.finditer(r"(?<!\S)\*", line)):
+        for text, gid in goals:
+            end = at + 1 + len(text)
+            if text and low[at + 1:end] == text.lower() and (end == len(line) or line[end] == " "):
+                return " ".join((line[:at] + line[end:]).split()), gid
+    return line, ""
+
+
 def parse(line: str, now: datetime | None = None) -> dict:
     """One line of the morning box: `{text, workspace, task, title, people, goal}`. `task` is the id of a task of the
     backlog its `+` names (matched by title, in its workspace, or in all when none is named), `title` the title
     of a new one; `people`, the ids its `@`s name; `goal`, the id of the goal of the week its `*` names. Words that
     match nothing stay words."""
-    line = " ".join(line.split())
+    whole = " ".join(line.split())
+    line, goal = _week_mark(whole, now)
     parts = MARK.split(line)  # text, mark, text, mark, text...
-    ws, task, title, who, goal, text = None, None, "", [], "", [parts[0]]
+    ws, task, title, who, text = None, None, "", [], [parts[0]]
     slugs = _slugs()
     for mark, rest in zip(parts[1::2], parts[2::2]):
         words = rest.split()
@@ -143,12 +160,6 @@ def parse(line: str, now: datetime | None = None) -> dict:
             ws = words[0].lower()
             text.append(" ".join(words[1:]))
             continue
-        if mark == "*" and not goal:
-            goal, n = _longest(words, {g["text"].lower(): g["id"] for g in week_goals(_now(now).date())})
-            if goal:
-                text.append(" ".join(words[n:]))
-                continue
-            goal = ""
         if mark == "@":
             names = {p["name"].lower(): p["id"] for p in people.everyone() if p.get("name")}
             pid, n = _longest(words, names)
@@ -169,7 +180,7 @@ def parse(line: str, now: datetime | None = None) -> dict:
             continue
         text.append(mark + rest)
     text = " ".join(" ".join(text).split())
-    return {"text": text or line, "workspace": ws or "zero", "task": task, "title": title,
+    return {"text": text or whole, "workspace": ws or "zero", "task": task, "title": title,
             "people": list(dict.fromkeys(who)), "goal": goal}
 
 

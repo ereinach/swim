@@ -103,16 +103,20 @@ Built (`swim/calendars.py`, `web/calpanel.js`).
   description, Join, Open in Google, its thread or its task). Day and month views: later.
 - The hours run down the left in one column per time zone: this computer's, then each zone the owner adds under
   Calendars (Zero's `.swim/calendar-zones.json`, the same on every calendar).
-- Three layers, each hidden with a click: **Google** (the outside calendars), **Swim** (Swim's events: the agents', and
+- Three layers, each hidden with a click: **Connected** (the outside calendars: Google, Outlook), **Swim** (Swim's events: the agents', and
   the owner's when there is no outside calendar) and **Due** (the backlog's tasks on their due day). A series that
   comes back within the day (every hour) shows once a day at the top, with how many times it runs.
 - System routines (ROUTINES) are not shown yet.
 
 ## Which outside events a workspace takes
 
-- A workspace reads the Google Calendar accounts ticked for it (Access). Each of their calendars is, for this
+- A workspace reads the calendar accounts ticked for it (Access): Google Calendar, and Outlook (Microsoft 365, where
+  Teams meetings are; one entry of `PROVIDERS` in calendars.py each, Outlook read through Microsoft Graph by Composio's
+  proxy). A Microsoft Teams connection does not reach the calendar (Microsoft gives it no calendar permission): the same
+  account connected as Outlook does. Each of their calendars is, for this
   workspace (`calendars` in its workspace.json, set under Calendars in the panel): **Whole** (every event), **By rules**
-  (only the events a calendar filter catches) or **Off**, the default.
+  (only the events a calendar filter catches) or **Off**. Until the owner says, the account's own (primary) calendar is
+  **Whole**, since ticking the account says the workspace wants it, and its other calendars (shared, holidays) are **Off**.
 - A calendar filter (records type `calfilter`) is learned as a mail filter is: conditions on an event's title,
   description, guest (name or address), domain (of a guest or the organizer), organizer, where, calendar; is, contains
   or ends with; all or any. A step (on Haiku) reads the events of the calendars taken by rule that no filter catches,
@@ -123,10 +127,11 @@ Built (`swim/calendars.py`, `web/calpanel.js`).
 - Zero shows every calendar of every account (each can be hidden), every workspace's Swim events and due tasks. An
   event a workspace takes wears that workspace's colour; the rest, its calendar's own. The same event in two calendars
   or two accounts (a shared calendar, an invitation) shows once.
-- Google is the truth, both ways. The week on screen is read from Google's API when it is shown (each calendar in
+- The service is the truth, both ways (Google here stands for Outlook too). The week on screen is read from Google's API when it is shown (each calendar in
   parallel, kept 20 seconds), and what the owner does in the panel is written to Google's API at once: drag an event to
   move it (to another day too), its bottom edge to lengthen it, click an empty hour to make one (nobody invited), rename
-  or delete it beside. A change to an event with guests asks whether Google should tell them. One date of a repeating
+  or delete it beside. A change to an event with guests asks whether Google should tell them (Outlook tells them by
+  itself; deleting there asks whether to cancel the meeting, its guests told, or only delete it). One date of a repeating
   event changes alone. A read-only calendar cannot be changed. Swim's own events move the same way, in Swim.
 - The copy kept is for what cannot ask Google at every look (the list of calendars, the rules), and shows a calendar
   Google does not answer for, marked as such. It is a plain mapping through Composio's API, no model: each account's events from 35 days back to 120 ahead,

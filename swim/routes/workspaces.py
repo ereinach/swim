@@ -53,6 +53,7 @@ class Preferences(BaseModel):
     model_source: str | None = None
     runner: str | None = None
     quick_keys: str | None = None  # the quick bar's keys (quick.py)
+    agent_reserve: int | None = None  # % of each window kept for the owner (budget.py)
 
 
 class Connection(BaseModel):
@@ -148,7 +149,7 @@ def _all(local: bool) -> dict:
     """What no workspace holds: the settings, who may use what, the agents. No thread's turn changes it."""
     listed = access.accounts()  # once: the table reads it too
     return {"permission_modes": store.PERMISSION_MODES, "colours": store.BANK, "auth": auth.state(),
-            "tools": {"known": permissions.known(), "global": permissions.global_prefs()},
+            "tools": {"known": permissions.known(), "global": permissions.global_prefs(), "levels": permissions.LEVELS},
             "settings": {**settings.public(), "accounts": listed, "catalog": catalog.public(), "browsers": cookiesync.profiles()},
             "access": access.table(listed),
             "models": settings.model_sources(), "runners": runners.listing(),
@@ -161,7 +162,8 @@ def _all(local: bool) -> dict:
 
 @router.put("/api/preferences")
 def save_preferences(body: Preferences):
-    return settings.set_preferences(body.permission_mode, body.model, body.model_source, body.quick_keys, body.runner)
+    return settings.set_preferences(body.permission_mode, body.model, body.model_source, body.quick_keys, body.runner,
+                                  body.agent_reserve)
 
 
 @router.post("/api/connections")

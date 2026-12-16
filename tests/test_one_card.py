@@ -70,7 +70,7 @@ Where to keep tasks?
     assert list(extra) == ["compare"]
 
 
-def test_two_questions_alike_keep_the_first():
+def test_two_questions_of_one_block_stay_even_when_alike():
     _, extra = both("""```questions
 ? Pick a colour
 - Red
@@ -80,8 +80,8 @@ def test_two_questions_alike_keep_the_first():
 - blue
 - green
 ```""")
-    blocks.one_card(extra)
-    assert [q["q"] for q in extra["questions"]] == ["Pick a colour"]
+    assert blocks.one_card(extra) == []
+    assert [q["q"] for q in extra["questions"]] == ["Pick a colour", "Which colour, really?"]
 
 
 def test_different_choices_are_all_kept():
@@ -106,3 +106,40 @@ def test_a_finished_turn_keeps_the_trace(home):
     m = agent._finish("zero", t["id"], COMPARE + QUESTIONS)["messages"][-1]
     assert m["compare"] and [q["q"] for q in m["questions"]] == ["Should it run at night?"]
     assert m["merged"][0]["into"] == "compare"
+
+
+def test_questions_of_one_block_are_never_merged_with_each_other():
+    """Reported: a yes/no question swallowed the next one, whose first option began with the same word."""
+    _, extra = both("""```questions
+? Should people waiting rank above replies ready?
+- Oui (recommended)
+- Non, l'humain d'abord
+? Turn it on in two workspaces?
+- Oui, les deux
+- Seulement A
+- Pas encore
+? Archive this thread?
+- Oui
+- Non
+```""")
+    assert blocks.one_card(extra) == []
+    assert len(extra["questions"]) == 3  # even two yes/no questions are two decisions
+
+
+def test_one_shared_word_is_not_the_same_choice_across_cards():
+    _, extra = both("""```tradeoff
+Turn it on?
+## Yes, both
++ simple
+## Only A
++ safer
+## Not yet
++ no risk
+```
+```questions
+? Should it rank first?
+- Yes
+- No
+```""")
+    assert blocks.one_card(extra) == []
+    assert "tradeoff" in extra and len(extra["questions"]) == 1

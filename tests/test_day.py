@@ -289,3 +289,14 @@ def test_todos_go_under_the_weeks_goal_that_names_their_workspace(home):
     r = records.find("zero", "day")[0]
     records.update("zero", "day", r["id"], {"goals": [{**g, "goal": ""} for g in r["fields"]["goals"]]}, "you")
     assert [g["goal"] for g in day.view(NOW)["goals"]] == [ship["id"], offer["id"], ""]
+
+
+def test_a_goal_of_the_week_may_hold_marks(home):
+    """A goal clicked in the morning box is put in whole, `#` and all: the `*` still names it."""
+    v = day.set_week(["Finish the 2027 offer #kestrel talks"], NOW)
+    goal = v["week"]["goals"][0]
+    g = day.parse("#kestrel +draft the deck *Finish the 2027 offer #kestrel talks", NOW)
+    assert (g["goal"], g["workspace"], g["title"]) == (goal["id"], "kestrel", "draft the deck")
+    g = day.parse(" *finish the 2027 offer #kestrel talks", NOW)  # the caret waited before the mark, nothing written
+    assert g["goal"] == goal["id"]
+    assert day.parse("*Finish the 2027 offer call", NOW)["goal"] == ""

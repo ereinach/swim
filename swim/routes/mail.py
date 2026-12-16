@@ -36,8 +36,10 @@ def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -
     megabytes the page asked for and drew at each refresh. `q` searches every panel instead."""
     focused, rows, items = focus.picked(wid), mail.inbox(wid, archived), mailprio.sorted_(wid)
     panels: dict[str, dict] = {c: {"count": 0, "unread": 0} for c in mailprio.CATS}  # each panel's count and unread, for its tab
+    own = mail.mine()
     for r in rows:  # the panel Zero sorted it in (mailprio.py); not sorted yet, or too old to be: Other
         r["panel"], r["prio"] = mailprio.panel_of(r, items)
+        r["attn"] = "" if archived else mailprio.attention(r, r["key"] in focused, own)  # someone waiting, or an alert
         p = panels.setdefault(r["panel"], {"count": 0, "unread": 0})
         p["count"] += 1
         p["unread"] += r["unread"]
@@ -46,9 +48,9 @@ def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -
         rows = [r for r in rows if all(w in f"{r['from']} {r['subject']} {r['snippet']}".lower() for w in words)]
         panel = ""
     elif panel:
-        first = mailprio.CATS[0]  # the first panel shows the threads, and the mail in focus from every panel
+        first = mailprio.CATS[0]  # the first panel shows the threads, and from every panel the mail in focus, the people waiting and the alerts
         panel = panel if panel in panels else first
-        rows = [r for r in rows if r["panel"] == panel or (panel == first and r["key"] in focused)]
+        rows = [r for r in rows if r["panel"] == panel or (panel == first and (r["key"] in focused or r["attn"]))]
     shown = rows if limit < 0 else rows[:limit]
     drafts = {x["conv"]: x["thread"] for x in h2h.ready(wid)}  # the replies prepared and waiting, each in its thread
     return fast({"conversations": [{**r, "focus": focused.get(r["key"], ""), "draft": drafts.get(r["key"], "")} for r in shown], "panels": panels,
@@ -116,6 +118,24 @@ def mail_send(wid: str, ck: str, body: Send, request: Request):
     _owner(request)
     try:
         return mail.send(wid, ck, body.do, body.to, body.cc, body.text)
+    except KeyError:
+        raise HTTPException(404, "no such conversation") from None
+
+
+class Redraft(BaseModel):
+    mk: str  # the draft's message
+    to: list[str] = []
+    cc: list[str] = []
+    text: str = ""
+    send: bool = False
+
+
+@router.post("/api/ws/{wid}/mail/{ck}/redraft")
+def mail_redraft(wid: str, ck: str, body: Redraft, request: Request):
+    """A draft of the mailbox edited in the conversation, saved there or sent: the owner's click, never an agent's."""
+    _owner(request)
+    try:
+        return mail.redraft(wid, ck, body.mk, body.to, body.cc, body.text, body.send)
     except KeyError:
         raise HTTPException(404, "no such conversation") from None
 

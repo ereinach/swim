@@ -1,10 +1,10 @@
 /* The Calendar panel (calendars.py): a week, Monday first, beside the agenda of what comes next. Three layers, each
-   hidden with a click: the owner's Google calendars, Swim's own events, the backlog's due tasks. Zero shows every
+   hidden with a click: the owner's connected calendars (Google, Outlook), Swim's own events, the backlog's due tasks. Zero shows every
    workspace's, each in its colour. The left columns give the hours in this computer's time zone, then in each zone
    the owner added (calendars.zones). Calendars: which calendars the workspace takes, whole, by rule or not at all;
    Rules: the calendar filters, and the cards a step proposed, added or dismissed with a comment.
-   Google is the truth both ways: the week is read from Google when shown, and what the owner does here is written to
-   Google at once (calendars.create, change, delete): drag an event to move it, its bottom edge to lengthen it, click an
+   The service is the truth both ways: the week is read from Google or Outlook when shown, and what the owner does here
+   is written there at once (calendars.create, change, delete): drag an event to move it, its bottom edge to lengthen it, click an
    empty hour to make one, or drag over the hours it takes (half an hour at a time), rename or delete it beside. Swim's own events move the same way, in Swim.
    Loaded before core.js, whose helpers it uses when a page is drawn. */
 'use strict';
@@ -52,19 +52,19 @@ function calDraw() {
         <button class="outline" data-cal="today">Today</button>
         <button class="icon calnav" data-cal="prev" aria-label="Previous week">‹</button><button class="icon calnav" data-cal="next" aria-label="Next week">›</button>
         <b class="callabel">${esc(label)}</b>
-        ${d.fetching ? '<span class="mu">Reading the calendars…</span>' : d.accounts.length ? `<button class="mu calseen" data-cal="refresh" title="Read Google again now">Live from Google · ${esc(calTime(new Date(d.read)))}</button>` : ''}
-        ${(d.stale || []).length ? `<span class="calstale" title="${esc(d.stale.join(', '))}">Google did not answer for ${d.stale.length} calendar${d.stale.length > 1 ? 's' : ''}: shown as last read</span>` : ''}
+        ${d.fetching ? '<span class="mu">Reading the calendars…</span>' : d.accounts.length ? `<button class="mu calseen" data-cal="refresh" title="Read the calendars again now">Live · ${esc(calTime(new Date(d.read)))}</button>` : ''}
+        ${(d.stale || []).length ? `<span class="calstale" title="${esc(d.stale.join(', '))}">No answer for ${d.stale.length} calendar${d.stale.length > 1 ? 's' : ''}: shown as last read</span>` : ''}
       </div>
       <div class="inline">
         <span class="calviews" role="group" aria-label="View">${[['all', 'Everything'], ['agents', 'Agents']].map(([k, l]) => `<button class="calayer ${CAL.view === k ? 'on' : ''}" data-view-cal="${k}" aria-pressed="${CAL.view === k}">${l}</button>`).join('')}</span>
-        ${CAL.view === 'agents' ? '' : [['google', 'Google'], ['swim', 'Swim'], ['agent', 'Agents'], ['task', 'Due']].map(([k, l]) => `<button class="calayer ${CAL.layers[k] ? 'on' : ''}" data-layer-cal="${k}" aria-pressed="${!!CAL.layers[k]}">${l}</button>`).join('')}
+        ${CAL.view === 'agents' ? '' : [['google', 'Connected'], ['swim', 'Swim'], ['agent', 'Agents'], ['task', 'Due']].map(([k, l]) => `<button class="calayer ${CAL.layers[k] ? 'on' : ''}" data-layer-cal="${k}" aria-pressed="${!!CAL.layers[k]}">${l}</button>`).join('')}
         ${CAL.view === 'agents' ? '' : `<button class="outline ${CAL.open === 'cals' ? 'on' : ''}" data-cal="cals" aria-expanded="${CAL.open === 'cals'}">Calendars</button>`}
         ${zero || CAL.view === 'agents' ? '' : `<button class="outline ${CAL.open === 'rules' ? 'on' : ''}" data-cal="rules" aria-expanded="${CAL.open === 'rules'}">Rules${waiting ? `<span class="cond calcount" title="Proposed, waiting for you">${waiting}</span>` : ''}</button>`}
       </div></div>
     ${CAL.open === 'cals' ? calCalendars(none) : ''}
     ${CAL.open === 'rules' ? calRules() : ''}
     ${CAL.view === 'agents' ? `<div class="note">${zero ? 'What every agent of every workspace is set to do, and when it last ran.' : 'What this workspace\'s agents are set to do, and when it last ran.'}${calShown().length ? '' : ' Nothing this week.'}</div>` : ''}
-    ${none && CAL.open !== 'cals' && CAL.view !== 'agents' ? `<div class="note calnone">${zero ? 'No Google Calendar is connected. Connect one in Settings, under Apps.' : 'No Google Calendar is ticked for this workspace: tick one under <button class="link" data-go="' + base() + '/admin/access">Preferences, Access</button>, then pick its calendars here.'}</div>` : ''}
+    ${none && CAL.open !== 'cals' && CAL.view !== 'agents' ? `<div class="note calnone">${zero ? 'No calendar is connected. Connect Google Calendar or Outlook in Settings, under Apps.' : 'No calendar account (Google Calendar, Outlook) is ticked for this workspace: tick one under <button class="link" data-go="' + base() + '/admin/access">Preferences, Access</button>, then pick its calendars here.'}</div>` : ''}
     <div class="calbody"><div class="calweek">${calWeek(first)}</div><aside class="calagenda">${CAL.make ? calNew() : CAL.pick ? calDetail(CAL.pick) : calAgenda()}</aside></div></div>`;
   const g = $('#calgrid');
   if (g) g.scrollTop = scroll ?? 7 * HOUR_PX;
@@ -167,8 +167,8 @@ function calDetail(it) {
     ${(it.guests || []).length ? `<div class="mu">With ${esc(it.guests.join(', '))}</div>` : ''}
     ${it.description || it.note ? `<div class="calnote">${esc(it.description || it.note)}</div>` : ''}
     ${calMovable(it) && !it.often ? `<form class="inline calrename" id="calrename"><input class="field" id="caltitle" value="${esc(it.title)}" aria-label="Title"><button class="outline">Rename</button></form>` : ''}
-    ${it.kind === 'google' && !it.write ? '<div class="mu">Read-only: Google lets you see this calendar, not change it.</div>' : ''}
-    <div class="inline">${calMovable(it) && !it.often ? '<button class="outline adv" data-cal="delete">Delete</button>' : ''}${it.meet ? `<a class="pill" href="${esc(it.meet)}" target="_blank" rel="noopener">Join</a>` : ''}${it.link ? `<a class="outline" href="${esc(it.link)}" target="_blank" rel="noopener">Open in Google</a>` : ''}${thread}
+    ${it.kind === 'google' && !it.write ? `<div class="mu">Read-only: ${esc(it.service || 'Google')} lets you see this calendar, not change it.</div>` : ''}
+    <div class="inline">${calMovable(it) && !it.often ? '<button class="outline adv" data-cal="delete">Delete</button>' : ''}${it.meet ? `<a class="pill" href="${esc(it.meet)}" target="_blank" rel="noopener">Join</a>` : ''}${it.link ? `<a class="outline" href="${esc(it.link)}" target="_blank" rel="noopener">Open in ${esc(it.service || 'Google')}</a>` : ''}${thread}
       ${it.kind === 'task' ? `<button class="outline" data-go="#/w/${esc(it.workspace)}/tasks/${esc(it.id)}">Open the task</button>` : ''}</div></div>`;
 }
 
@@ -176,7 +176,7 @@ function calDetail(it) {
 function calCalendars(none) {
   const zero = S.route.wid === 'zero', modes = zero ? [['all', 'Show'], ['off', 'Hide']] : [['all', 'Whole'], ['rules', 'By rules'], ['off', 'Off']];
   return `<section class="stack calset"><h2>Calendars</h2>
-    ${none ? `<div class="note">${zero ? 'No Google Calendar is connected: connect one in Settings, under Apps.' : `No Google Calendar is ticked for this workspace: tick one under <button class="link" data-go="${base()}/admin/access">Preferences, Access</button>.`}</div>` : ''}
+    ${none ? `<div class="note">${zero ? 'No calendar is connected: connect Google Calendar or Outlook in Settings, under Apps.' : `No calendar account (Google Calendar, Outlook) is ticked for this workspace: tick one under <button class="link" data-go="${base()}/admin/access">Preferences, Access</button>.`}</div>` : ''}
     ${CAL.data.accounts.map((a) => `<div class="calacc"><div class="mu">${esc(a.label)}${a.calendars.length ? '' : ' · not read yet'}</div>
       ${a.calendars.map((c) => `<div class="line"><span class="caldot" style="background:${esc(c.colour || 'var(--mu)')}"></span><span class="on" style="flex-grow:2">${esc(c.name)}</span>
         <span class="calmodes">${modes.map(([m, l]) => `<button class="${c.mode === m ? 'on' : ''}" data-mode="${m}" data-acc="${esc(a.id)}" data-calid="${esc(c.id)}">${l}</button>`).join('')}</span></div>`).join('')}</div>`).join('')}
@@ -204,10 +204,10 @@ function calRules() {
       <button class="fix" data-rule="${esc(f.id)}" data-on="${f.on ? '0' : '1'}">${f.on ? 'Turn off' : 'Turn on'}</button><button class="fix adv" data-unrule="${esc(f.id)}">Remove</button></div>`).join('') || '<div class="mu">None yet.</div>'}</section>`;
 }
 
-/* ---------------------------------------------------------------- writing to Google */
+/* ---------------------------------------------------------------- writing to Google or Outlook */
 const calLocal = (day, min) => `${day}T${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 const calMin = (s) => { const d = calAt(s); return d.getHours() * 60 + d.getMinutes(); };
-/* the calendars an event can be made on: shown here, and that Google lets the owner write to */
+/* the calendars an event can be made on: shown here, and that their service lets the owner write to */
 const calTargets = () => CAL.data.accounts.flatMap((a) => a.calendars.filter((c) => c.mode !== 'off' && c.write !== false).map((c) => ({ account: a.id, calendar: c.id, label: `${c.name} · ${a.label}`, primary: c.primary })));
 const calHm = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 /* the half hour a height in a day's column falls in, and the span from the half hour a drag started in to the one it is in */
@@ -226,17 +226,18 @@ function calNew() {
     <input class="field" id="calnt" placeholder="Title" aria-label="Title" required>
     <div class="inline"><input class="field" type="time" id="calns" value="${calHm(m.s)}" aria-label="Starts"><span class="mu">to</span><input class="field" type="time" id="calne" value="${calHm(m.e)}" aria-label="Ends"></div>
     <select class="field" id="calnc" aria-label="Calendar">${t.map((x) => `<option value="${esc(x.account + '|' + x.calendar)}" ${x === pick ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
-    <div class="inline"><button class="pill">Add to Google</button><span class="mu">Nobody is invited.</span></div></form>`;
+    <div class="inline"><button class="pill">Add to calendar</button><span class="mu">Nobody is invited.</span></div></form>`;
 }
-/* Google tells the guests only when the owner says so, as Google itself asks */
-const calNotify = (it, what) => (it.kind === 'google' && it.guestcount ? confirm(`${what} Send an update to the ${it.guestcount} guest${it.guestcount > 1 ? 's' : ''}? (Cancel: change it without telling them)`) : false);
+/* Google tells the guests only when the owner says so, as Google itself asks. Outlook tells them of a change by itself,
+   so only a deletion asks there (a meeting cancelled, its guests told, or only deleted) */
+const calNotify = (it, what, deleting = false) => (it.kind === 'google' && it.guestcount && (deleting || it.service !== 'Outlook') ? confirm(`${what} Send an update to the ${it.guestcount} guest${it.guestcount > 1 ? 's' : ''}? (Cancel: change it without telling them)`) : false);
 async function calChange(it, fields, what = 'This event changes.') {
   if (it.kind === 'google') await api(calPath(`/events/${encodeURIComponent(it.eid)}`), 'PATCH', { account: it.account, calendar: it.calendar, fields, notify: calNotify(it, what) });
   else await api(`/ws/${it.workspace}/records/event/${it.id}`, 'PATCH', { fields: { ...fields, ...('end' in fields ? { end: fields.end || null } : {}) }, ...(it.repeats ? { scope: 'this', occurrence: it.occurrence } : {}) });
 }
 async function calRemove(it) {
-  if (!confirm(`Delete “${it.title}”${it.kind === 'google' ? ' from Google Calendar' : ''}?`)) return false;
-  if (it.kind === 'google') await api(calPath(`/events/${encodeURIComponent(it.eid)}?account=${encodeURIComponent(it.account)}&calendar=${encodeURIComponent(it.calendar)}&notify=${calNotify(it, 'It is deleted.')}`), 'DELETE');
+  if (!confirm(`Delete “${it.title}”${it.kind === 'google' ? ` from ${it.service || 'Google'}` : ''}?`)) return false;
+  if (it.kind === 'google') await api(calPath(`/events/${encodeURIComponent(it.eid)}?account=${encodeURIComponent(it.account)}&calendar=${encodeURIComponent(it.calendar)}&notify=${calNotify(it, 'It is deleted.', true)}`), 'DELETE');
   else await api(`/ws/${it.workspace}/records/event/${it.id}${it.repeats ? `?scope=this&occurrence=${encodeURIComponent(it.occurrence)}` : ''}`, 'DELETE');
   return true;
 }

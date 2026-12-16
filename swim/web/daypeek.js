@@ -12,15 +12,16 @@ function dayMarks(text) {
 }
 
 /* The week's goals as rows: a ring, ticked once reached, the text, and today's todos under it. */
-function dayWeekRows(goals, d) {
+function dayWeekRows(goals, d, pick) {
   return `<ul class="dayweeks">${goals.map((k) => {
     const under = (d.goals || []).filter((g) => g.goal === k.id), n = under.filter((g) => g.done).length;
-    return `<li class="${k.done ? 'done' : ''}"><span class="ring" aria-hidden="true">${k.done ? '✓' : ''}</span><span class="txt">${dayMarks(k.text)}</span>${under.length ? `<span class="mu small num">${n}/${under.length}</span>` : ''}</li>`;
+    const can = pick && !k.done;   /* the morning box: a click names it in the day's field */
+    return `<li class="${k.done ? 'done' : ''}"${can ? ` data-weekpick="${esc(k.text)}" role="button" tabindex="0" title="Put a todo under this goal"` : ''}><span class="ring" aria-hidden="true">${k.done ? '✓' : ''}</span><span class="txt">${dayMarks(k.text)}</span>${under.length ? `<span class="mu small num">${n}/${under.length}</span>` : ''}</li>`;
   }).join('')}</ul>`;
 }
 
 /* The week's goals in a sheet (the morning box): a small card above the day's box. */
-const dayWeekLine = (d) => (d.week?.goals.length ? `<div class="dayweekcard"><div class="mu cond">This week</div>${dayWeekRows(d.week.goals, d)}</div>` : '');
+const dayWeekLine = (d) => (d.week?.goals.length ? `<div class="dayweekcard"><div class="mu cond">This week</div>${dayWeekRows(d.week.goals, d, true)}</div>` : '');
 
 /* ------------------------------------------------------------ the hover card */
 const PEEK = { el: null, at: null, show: 0, hide: 0, d: null, when: 0 };

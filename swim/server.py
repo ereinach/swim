@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
-from . import agent, agents, auth, books, calendars, calls, clock, commands, devproxy, directory, focus, history, legacy, mail, mailprio, mailsort, noctambulist, permissions, quick, records, remote, rename, skillsync, store, tidy, weekly
+from . import agent, agents, auth, books, calendars, calls, clock, commands, devproxy, directory, focus, history, legacy, mail, mailread, mailrules, mailsort, noctambulist, permissions, quick, records, remote, rename, skillsync, store, tidy, weekly
 from .routes import ROUTERS
 from .routes.common import PORT, REPO, WEB
 
@@ -32,6 +32,16 @@ def _warm() -> None:
             records.plans(w["id"])
         except Exception:  # a workspace that cannot be read is read when asked, and says why then
             pass
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    try:  # mail: the rules Zero once learned by itself are deleted, and the manifest it reads by is written
+        gone = mailrules.purge()
+        if gone:
+            print(f"Mail: {gone} rules Zero had made by itself are deleted (mailread.py reads each mail instead).", flush=True)
+        mailread.ensure()
+        mailread.redo()
+    except Exception as exc:
+        print(f"Mail: {exc}", flush=True)
 
 
 @asynccontextmanager
@@ -40,6 +50,8 @@ async def lifespan(app: FastAPI):
     for why in rename.apply():  # slugs the owner changed, applied before anything else reads the workspaces
         print(f"Slug not renamed yet: {why}", flush=True)
     agents.seed_bundled()  # the skills Swim ships with, into Zero's library once
+    if "PYTEST_CURRENT_TEST" not in os.environ:  # tests make their own agents, and call it themselves
+        agents.seed_agents()  # and its specialists, into Zero's agents, ready to be hired
     permissions.fold_zero()  # Settings is Zero's Preferences: what Zero kept as its own goes to the global level
     threading.Thread(target=lambda: auth.peek(), daemon=True).start()
     agent.resume_all(PORT)
@@ -58,7 +70,7 @@ async def lifespan(app: FastAPI):
     tidying = tidy.routine()  # each night, the threads that look finished are offered to be archived
     summing = weekly.routine()  # each person's week of exchanges, in a line or two in People
     focusing = focus.routine()  # every hour, what deserves the owner's attention in each workspace
-    ranking = mailprio.routine()  # every 10 minutes, the new mail sorted into the Inbox's panels by priority
+    ranking = mailread.routine()  # every 10 minutes, the new mail read once: its kind, its workspaces, its panel
     night = noctambulist.routine(PORT)  # each night, resolved threads archived, new sources indexed, backlog and People tidied
     sweeping = quick.routine()  # the quick bar's conversations, archived five minutes after it closes
     calendaring = calendars.routine()  # the Calendar panel's outside calendars fetched, and its rules suggested once a day

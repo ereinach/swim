@@ -1,49 +1,265 @@
 {
   "about": "Services an agent can reach, one entry each. A route says how: a remote MCP server (an address, with a key sent as a bearer token), or a local MCP server (a command this computer runs, with keys passed as environment variables). The first route is the one offered first. Accounts the owner signs in to through Composio are not here: Settings connects them under Apps. See catalog.py.",
   "services": [
-    {"id": "google-gmail", "google_api": "gmail.googleapis.com", "icon": "gmail", "name": "Gmail", "group": "Google", "about": "Search, read, draft and send mail, and manage labels.",
-     "routes": [{"via": "local", "command": "uvx", "args": ["workspace-mcp", "--tools", "gmail"],
-                 "keys": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
-                 "note": "Google Workspace MCP, a community server that can write as well as read. It uses the same OAuth client as Google Drive; the first call opens Google's sign-in.",
-                 "docs": "https://github.com/taylorwilsdon/google_workspace_mcp"}]},
-    {"id": "google-calendar", "google_api": "calendar-json.googleapis.com", "icon": "googlecalendar", "name": "Google Calendar", "group": "Google", "about": "List, create and edit events and calendars.",
-     "routes": [{"via": "local", "command": "uvx", "args": ["workspace-mcp", "--tools", "calendar"],
-                 "keys": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
-                 "note": "Google Workspace MCP, a community server that can write as well as read. It uses the same OAuth client as Google Drive; the first call opens Google's sign-in.",
-                 "docs": "https://github.com/taylorwilsdon/google_workspace_mcp"}]},
-    {"id": "google-drive", "google_api": "drive.googleapis.com", "icon": "googledrive", "name": "Google Drive", "group": "Google", "about": "Search, read, create and edit files in your Drive, with Docs and Sheets.",
-     "routes": [{"via": "local", "command": "uvx", "args": ["workspace-mcp", "--tools", "drive", "docs", "sheets"],
-                 "keys": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
-                 "note": "Google Workspace MCP, a community server that can write as well as read. The keys are an OAuth client (Desktop app) from your Google Cloud console; the first call opens Google's sign-in.",
-                 "docs": "https://github.com/taylorwilsdon/google_workspace_mcp"}]},
-    {"id": "google-analytics", "google_api": "analyticsdata.googleapis.com", "icon": "google_analytics", "name": "Google Analytics", "group": "Google", "about": "GA4 reports and property settings.",
-     "routes": [{"via": "local", "command": "uvx", "args": ["analytics-mcp"], "requires": ["gcloud"],
-                 "note": "Google's own server. Sign in first with gcloud auth application-default login.",
-                 "docs": "https://github.com/googleanalytics/google-analytics-mcp"}]},
-    {"id": "gcp", "icon": "googlecloud", "name": "Google Cloud Platform", "group": "Google", "about": "Run gcloud commands on your projects.",
-     "routes": [{"via": "local", "command": "npx", "args": ["-y", "@google-cloud/gcloud-mcp"], "requires": ["gcloud"],
-                 "note": "Uses the gcloud CLI as you are signed in to it. Google calls it a preview.",
-                 "docs": "https://github.com/googleapis/gcloud-mcp"}]},
-    {"id": "figma", "icon": "figma", "name": "Figma", "group": "Design", "about": "Read files, frames and styles.",
-     "routes": [{"via": "local", "command": "npx", "args": ["-y", "figma-developer-mcp", "--stdio"], "keys": ["FIGMA_API_KEY"],
-                 "note": "Framelink, a community server. The key is a personal access token from Figma's settings.",
-                 "docs": "https://github.com/GLips/Figma-Context-MCP"},
-                {"via": "remote", "url": "http://127.0.0.1:3845/mcp",
-                 "note": "Figma's own server, run by the Figma desktop app once Dev Mode's MCP server is switched on.",
-                 "docs": "https://help.figma.com/hc/en-us/articles/32132100833559"}]},
-    {"id": "resend", "icon": "resend", "name": "Resend", "group": "Email", "about": "Send email, manage domains, contacts and broadcasts.",
-     "routes": [{"via": "remote", "url": "https://mcp.resend.com/mcp", "key": "RESEND_API_KEY",
-                 "docs": "https://resend.com/docs/mcp-server"},
-                {"via": "local", "command": "npx", "args": ["-y", "resend-mcp"], "keys": ["RESEND_API_KEY"],
-                 "docs": "https://github.com/resend/resend-mcp"}]},
-    {"id": "cloudflare", "icon": "cloudflare", "name": "Cloudflare", "group": "Hosting", "about": "Workers, Pages, DNS, R2, D1, KV and the rest of the Cloudflare API.",
-     "routes": [{"via": "remote", "url": "https://mcp.cloudflare.com/mcp", "key": "CLOUDFLARE_API_TOKEN",
-                 "note": "Cloudflare's own server, the whole API in a few tools. The key is an API token from your Cloudflare dashboard (My Profile, API Tokens), with the permissions agents may use; an account token also needs Account Resources: Read. For the wrangler CLI, give a workspace its own token under Command-line tools, in its Preferences.",
-                 "docs": "https://github.com/cloudflare/mcp"}]},
-    {"id": "supabase", "icon": "supabase", "name": "Supabase", "group": "Data", "about": "Databases, tables and logs of your projects, read only.",
-     "routes": [{"via": "local", "command": "npx", "args": ["-y", "@supabase/mcp-server-supabase@latest", "--read-only"],
-                 "keys": ["SUPABASE_ACCESS_TOKEN"],
-                 "note": "The key is a personal access token from your Supabase account. To let agents write, add it under Connections without --read-only.",
-                 "docs": "https://supabase.com/docs/guides/getting-started/mcp"}]}
+    {
+      "id": "google-gmail",
+      "google_api": "gmail.googleapis.com",
+      "icon": "gmail",
+      "name": "Gmail",
+      "group": "Google",
+      "about": "Search, read, draft and send mail, and manage labels.",
+      "routes": [
+        {
+          "via": "local",
+          "command": "uvx",
+          "args": [
+            "workspace-mcp",
+            "--tools",
+            "gmail"
+          ],
+          "keys": [
+            "GOOGLE_OAUTH_CLIENT_ID",
+            "GOOGLE_OAUTH_CLIENT_SECRET"
+          ],
+          "note": "Google Workspace MCP, a community server that can write as well as read. It uses the same OAuth client as Google Drive; the first call opens Google's sign-in.",
+          "docs": "https://github.com/taylorwilsdon/google_workspace_mcp"
+        }
+      ]
+    },
+    {
+      "id": "google-calendar",
+      "google_api": "calendar-json.googleapis.com",
+      "icon": "googlecalendar",
+      "name": "Google Calendar",
+      "group": "Google",
+      "about": "List, create and edit events and calendars.",
+      "routes": [
+        {
+          "via": "local",
+          "command": "uvx",
+          "args": [
+            "workspace-mcp",
+            "--tools",
+            "calendar"
+          ],
+          "keys": [
+            "GOOGLE_OAUTH_CLIENT_ID",
+            "GOOGLE_OAUTH_CLIENT_SECRET"
+          ],
+          "note": "Google Workspace MCP, a community server that can write as well as read. It uses the same OAuth client as Google Drive; the first call opens Google's sign-in.",
+          "docs": "https://github.com/taylorwilsdon/google_workspace_mcp"
+        }
+      ]
+    },
+    {
+      "id": "google-drive",
+      "google_api": "drive.googleapis.com",
+      "icon": "googledrive",
+      "name": "Google Drive",
+      "group": "Google",
+      "about": "Search, read, create and edit files in your Drive, with Docs and Sheets.",
+      "routes": [
+        {
+          "via": "local",
+          "command": "uvx",
+          "args": [
+            "workspace-mcp",
+            "--tools",
+            "drive",
+            "docs",
+            "sheets"
+          ],
+          "keys": [
+            "GOOGLE_OAUTH_CLIENT_ID",
+            "GOOGLE_OAUTH_CLIENT_SECRET"
+          ],
+          "note": "Google Workspace MCP, a community server that can write as well as read. The keys are an OAuth client (Desktop app) from your Google Cloud console; the first call opens Google's sign-in.",
+          "docs": "https://github.com/taylorwilsdon/google_workspace_mcp"
+        }
+      ]
+    },
+    {
+      "id": "google-analytics",
+      "google_api": "analyticsdata.googleapis.com",
+      "icon": "google_analytics",
+      "name": "Google Analytics",
+      "group": "Google",
+      "about": "GA4 reports and property settings.",
+      "routes": [
+        {
+          "via": "local",
+          "command": "uvx",
+          "args": [
+            "analytics-mcp"
+          ],
+          "requires": [
+            "gcloud"
+          ],
+          "note": "Google's own server. Sign in first with gcloud auth application-default login.",
+          "docs": "https://github.com/googleanalytics/google-analytics-mcp"
+        }
+      ]
+    },
+    {
+      "id": "gcp",
+      "icon": "googlecloud",
+      "name": "Google Cloud Platform",
+      "group": "Google",
+      "about": "Run gcloud commands on your projects.",
+      "routes": [
+        {
+          "via": "local",
+          "command": "npx",
+          "args": [
+            "-y",
+            "@google-cloud/gcloud-mcp"
+          ],
+          "requires": [
+            "gcloud"
+          ],
+          "note": "Uses the gcloud CLI as you are signed in to it. Google calls it a preview.",
+          "docs": "https://github.com/googleapis/gcloud-mcp"
+        }
+      ]
+    },
+    {
+      "id": "figma",
+      "icon": "figma",
+      "name": "Figma",
+      "group": "Design",
+      "about": "Read files, frames and styles.",
+      "routes": [
+        {
+          "via": "local",
+          "command": "npx",
+          "args": [
+            "-y",
+            "figma-developer-mcp",
+            "--stdio"
+          ],
+          "keys": [
+            "FIGMA_API_KEY"
+          ],
+          "note": "Framelink, a community server. The key is a personal access token from Figma's settings.",
+          "docs": "https://github.com/GLips/Figma-Context-MCP"
+        },
+        {
+          "via": "remote",
+          "url": "http://127.0.0.1:3845/mcp",
+          "note": "Figma's own server, run by the Figma desktop app once Dev Mode's MCP server is switched on.",
+          "docs": "https://help.figma.com/hc/en-us/articles/32132100833559"
+        }
+      ]
+    },
+    {
+      "id": "google-ads",
+      "icon": "googleads",
+      "name": "Google Ads",
+      "group": "Marketing",
+      "about": "Campaign reports with GAQL, negative keywords, labels and assets of your Google Ads accounts.",
+      "routes": [
+        {
+          "via": "local",
+          "command": "pipx",
+          "args": [
+            "run",
+            "--spec",
+            "git+https://github.com/googleads/google-ads-mcp.git",
+            "google-ads-mcp"
+          ],
+          "keys": [
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "GOOGLE_CLOUD_PROJECT"
+          ],
+          "requires": [
+            "pipx"
+          ],
+          "note": "Google's own server. GOOGLE_APPLICATION_CREDENTIALS is the path to a credentials file with the adwords scope (gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform), GOOGLE_CLOUD_PROJECT the Cloud project whose Google Ads API is enabled. The Google Ads API also needs a developer token from your manager account's API Center. Its changes (negative keywords, labels, assets) are proposed then confirmed; it cannot touch budgets.",
+          "docs": "https://github.com/googleads/google-ads-mcp"
+        }
+      ]
+    },
+    {
+      "id": "meta-ads",
+      "icon": "metaads",
+      "name": "Meta Ads",
+      "group": "Marketing",
+      "about": "Reports, campaigns, ad sets, ads, catalogs and tests on Facebook and Instagram.",
+      "routes": [
+        {
+          "via": "remote",
+          "url": "https://mcp.facebook.com/ads",
+          "key": "META_ADS_ACCESS_TOKEN",
+          "note": "Meta's own server. The key is a user access token with ads_read (and ads_management to let agents change ads), from the Graph API Explorer or a system user of your Business Manager, sent as a bearer token. It can create and edit campaigns: Swim asks you before each change that would spend.",
+          "docs": "https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started"
+        }
+      ]
+    },
+    {
+      "id": "resend",
+      "icon": "resend",
+      "name": "Resend",
+      "group": "Email",
+      "about": "Send email, manage domains, contacts and broadcasts.",
+      "routes": [
+        {
+          "via": "remote",
+          "url": "https://mcp.resend.com/mcp",
+          "key": "RESEND_API_KEY",
+          "docs": "https://resend.com/docs/mcp-server"
+        },
+        {
+          "via": "local",
+          "command": "npx",
+          "args": [
+            "-y",
+            "resend-mcp"
+          ],
+          "keys": [
+            "RESEND_API_KEY"
+          ],
+          "docs": "https://github.com/resend/resend-mcp"
+        }
+      ]
+    },
+    {
+      "id": "cloudflare",
+      "icon": "cloudflare",
+      "name": "Cloudflare",
+      "group": "Hosting",
+      "about": "Workers, Pages, DNS, R2, D1, KV and the rest of the Cloudflare API.",
+      "routes": [
+        {
+          "via": "remote",
+          "url": "https://mcp.cloudflare.com/mcp",
+          "key": "CLOUDFLARE_API_TOKEN",
+          "note": "Cloudflare's own server, the whole API in a few tools. The key is an API token from your Cloudflare dashboard (My Profile, API Tokens), with the permissions agents may use; an account token also needs Account Resources: Read. For the wrangler CLI, give a workspace its own token under Command-line tools, in its Preferences.",
+          "docs": "https://github.com/cloudflare/mcp"
+        }
+      ]
+    },
+    {
+      "id": "supabase",
+      "icon": "supabase",
+      "name": "Supabase",
+      "group": "Data",
+      "about": "Databases, tables and logs of your projects, read only.",
+      "routes": [
+        {
+          "via": "local",
+          "command": "npx",
+          "args": [
+            "-y",
+            "@supabase/mcp-server-supabase@latest",
+            "--read-only"
+          ],
+          "keys": [
+            "SUPABASE_ACCESS_TOKEN"
+          ],
+          "note": "The key is a personal access token from your Supabase account. To let agents write, add it under Connections without --read-only.",
+          "docs": "https://supabase.com/docs/guides/getting-started/mcp"
+        }
+      ]
+    }
   ]
 }

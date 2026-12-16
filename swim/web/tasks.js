@@ -107,8 +107,8 @@ function goalBlock(g) {
   return `<div class="section goal ${g.fields.status}${shut ? ' shut' : ''}"><div class="bk goalhead" data-id="${g.id}" draggable="true">${foldTitle(g)}
       ${g.fields.status === 'done' ? '<span class="cond">Reached</span>' : ''}${progress(g.id)}<span class="out">${more(g)}</span>${adder(g, 'a task')}</div>
     ${!shut && lead ? `<div class="tklead doc">${md(lead)}${more_ ? `<button class="tkmore" data-go="${base()}/tasks/${g.id}">Read the whole note</button>` : ''}</div>` : ''}
-    ${shut ? '' : kids.filter((r) => r.fields.kind === 'task').map((r) => taskRow(r, 0)).join('')}
-    ${kids.filter((r) => r.fields.kind === 'group').map((r) => groupBlock(r, 0, shut)).join('')}</div>`;
+    ${shut ? '' : kids.filter((r) => r.fields.kind === 'task').map((r) => taskRow(r, 1)).join('')}
+    ${kids.filter((r) => r.fields.kind === 'group').map((r) => groupBlock(r, 1, shut)).join('')}</div>`;
 }
 
 async function tasks() {

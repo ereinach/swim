@@ -189,11 +189,10 @@ Concepts: [Inbox](CONCEPTS.md#inbox-mail-calls-and-messages), [People](CONCEPTS.
   it, or comments for the step to refine it.
 - Filters are programmatic: conditions on the sender, recipients, subject, body, labels or mailing list,
   each with why it matters and the messages it was made from. Swim applies them, never a model.
-- **Zero is the mailman.** A mailbox several workspaces read is placed by rules first, then by a step for what
-  no rule places. From each placement Zero makes the rule that would have placed it, tests it on the mail it
-  holds, and keeps it without asking when it passes. The owner's Right or Fix wins, and revises or removes the
-  rule that was wrong. No cards to sort: a weekly card lists the new rules, each with Edit and Remove. Built in
-  `swim/mailrules.py`.
+- **Zero is the mailman.** Each new mail is read once by one step that follows a manifest the owner edits (kinds,
+  what each workspace takes, priority, lessons): its kind, its workspaces, its panel. Cold mail and newsletters stay
+  in Zero; someone the owner knows is never cold. The owner's rules come first; their Right, Fix or move is a lesson
+  in the manifest. No rule is learned, no cards to sort. Built in `swim/mailread.py`.
 
 ## Panels
 

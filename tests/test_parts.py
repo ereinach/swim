@@ -153,3 +153,21 @@ def test_a_tab_bookmarks_a_file_as_a_pointer_and_indexes_it(home, tmp_path):
     assert index.startswith("# Bookmarks\n") and len(lines) == 4
     assert lines[0].endswith("· bookmark · the owner · A again → [bookmarks/a.md](swim:doc/shop/bookmarks/a.md) · [https://acme.com/a/](https://acme.com/a/)")
     assert "[prices.md](swim:doc/shop/research/prices.md)" in lines[-1]
+
+
+def test_knowledge_shows_sheets_and_pages(home):
+    """A spreadsheet in the knowledge base is read as rows; a page and a PDF are served as the projector serves them."""
+    import zipfile
+    from swim.server import app
+    kb = store.state_dir("shop") / "knowledge"
+    kb.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(kb / "plan.odt", "w") as z:
+        z.writestr("content.xml", '<d xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><text:p>Hello</text:p></d>')
+    (kb / "contract.html").write_text("<p>Signed</p>")
+    (kb / "deck.pdf").write_bytes(b"%PDF-1.4")
+    with TestClient(app) as c:
+        assert c.get("/api/ws/shop/knowledge/plan.odt?raw=1&view=1").json() == {"paragraphs": ["Hello"]}
+        assert c.get("/api/ws/shop/knowledge/contract.html?view=1").status_code == 400
+        page = c.get("/api/ws/shop/knowledge/contract.html?raw=1")
+        assert "allow-scripts" in page.headers["content-security-policy"] and page.text == "<p>Signed</p>"
+        assert "content-security-policy" not in c.get("/api/ws/shop/knowledge/deck.pdf?raw=1").headers

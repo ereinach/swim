@@ -103,7 +103,8 @@ async function person(pid) {
   const link = (id, name) => `<a href="${base()}/people/${id}">${esc(name)}</a>`;
   const web = (u) => 'https://' + u.replace(/^[a-z]+:\/*/i, '');   /* only ever a web address, whatever was imported */
   const facts = [
-    ['Email', p.emails.map((e) => `<a href="mailto:${esc(e)}">${esc(e)}</a>`).join('<br>')],
+    ['Email', p.emails.map((e) => `<a href="mailto:${esc(e)}">${esc(e)}</a>`).join('<br>')
+      + (p.domains || []).map((d) => `<br><button class="fix adv" data-dropdomain="${esc(d.domain)}" title="Mail from ${esc(d.domain)} is then read as a stranger's: Zero can call it cold">Remove everyone at ${esc(d.domain)}${d.people > 1 ? ` (${d.people})` : ''}</button>`).join('')],
     ['Phone', p.phones.map((t) => `<a href="tel:${esc(t.replace(/[^\d+]/g, ''))}">${esc(t)}</a>`).join('<br>')],
     ['Links', p.links.map((u) => `<a href="${esc(web(u))}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/i, ''))}</a>`).join('<br>')],
     ['City', esc(p.city)], ['Birthday', esc(birthday(p.birthday))], ['Tags', esc(p.tags.join(' · '))],
@@ -173,6 +174,15 @@ async function person(pid) {
     if (!confirm(`Delete ${p.name}? What you logged with them alone goes too, and the next import will not bring them back.`)) return;
     await api(`/people/${pid}`, 'DELETE');
     go(`${base()}/people`);
+  });
+  $('#main').querySelectorAll('[data-dropdomain]').forEach((b) => {
+    b.onclick = () => guard(async () => {
+      const d = b.dataset.dropdomain, got = await api(`/people/domain/${encodeURIComponent(d)}`);
+      const names = got.people.map((x) => x.name), n = names.length;
+      if (!confirm(`Take ${d} out of People? ${n === 1 ? names[0] : `These ${n} people: ${names.slice(0, 8).join(', ')}${n > 8 ? '…' : ''}`}.\n\nWhoever has only addresses at ${d} is deleted; the others keep their other addresses. Mail from ${d} is then read as a stranger's, so Zero can call it cold.`)) return;
+      const r = await api('/people/domain/remove', 'POST', { domain: d });
+      if (r.removed.includes(p.name)) go(`${base()}/people`); else await redraw();
+    });
   });
   $('#pevery').onchange = () => save({ every: +$('#pevery').value });
   $('#main').querySelectorAll('[data-ws]').forEach((b) => {

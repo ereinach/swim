@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import agents, hire
+from .. import agents, budget, hire
 from .common import PORT
 from .records import _caller
 
@@ -102,7 +102,7 @@ async def upload_agent(wid: str, request: Request, name: str = "", scope: str = 
 
 @router.get("/api/ws/{wid}/agents/{aid}")
 def get_agent(wid: str, aid: str):
-    return {**agents.view(wid, aid), "clock": hire.clock(wid, aid)}
+    return {**agents.view(wid, aid), "clock": hire.clock(wid, aid), "budget": budget.view(aid)}
 
 
 @router.get("/api/ws/{wid}/agents/{aid}/clock")

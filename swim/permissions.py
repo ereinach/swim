@@ -112,6 +112,57 @@ def fold_zero() -> None:
         store.update_workspace("zero", {"tools": {}, "permission_mode": "", "model": "", "model_source": ""})
 
 
+# What each notch of the Tools slider (store.TOOL_NOTCHES) lets through by itself, before a tool's preference is read.
+# A tool is, at a given mode:
+#   "level"   run without asking whatever its preference (but `deny`): Claude Code never asks the gate about it, or the
+#             gate's floor (gate.py) is asked about whatever the preference says;
+#   "folder"  run without asking inside the thread's folders, asked elsewhere (Careful's edits, Claude Code's acceptEdits);
+#   "judge"   Claude Code's own judge passes routine calls and asks for the rest (Balanced, Claude Code's auto);
+#   "ask"     the gate asks, unless the tool's preference is `allow`.
+# So a preference `allow` goes further than the level for a tool that is not "level" there (`further`). What gate.py
+# puts to the owner whatever the mode (what is critical, organizing an account) is asked even then.
+EDITS = ("Edit", "Write", "NotebookEdit", "MultiEdit")
+LEVELS = {
+    "plan": {"tools": dict.fromkeys(READS, "level"), "else": "ask"},
+    "default": {"tools": dict.fromkeys(READS, "level"), "else": "ask"},
+    "acceptEdits": {"tools": {**dict.fromkeys(READS, "level"), **dict.fromkeys(EDITS, "folder")}, "else": "ask"},
+    "auto": {"tools": dict.fromkeys(READS, "level"), "else": "judge"},
+    "bypassPermissions": {"tools": {}, "else": "level"},
+    "evil": {"tools": {}, "else": "level"},
+}
+
+
+def level(mode: str, tool: str) -> str:
+    """How the notch `mode` treats `tool` by itself: "level", "folder", "judge" or "ask" (LEVELS)."""
+    at = LEVELS.get(mode) or LEVELS["default"]
+    return at["tools"].get(tool, at["else"])
+
+
+def mode(ws: dict) -> str:
+    """The notch this workspace's agents run on: its own, else the global one (as settings.effective says it)."""
+    from . import settings
+    ws = store.inherited(ws)
+    own = "" if ws.get("id") == "zero" else ws.get("permission_mode")
+    return own or settings.preferences()["permission_mode"]
+
+
+def further(ws: dict) -> list[str]:
+    """The tools this workspace's own preferences always accept while its notch would ask, or ask its judge, first.
+    A workspace's own entries only: the global ones are Settings' (in Zero, they are its own)."""
+    ws = store.inherited(ws)
+    own = global_prefs() if "zero" in (ws.get("id"), ws.get("under")) else ws.get("tools") or {}
+    return sorted(t for t, pref in own.items() if pref == "allow" and level(mode(ws), t) != "level")
+
+
+def ask_again(wid: str) -> list[str]:
+    """The owner's "Make them ask again": each tool of `further` is set back to ask, in this workspace only."""
+    with store.lock:
+        tools = further(store.workspace(store.perimeter(wid)))
+        for tool in tools:
+            set_workspace(wid, tool, "ask")
+        return tools
+
+
 def known() -> list[str]:
     """The tools to list in the preferences: the usual ones, then every tool that has one."""
     seen = set(global_prefs())

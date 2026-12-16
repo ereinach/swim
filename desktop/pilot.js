@@ -118,8 +118,7 @@ function start({ home, token, pane, show, save, logs, useProfile }) {
           const chose = cmd.profile !== undefined && useProfile ? await useProfile(cmd.wid, cmd.profile) : null;
           if (chose && chose.error) result = chose;
           else {
-            const { place, v, ready } = pane(cmd.wid, typeof cmd.tid === 'string' ? cmd.tid : '');
-            await ready;   /* a page frozen while out of view carries on first (rest.js) */
+            const { place, v } = pane(cmd.wid, typeof cmd.tid === 'string' ? cmd.tid : '');
             if (v.restoring) await settle(v.webContents);   /* unloaded: loading again as it was */
             result = await run(cmd, v.webContents, { home, show: (url) => show(place, url), save, logs });
             if (result && !result.error && !result.image) result = { ...result, profile: v.pid || 'swim' };

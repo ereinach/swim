@@ -3,6 +3,8 @@
    workspace's home lists them; a project graduates, and a workspace becomes a project of another, from its Danger zone. */
 const projectsOf = (wid) => S.workspaces.filter((x) => x.under === wid);
 const projectHome = (w) => S.workspaces.find((x) => x.id === w.under) || {};
+// The workspaces in rail order, each followed by its projects (a project whose workspace is gone stands alone).
+const wsNested = () => S.workspaces.filter((w) => !w.under || !projectHome(w).id).flatMap((w) => [w, ...projectsOf(w.id)]);
 /* The rail's entry of a workspace also counts what its projects hold: one that works or waits on the owner shows on its number. */
 function railEntry(x) {
   const mine = projectsOf(x.id);

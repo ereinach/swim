@@ -16,6 +16,12 @@
 .maildate { flex: none; margin-left: auto; }
 .mailmsg:not(.open) .mailhead { display: none; }
 .mailmsg .mailfold { padding-left: 44px; }
+/* A draft, not sent (mailDraftMsg): italic and lighter, one click edits it */
+.maildrafttag { flex: none; padding: 0 6px; border: 1px dashed var(--mu); border-radius: 4px; color: var(--mu); font-size: 11px; font-style: normal; }
+.mailmsg.isdraft .maildraftview { cursor: text; border-radius: 6px; padding: 6px 8px; margin-left: -8px; }
+.mailmsg.isdraft .maildraftview:hover, .mailmsg.isdraft .maildraftview:focus-visible { background: var(--tint); }
+.mailmsg.isdraft .maildraftview .body { font-style: italic; color: var(--mu); }
+.maildrafthint { font-size: 12px; margin-top: 6px; }
 .mailview .mailmsg .mailfold { padding-left: 0; }
 .mailface { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 50%;
   background: hsl(var(--h) 45% 42%); color: #fff; font-weight: 500; line-height: 1; }

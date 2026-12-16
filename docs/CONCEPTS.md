@@ -86,7 +86,13 @@ reply again, compacting in place, a sub-thread copying the conversation, Swim's 
 (Kestrel's is Kestrely). You can also hire **specialists**: an agent is a folder that grows (a brief, its own
 skills, a cheatsheet it writes for itself, notes on your feedback), so it gets better at one kind of work the way a
 freelancer does. A specialist can be general (hired in any workspace, keeping what it learns about a project in that
-project) or belong to one workspace.
+project) or belong to one workspace. Swim comes with six, in Zero, ready to hire: an SDR, a demand-generation
+specialist (Paige Rank), an asset producer, an accountant, a project manager and a defensive security specialist
+(Warden). When something is urgent, a specialist books 30 minutes in your calendar to go through it with you: no call, no notification. A specialist writes to people only
+back into a conversation its workspace's Inbox already let in, as a card you send; it never sends a mail or a message
+itself, whatever the sliders say. Specialists share your subscription: a share of each window is kept for you
+(Settings → Agents, 30 % by default), and while only that is left, the turns you did not ask for wait and start by
+themselves later. Each one's page shows what it spent this week and the cards it left for you to send.
 
 Agents keep working when you close the window or restart Swim. A **skills library** is in every agent's reach. Swim also comes with skills of its own that every agent
 has in every workspace, ticked nowhere: how to draw a surface, and Avalanche, the open-source runtime an agent builds a
@@ -259,16 +265,19 @@ Code: `swim/access.py`, `swim/composio.py`, `swim/catalog.py`, `swim/clis.py`, `
 LinkedIn messages are read once and **routed**: a project sees only the mail something lets in (a contact of the
 project, a conversation you wrote in, a filter). **Zero** takes the rest.
 
-**Zero is the mailman.** A mailbox several workspaces read is sorted between them by rules first (each workspace's
-IN filters: plain conditions, applied by Python), then, for what no rule places, by a step. Each time the step
-places a conversation, Zero writes the rule that would have placed it and **keeps it without asking** when Python's
-test on the mail held passes: it catches that conversation, agrees with every placement made before, and does not
-catch most mail. A rule that fails is dropped, and the next such mail goes to the step again. Your Right or Fix on
-a conversation wins over every rule, and revises or removes the rule that placed it wrongly. Its page says why it is
-in each workspace (the rule, the sort's reason, a contact, you) and Fix is one click: a chip per workspace, toggled. Nothing is put to you
-card by card: Zero's Inbox shows the week's new rules in one card until you dismiss it, and every rule is listed in
-Zero's Preferences → Mail & calls, to edit (tested the same way), switch off or remove. Mail only: chat channels
-(LinkedIn, WhatsApp) are placed by the step alone. Zero's own OUT filters stay yours: proposed from Filter out,
+**Zero is the mailman, and reads each mail once.** Every new conversation is read by one step, on a small model, that
+follows the **mail manifest**: one page of Zero's knowledge base (`mail-manifest.md`) that you read and edit. It says
+the kinds of mail (person, lead, cold, newsletter, transactional, notification), what each workspace takes and does
+not, the priority panels, and the lessons you taught. The read says each conversation's kind, the workspaces it belongs
+to and its panel, with why in a line. Python has the last word: someone in People, or at a domain someone in People
+writes from (webmails aside), or a conversation you wrote in, is never cold; cold mail and newsletters never go to a
+project, even when they name it, and stay in Zero. A mailbox several workspaces read is sorted between them by your
+rules first (each workspace's IN filters: plain conditions, applied by Python), then by contacts, then by that read.
+Your Right or Fix on a conversation wins, and is a lesson added to the manifest; so is a move to another panel. No rule
+is learned: the manifest is what Zero knows. Its page says why it is in each workspace (a rule, Zero's reason, a
+contact, you) and Fix is one click: a chip per workspace, toggled. Every rule is listed in Zero's Preferences → Mail &
+calls, to edit (tested on the mail held), switch off or remove. A domain whose people should not vouch for its mail is
+taken out of People in one click, from a person's page. Zero's own OUT filters stay yours: proposed from Filter out,
 kept with your click.
 
 **Chats** (LinkedIn messages, WhatsApp) are not routed by rules: one conversation with someone runs for years, about
@@ -276,16 +285,16 @@ several projects and your own life. A step reads each new message with what each
 the projects it concerns, or in none. A project sees only its **span**, the messages placed in it, never the whole
 conversation; Zero sees it all. Your Right or Fix on the latest exchange wins, and no filter is learned from a chat.
 
-Code: `swim/mail.py`, `swim/routing.py`, `swim/mailrules.py`, `swim/chats.py`, `swim/calls.py`, `swim/sessions.py`.
+Code: `swim/mail.py`, `swim/mailread.py`, `swim/routing.py`, `swim/mailrules.py`, `swim/chats.py`, `swim/calls.py`, `swim/sessions.py`.
 
 **Mail by priority.** Within a workspace, what shows is put in panels by what it asks of you now, not by the mailbox's
 tabs: Urgent & important, Urgent, Important, Delegate, Information, Invoices, and Other (older mail, or mail not sorted
-yet). A step sorts the last two weeks' mail with your goals of the week and of the day and the workspace's backlog in
-mind, each with why in a line; an urgent one is looked at again after two days, since urgency passes. You move a
-conversation with one click, a few words if you like: your move stays, and Zero learns from it, folded into lessons as
-they grow. The rail counts what is unread in the first four.
+yet). Zero's one read of each conversation gives its panel, with your goals of the week and of the day and the open
+tasks in mind, each with why in a line; an urgent one is read again after two days, since urgency passes. You move a
+conversation with one click, a few words if you like: your move stays, and is a lesson in the mail manifest, folded
+into fewer as they grow. The rail counts what is unread in the first four.
 
-Code: `swim/mailprio.py`.
+Code: `swim/mailprio.py`, `swim/mailread.py`.
 
 **The solicitation policy: what strangers sell you, fended off.** Each workspace keeps a few "looking for" lines
 ("a great marketing agency", "new running shoes"), each ending on a day or with a backlog task if you like. Once you

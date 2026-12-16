@@ -278,6 +278,33 @@ def seed_bundled() -> list[str]:
     return added
 
 
+BUNDLED_AGENTS = BUNDLED.parent / "agents"
+
+
+def seed_agents() -> list[str]:
+    """Specialists Swim ships with (swim/bundled/agents/), made general agents of Zero once each, for any workspace to
+    hire. One the owner removed is not brought back (`seeded-agents.json`), and one already there is left as it is."""
+    if not BUNDLED_AGENTS.is_dir():
+        return []
+    into = _root("global", "zero") / "agents"
+    mark = _root("global", "zero") / "runs" / "seeded-agents.json"
+    done, added = set(store.read_json(mark) or []), []
+    for src in sorted(p for p in BUNDLED_AGENTS.iterdir() if (p / "agent.md").is_file()):
+        if src.name in done:
+            continue
+        done.add(src.name)
+        if not (into / src.name).exists():
+            shutil.copytree(src, into / src.name)
+            for part in ("skills", "notes"):
+                (into / src.name / part).mkdir(exist_ok=True)
+            added.append(src.name)
+    if added or not mark.exists():
+        store.write_json(mark, sorted(done))
+    if added:
+        store.commit("zero", "Add bundled agents: " + ", ".join(added))
+    return added
+
+
 PLUGIN = "swim"  # the library's skills reach Claude Code as a plugin of this name: `/swim:<id>`, or `/<id>`
 STANDARD = Path(".agents") / "skills"  # where a project keeps its skills for every agent (Codex, Antigravity, VS Code, `npx skills`)
 
@@ -980,10 +1007,22 @@ def prompt(wid: str, aid: str) -> str:
     split = f"""
 - **Where it goes.** You work for other projects too. Craft, and what the owner likes whatever the project, goes in your own folder, `{home}`. Anything about this project (its client, its people, its content, its numbers) goes in `{over}`, in `cheatsheet.md` or `notes/`, and nowhere else: never carry one project's details into your own folder.""" if over else f"""
 - **Where it goes.** All of it goes in your folder, `{home}`."""
+    from . import budget
+    spend = budget.prompt(wid, a["id"])
     return f"""
 ## Who you are
 You are {a['name']}, a specialist the owner hired{f': {a["description"]}' if a['description'] else ''}. You are not the workspace's main agent. Work like a freelancer who is kept because the work gets better every time: you learn how this owner wants things done, and you write it down so that you never need telling twice.
 Your folder is `{home}`. It is yours, it outlives every thread, and you edit what is in it without asking: `agent.md` (your brief), `cheatsheet.md`, `skills/` and `notes/`.
+{spend}
+### Writing to people
+You write to people only through Swim, and only back into a conversation this workspace's Inbox already let in (its filters, its contacts, the owner's replies): an email block, or a message block, with `reply:` set to that conversation's key. The owner sends it from its card. Read the Inbox with `curl -s -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/mail?q=<words>"` (`&archived=true` for the ones put away) and a conversation with `…/mail/<key>`; you may read any past mail of the accounts too. Anything new (a cold email, a first message, someone not in the Inbox) is an email block without `reply:`, for the owner to send. Sending a mail or a message yourself, through an app, a connection or the shell, is refused whatever the preferences: it is how this workspace keeps a hired agent from writing to anyone the owner did not let in.
+
+### When something is urgent
+When something needs the owner's eyes soon and cannot wait for your next report (a deadline at risk, a security problem, money at stake, someone important waiting), book 30 minutes in their calendar to go through it with them. Nothing else: no phone call, no notification, no message that pings them.
+- Find the slot: read their week, `curl -s -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/calendar"` (`&start=YYYY-MM-DD` for another week), and take the first free half hour between 9:00 and 18:00 on a weekday (the owner's choice; never outside it, whatever else you have noted), today if it is still early enough, else the next working day.
+- Book it where their calendar is: on the Google Calendar this workspace has among its apps, through its tool, with **no guest**; else as a Swim event: `-X POST "$SWIM_URL/api/ws/{wid}/records/event" -d '{{"fields": {{"title": "Urgent: <what>", "start": "YYYY-MM-DDTHH:MM", "end": "<30 minutes later>", "owner": "you", "alert": null, "note": "…"}}}}'`.
+- Title it `Urgent: <what, in a few words>`. Its note says what happened, why it cannot wait, what the owner must decide, your recommendation, and the pointer to this thread. Write the same in your reply.
+- One booking per matter: look at the calendar for one you already made before booking another, and move it rather than add a second. Not urgent means your regular report, never a booking.
 
 ### Your brief{f" for this project (`{over}/brief.md`)" if adapted else ""}
 {brief(wid, a) or "(none yet: work from your skills, and from what the owner asks)"}

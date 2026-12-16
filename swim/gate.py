@@ -217,6 +217,10 @@ def _own(cmd: str, urls: list[str]) -> str:
 # going out.
 _MONEY = {"pay", "pays", "payment", "payments", "payout", "payouts", "charge", "charges", "transfer", "transfers", "refund",
           "refunds", "checkout", "purchase", "purchases", "buy", "order", "orders", "donate", "donation", "donations", "wire"}
+# An ad platform's tools (Meta Ads, Google Ads): making or changing what runs and what it may spend is spending money.
+_ADS = {"campaign", "campaigns", "adset", "adsets", "ad", "ads", "budget", "budgets", "bid", "bids", "boost"}
+_LAUNCH = {"create", "update", "edit", "set", "enable", "activate", "publish", "duplicate", "copy", "resume", "unpause",
+           "launch", "boost", "increase", "change", "modify"}
 _OUTWARD = _MONEY | {"delete", "remove", "destroy", "revoke", "trash", "purge", "drop", "wipe", "erase", "truncate"}
 _UPLOAD = re.compile(r"""(?:\s-d|\s--data[\w-]*|\s--json|\s-F|\s--form|\s--post-file|\s--body-file)[=\s]*['"]?(?:[\w.\-\[\]]+=)?@([^\s'";&|]+)"""
                      r"|\s(?:-T|--upload-file)\s+['\"]?([^\s'\";&|]+)")
@@ -458,6 +462,48 @@ def organizes(tool: str, tool_input: dict) -> str:
     return ""
 
 
+# A specialist (a hired agent, agents.py) never writes to a person by itself through an app, a connection or the shell.
+# It writes back only in conversations its workspace's Inbox already let in (mail.py's filters), and only through Swim:
+# an email or message block with `reply:`, which the owner sends from its card. Refused in every mode, Free and `!!go`
+# too (`writes`, the hook's first check); a run with no hook gets no app at all (agent.py, `_specialist_apps`).
+_SPEAKS = {"send", "sends", "reply", "replies", "forward", "forwards", "dm", "dms", "invite", "invites", "respond"}
+_POSTS = {"post", "create", "write"}
+_TALK = {"message", "messages", "chat", "comment", "comments", "email", "emails", "mail", "sms", "whatsapp", "inmail"}
+_SHELL_SENDS = re.compile(
+    r"\b(sendmail|msmtp|swaks|ssmtp|mutt|smtplib|nodemailer|aiosmtplib)\b|\bmailx?\s+-s\b"
+    r"|gmail\.googleapis\.com|graph\.microsoft\.com\S*(sendMail|/reply|/forward|/messages)"
+    r"|api\.(resend\.com|sendgrid\.com|mailgun\.net|postmarkapp\.com|brevo\.com|sendinblue\.com|sparkpost\.com|mailjet\.com"
+    r"|twilio\.com|telegram\.org|lemlist\.com|instantly\.ai|smartlead\.ai|apollo\.io|hubapi\.com/\S*(email|message))"
+    r"|slack\.com/api/chat\.|discord(app)?\.com/api/\S*messages|graph\.facebook\.com/\S*/messages"
+    r"|api\.linkedin\.com/\S*message|smtp\.[\w.-]+", re.I)
+WRITES_WHY = ("A specialist writes to people only in conversations its workspace's Inbox already let in, and only "
+              "through Swim: write an email block (or a message block) with `reply:` set to the conversation's key, and "
+              "the owner sends it from its card. A new conversation (a cold email, a first message) is an email block "
+              "too, for the owner to send.")
+
+_GUESTS = ("attendees", "guests", "invitees", "attendee_emails", "emails", "participants")
+GUESTS_WHY = ("A specialist books events on the owner's calendar with no guest: Google would email each guest an "
+              "invitation. Book it for the owner alone, or propose the meeting with an event card the owner sends.")
+
+
+def writes(tool: str, tool_input: dict) -> str:
+    """Why this call would write to a person outside Swim's Inbox rule (a mail, a message, a reply), or "".
+    Refused for a specialist's run whatever the mode (`hook`)."""
+    if tool == "Bash":
+        cmd = _plain(str(tool_input.get("command") or ""))
+        return WRITES_WHY if _SHELL_SENDS.search(cmd) else ""
+    if not tool.startswith("mcp__") or tool.startswith("mcp__swim__"):
+        return ""
+    for inner, args in calls(tool, tool_input):
+        server, _, name = inner[5:].partition("__")
+        words = _words(name)
+        if name in _WIDE or words & _SPEAKS or (words & _POSTS and words & _TALK):
+            return WRITES_WHY
+        if words & {"event", "events", "meeting", "invite"} and any(args.get(k) for k in _GUESTS):
+            return GUESTS_WHY  # an event with guests is an email to each of them
+    return ""
+
+
 def _renamed(cmd: str) -> str:
     """A command written with Swim's old name (an agent taught before the rename) read as if written with the new."""
     return re.sub(r"(\$\{?)SWARMY_", r"\1SWIM_", cmd).replace("X-Swarmy", "X-Swim")  # legacy-name
@@ -581,6 +627,8 @@ def paying(tool: str, tool_input: dict) -> str:
             server, _, name = inner[5:].partition("__")
             if _words(name) & _MONEY:
                 return f"It pays or moves money through {server}."
+            if _words(name) & _ADS and _words(name) & _LAUNCH:
+                return f"It may spend ad money through {server}: a campaign, an ad set, an ad, a budget or a bid made or changed."
     return ""
 
 
@@ -676,6 +724,10 @@ def hook() -> None:
         call = json.load(sys.stdin)
         tool, given = str(call.get("tool_name") or ""), call.get("tool_input") or {}
         cwd = call.get("cwd") or os.getcwd()
+        if os.environ.get("SWIM_SPECIALIST") and (no := writes(tool, given)):
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                     "permissionDecisionReason": no}}))
+            return
         dirs = _dirs() or [cwd]
         why = _why(tool, given, dirs, cwd)
         free = (not why and os.environ.get("SWIM_RISKY") == "1" and tool == "Bash"
@@ -717,6 +769,8 @@ def news() -> None:
 
 def decide(tool: str, tool_input: dict, wait: float = 1.0) -> dict:
     """Ask Swim about the call. One that runs several others is accepted only if each of them is."""
+    if os.environ.get("SWIM_SPECIALIST") and (no := writes(tool, tool_input)):
+        return {"behavior": "deny", "message": no}
     for name, what in calls(tool, tool_input):
         verdict = _ask(name, what, wait)
         if verdict["behavior"] != "allow":

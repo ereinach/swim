@@ -137,6 +137,9 @@ def _target(ws: dict, named: str) -> tuple[str, dict]:
     hits = [(a, c) for a, c in all_ if want and (want in _norm(calendars.label(a)) or want in _norm(c["name"]) or want in _norm(c["id"]))]
     if not want and len({a for a, _ in all_}) == 1:
         hits = all_
+    hits.sort(key=lambda h: not h[1].get("primary"))  # the account's own calendar first
+    if len({c["id"] for _, c in hits}) == 1:  # one calendar seen through several accounts (shared, or connected twice)
+        hits = hits[:1]
     own = [(a, c) for a, c in hits if c.get("primary")]
     hits = own if len(own) == 1 else hits
     if len(hits) == 1:

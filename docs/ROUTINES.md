@@ -155,9 +155,9 @@ started when the window closes, and closing the last window quits. The clock nee
   outside calendars, the record index rebuilt from the files.
 - **Dream**, built as **Noctambulist** (`swim/noctambulist.py`): each night, archives resolved threads, indexes, tidies the backlog and People. Below.
 - **Check-in**: nudges stalled threads and finished branches nobody merged, and stays silent otherwise.
-- **Mail rules** (built, `swim/mailrules.py`): after the router's step places conversations of a shared mailbox,
-  Zero writes and tests the rule that would have placed each, and keeps the ones that pass, with no question asked.
-  Replaced the nightly mail triage, whose cards the owner sorted one by one.
+- **Mail read** (built, `swim/mailread.py`): every 10 minutes and after each fetch, each new conversation is read
+  once by one step that follows the mail manifest: its kind, its workspaces, its priority panel. Replaced the mail
+  rules Zero learned by itself (one per cold sender) and, before them, the nightly mail triage.
 - Later, **Dispatch**: sorts incoming email into the right workspace's inbox.
 
 ## Dream

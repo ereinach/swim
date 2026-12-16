@@ -141,6 +141,27 @@ def patch_person(request: Request, pid: str, body: Person):
     return _page(request, pid)
 
 
+class Domain(BaseModel):
+    domain: str
+
+
+@router.get("/api/people/domain/{domain}")
+def people_at(domain: str):
+    """Who in People has an address at a domain, before the owner takes it out."""
+    return {"domain": domain.lower(), "people": [{"id": p["id"], "name": p["name"]} for p in people.at_domain(domain)]}
+
+
+@router.post("/api/people/domain/remove")
+def drop_domain(body: Domain, request: Request):
+    """Take a domain out of People (people.drop_domain): its mail is read as a stranger's again. The owner's only."""
+    if getattr(request.state, "agent", None):
+        return JSONResponse({"detail": "only the owner takes a domain out of People"}, status_code=403)
+    try:
+        return people.drop_domain(body.domain)
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
 @router.delete("/api/people/{pid}")
 def remove_person(pid: str):
     people.delete(pid)

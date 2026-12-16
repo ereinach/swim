@@ -66,6 +66,12 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   started, under the reply that started it, with how it goes (`_there`, `acrossCard`): no turn of Zero's is spent to follow one.
   The phone is Zero's from end to end: there every such thread reads as from Zero (`acrossSeat` in `web/m/mobile.js`).
 - `swim/usage.py`: the usage of the subscription, as Claude Code reports it in its event stream; shown in the top bar.
+- `swim/budget.py`: the specialists' budget. A reserve, not a cap: a specialist's turn that no message of the owner's asked
+  for (its calendar, a habit, Swim) waits while less than `agent_reserve` % (Zero's preference, 30) of the five-hour or
+  weekly window is left (`holds`, in `agent.start`; `reserve` on the thread), and `wake` starts it, from the later routine
+  (commands.py). A turn that started always finishes. Each run's `total_cost_usd` is kept per agent and day in Zero's
+  `runs/spend.json` (`spent`); the agent's page (`budget` on its route, `budgetHTML` in `web/agents.js`) and its prompt
+  (`prompt`, in `agents.prompt`) show its week, what is left of the windows and its email cards not yet sent (`cards`).
 - `swim/terminal.py`: terminals (commands left running and shells to type in, bound to a thread's
   worktree or to the folder) and the shortcuts that start them. An agent is told the running ones, one line each (`prompt`),
   never their output: it reads one when it needs to (`GET …/terminals/<id>?lines=`), and what it types there
@@ -104,9 +110,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   `tradeoff` (options with what each one marries us to), `confirm`, `approve` (the plan), `checks`, `habit` (a habit proposed or changed, with conflict warnings, Add or Dismiss) and `later`
   (what is not for now, added to the backlog with a click, the task keeping its `origin` thread; `backlog.py` sets each
   item against the backlog, and one that repeats a task there amends it instead). One decision, one card: when two cards of a reply offer the same choice
-  (their options' labels, normalized, half of the smaller card's in the other), `one_card` draws only the more specific,
+  (their options' labels, normalized, half of the smaller card's in the other and two at least), `one_card` draws only the more specific,
   `CHOICES` from basic to specific (questions, tradeoff, compare; one entry per kind), the first of two alike; of a
-  questions block only the question that repeats goes. No model; the text stays, the trace is `merged` on the message. A reply's
+  questions block only the question that repeats goes, never set against another question of the block. No model; the text stays, the trace is `merged` on the message. A reply's
   decision cards wait for each other (`web/held.js`): an answer is held in the browser while another card of the same reply is open,
   the last sends them all as one message, Send now sends early, and a message typed in the box takes them along. Kept on the
   message; `web/blocks.js` draws them, and `why` on a thread (`blocks.why`, set when a turn ends: reply, blocked, lock, waiting, error) is one icon left of its title in the lists (`whyIcon`, `web/inbox.js`), and the cards Swim makes itself: files changed (`changed` on a message, from
@@ -222,9 +228,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   (`desktop/panes.js`, pure, tested: a place is `<workspace>/t/<thread>` or `<workspace>`, as `projPlace` in the web app); all of a
   workspace's panes share its profile, so a sign-in holds in every thread. The page asks for its place's pane
   (`browser.show(rect, url, wid, tid)`), keeps where each was under its place (`browserKey`), and drops news of a pane it left (`browserState`).
-  Panes at rest (`desktop/rest.js`, pure, tested: `plan`): a pane out of view 5 minutes is frozen (Chromium's page lifecycle, asked through
-  the pane's debugger: it stops running and keeps everything; `freeze`, `wake` in main.js, woken when shown or when an agent acts
-  in it); out of view an hour, or when more than 8 are loaded (the one left longest ago first), it is unloaded: closed, its history
+  Panes at rest (`desktop/rest.js`, pure, tested: `plan`): a pane out of view is a hidden page, which Chromium slows down by
+  itself; never frozen through the debugger (`Page.setWebLifecycleState` marks the page hidden for good: shown again, it
+  took no click nor wheel). Out of view an hour, or when more than 8 are loaded (the one left longest ago first), it is unloaded: closed, its history
   kept with each page's scroll and form values (`navigationHistory.getAllEntries`), and restored when next shown (`unload`, `rested`).
   Never a busy one: on screen, a meeting, playing sound, its console open, an agent at work in it.
   The browser has tabs (`web/projector.js`): a place's first (id ''), the one its thread's agent acts in; more from the + button or Cmd+T
@@ -248,7 +254,11 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   A meeting in the pane may share a screen or a window (`desktop/share.js`): the Mac's own picker, or else a dialog of the screens and windows.
   A meeting in a pane that leaves the screen (another workspace, the projector closed) floats in a small window above
   everything, still live (`desktop/mini.js`); back in the projector it sinks, and closing it shows it in Swim again (`browserIn`).
-- `swim/permissions.py`: tool preferences (global, then per workspace) and the approvals an agent waits on.
+- `swim/permissions.py`: tool preferences (global, then per workspace) and the approvals an agent waits on. What each
+  notch of the Tools slider lets through by itself is one table, `LEVELS` (level, folder, judge, ask; `level`), given to the
+  page in /api/state (`tools.levels`): the Tools list says per tool where its value comes from (the slider, Settings, saved
+  here) and marks an Always accept that goes further than the notch (`toolSays` in `web/approvals.js`); under the slider,
+  "Make them ask again" sets the workspace's own back to ask (`further`, `ask_again`, `POST …/tools/ask-again`, the owner's only).
 - `swim/gate.py`: the small program Claude Code calls to ask for an approval. Standard library only.
 - `swim/composio.py`: apps. The owner's accounts on outside services, connected once through Composio
   and ticked per workspace (a new one is ticked once, in Zero or in the workspace it was connected from, its `homes`;
@@ -260,7 +270,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   where and why a tick cannot change; `identity` lists together the accounts of one label or address. `web/access.js`
   draws the Access tab from it: a grid with a column per workspace in Settings, one column in a workspace's Preferences.
 - `swim/people.py`: the owner's address book, kept once in Zero's `.swim/people/`: people, the
-  interactions with them, matching and merging, and the importers (Mac Contacts, vCard, LinkedIn's export).
+  interactions with them, matching and merging, and the importers (Mac Contacts, vCard, LinkedIn's export). The domains
+  its people write from (`known_domains`, webmails `FREE` aside) vouch for their mail (never cold); a person's page takes
+  a domain out in one click (`drop_domain`, `POST /api/people/domain/remove`, the owner's only).
 - `swim/directory.py`: who the owner could add to People: the address book's other people, and everyone
   they wrote to in the last two years from the workspace's mailboxes (read through mail.py's services once a day,
   kept in Zero's `runs/directory/`, never committed). Also each person's mail conversations, one line each.
@@ -356,8 +368,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/rrule.py`, `swim/series.py`: events that repeat, as Google keeps them. A series is one event holding an RRULE
   (a subset of RFC 5545); its dates are worked out, and one becomes a record of its own when it fires or is edited. A change
   says which dates: `this`, `following` (splits the series) or `all`, the same for the owner and the agents.
-- `swim/calendars.py`: the Calendar panel (`calendar` in `panels`, `docs/CALENDAR.md`): a week of the Google calendars a
-  workspace takes (per calendar whole, by rule or off, `calendars` in workspace.json; Zero takes every calendar), Swim's
+- `swim/calendars.py`: the Calendar panel (`calendar` in `panels`, `docs/CALENDAR.md`): a week of the calendars a
+  workspace takes (Google and Outlook, one entry of `PROVIDERS` each: Google's Composio tools, Microsoft Graph by Composio's
+  proxy; the panel's chip "Connected") (per calendar whole, by rule or off, `calendars` in workspace.json; Zero takes every calendar), Swim's
   events (a series within the day folded to one line a day) and the due tasks. Google is the truth both ways: the week is
   read from Google's API when shown (`live`, kept 20 seconds) and the panel's changes are written to it at once (`create`,
   `change`, `delete`; drag to move, an empty hour to make one); a copy per account in Zero's `runs/calendars/` serves the
@@ -379,12 +392,12 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/mail.py`: mail in the Inbox, opt-in in projects. Zero shows what no other workspace takes, minus its OUT filters
   (`out` on a filter), proposed by a step from Filter out on a conversation and refined by the owner's comments. Fetches the ticked Gmail and Outlook accounts through
   Composio's API (no model), shows what a contact, a reply or an IN filter (records type `filter`) lets in,
-  and has a shared mailbox placed by the router after each fetch (routing.py; the rules it learns, mailrules.py). What a
-  workspace is about (`about`: `mail_about`, its project.md, the other readers) is what the steps sort by. The owner's
+  and has each new conversation read once after each fetch (mailread.py), a shared mailbox then placed by the router
+  (routing.py). What a workspace is about (`about`: `mail_about`, its project.md, the other readers) seeds the mail manifest. The owner's
   comments on Filter out are read by every OUT proposal and compacted into lessons by a step when they grow (`runs/mail/lessons.json`).
   What was read on the service shows as read, and what the owner opens here is marked read there (Mark as unread too);
   archiving a conversation archives it there too.
-  The Home list's panels are Zero's sort by priority (mailprio.py): the first shows the threads, the rest only their mail,
+  The Home list's panels are Zero's sort by priority (mailprio.py, from mailread.py's read): the first shows the threads, the rest only their mail,
   and the rail's unread count is the pressing panels'. `mail.panel` still reads Gmail's tabs (category labels; Outlook's
   Other; the owner's own labels), which the router reads.
   Each account's mail is kept once, in Zero's `runs/mail/accounts/<account>.json`, whichever workspaces tick it: fetched
@@ -398,32 +411,52 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   People, routing, the workspaces); the rail and focus read it without waiting (`mail.ready`), made again in the background.
   `web/mail.js` draws the rows, the mail page and the Filter out modal. The Home list asks only the panel on screen, a page of
   it at a time (`GET …/mail?panel=&limit=`, `more`; `limit=0` for the status alone).
+- `swim/mailread.py`: Zero reads each new mail once. Every account a workspace reads, after each fetch (`soon`, from
+  `mail.fetch` and `mail.run`) and every 10 minutes (`routine`): each conversation of the last `DAYS` that is new, got a
+  message, or is urgent for `STALE` hours (`due`) is read by one step on Haiku, `BATCH` at a time, `MOST` a pass (`judge`):
+  its kind (`KINDS`: person, lead, cold, newsletter, transactional, notification), the workspaces it belongs to among
+  those reading the account, its panel (mailprio.CATS), how sure, the "looking for" line it answers (solicit.py), why.
+  It reads the mail manifest, `mail-manifest.md` in Zero's knowledge base (`manifest`, written once and a section added
+  per new workspace by `ensure`, from `mail_about` or project.md): kinds, where mail goes, priority, workspaces, Lessons;
+  the owner edits it. The goals of the week and the day and the readers' open tasks (`context`), who each sender is (in
+  People and linked where, at a known domain, a stranger: `_who`). Python settles it (`_settle`): someone in People, at a
+  domain someone in People writes from (`people.known_domains`, webmails `people.FREE` aside), or a conversation the
+  owner wrote in is never cold; cold and newsletters go to no project and are `info`. Kept per account in Zero's
+  `runs/mail/read/<account>.json`. Then (`run`) the solicitation policy acts on the kinds (`solicit.judge` reads them) and
+  `routing.place` puts the ambiguous conversations where the read said. The owner's Fix (`told`, from `routing.fix`) and
+  move to a panel (mailprio.move) are lessons in the manifest (`lesson`; a why sent after a move completes its line,
+  `then`), folded into fewer past `LESSONS` (`compact`). No rule is learned; `redo` (at start) lets go of the old step's
+  guesses so this read places them again. Background work off under pytest: tests fake `judge`.
+- `swim/codes.py`, `web/codes.js`: verification codes. A sign-in code, a one-time password or a confirmation code that a
+  service sent to any mailbox some workspace reads shows in a small card at the top of Swim (and in the quick bar), whatever
+  workspace is on screen: who sent it (name, site, address), the code, a click copies it. No model: `find`, a pattern match
+  (a code word, a code near `code`, no mailing list nor promotion, no year nor amount), on what `mail.fetch` brings (`take`)
+  and on a quick look (`watch`: every `EVERY` seconds for `WATCH`, each mailbox's last minutes in one call, `recent` on each
+  service), started when the quick bar opens or the projector's browser lands on a sign-in page (`codesNear`). Kept in
+  memory only, `LIFE` seconds from its mail, or until copied or dismissed. Agents are refused every route (`routes/codes.py`).
 - `swim/mailprio.py`: the Inbox's panels by priority, in place of the mailbox's tabs (which `mail.panel` still reads, for
-  routing): Urgent & important, Urgent, Important, Delegate, Information, Invoices, and Other (`CATS`, `OTHER`). Only mail
-  that shows in the workspace (its three steps) and from the last `DAYS` is sorted, by one step on Haiku, `BATCH` at a time,
-  `MOST` a pass (its routine every 10 minutes), reading the owner's goals of the week and the day (day.py), the backlog's open
-  tasks and the lessons (`context`, `teaching`). A sort holds while its conversation's last date and count do (`sig`,
-  `panel_of`); an urgent one is sorted again after `STALE` hours. The owner's move (`POST …/mail/<ck>/prio`, the owner's
-  only; "Move to" on the conversation, `mailPrio` in `web/mail.js`) stays until a message comes and is a comment the step
-  reads, folded into lessons past `NOTES` (`compact`). The route lays the panel over the Inbox's rows; the rail counts the
-  unread of `TOP` (`unread`). Kept in the workspace's `runs/mail/prio.json`.
-- `swim/mailrules.py`: Zero the mailman, the mail rules it keeps without asking. After the router's step places
-  conversations of a mailbox (`routing.place`), a step writes the rule (an IN filter of that workspace) that would have
-  placed each, and Python tests it on the mail held (`test`: catches it, agrees with every placement before, the owner's
-  and the step's, and with what they turned down, not most mail); one that passes is kept, `created.by` "Zero" (`MAKER`),
-  one that fails is dropped. Behind the owner's Right or Fix (`routing.fix` → `fixed`): a rule that caught the conversation
-  where it does not belong is revised by the same step, or removed. Mail only, never a chat channel (`routing.web`). What it
-  made, revised or removed is logged in Zero's `runs/mailrules.json`; `week` is the card above Zero's Inbox, shown until
-  dismissed (`seen`), `every` the list of every workspace's rules in Zero's Preferences → Mail & calls, `edit` the owner's
-  change, tested the same way and refused with why. A rule's "caught N conversations" opens them in a modal (`caught`, `mrShow` in
-  `web/mailrules.js`): each conversation, its last messages, the ones the rule catches marked, a click opening it. Routes in `routes/mailrules.py` (the owner's; Zero's agent reads);
-  `web/mailrules.js` draws both. Background work off under pytest: tests call `learn` and `fixed` with the step faked.
+  routing): Urgent & important, Urgent, Important, Delegate, Information, Invoices, and Other (`CATS`, `OTHER`). The panel
+  is mailread.py's (`sorted_` lays `mailread.panels` under the owner's moves; `panel_of` holds a read while it read the
+  row's last message, a move while no message came). The owner's move (`POST …/mail/<ck>/prio`, the owner's
+  only; "Move to" on the conversation, `mailPrio` in `web/mail.js`) stays until a message comes and is a lesson in the
+  mail manifest. The route lays the panel over the Inbox's rows; the rail counts the
+  unread of `TOP` (`unread`). The moves are kept in the workspace's `runs/mail/prio.json`.
+  The Home list's top, "For you" (`inboxRows` in `web/inbox.js`), is who waits on whom: a person who wrote last
+  (`mail.person`: not the owner, a list, nor a machine's address, `MACHINE`) sorted urgent or important or in focus
+  (`attention`: `attn` "you" on the row, in the first panel from every panel), then the same with a reply ready, then a
+  thread that asks the owner something this week (`forYou`: not a tool refused, `why` lock, nor Noctambulist's, `nightly`).
+  A machine's urgent mail is an "alert", folded apart under it, the same one once. Focus is no section: it ranks within.
+- `swim/mailrules.py`: the mail rules, every workspace's IN filters listed in Zero's Preferences → Mail & calls (`every`),
+  `edit` the owner's change, tested on the mail held (`test`: agrees with every placement before, not most mail) and
+  refused with why. A rule's "caught N conversations" opens them in a modal (`caught`, `mrShow` in `web/mailrules.js`).
+  Routes in `routes/mailrules.py` (the owner's; Zero's agent reads). Zero learned rules by itself once (one per cold
+  sender): gone, and those it made (`created.by` "Zero", `MAKER`) are deleted at start (`purge`).
 - `swim/solicit.py`: the solicitation policy, the one thing that acts on the owner's mailbox by itself, off until the owner
   ticks a mailbox in Zero's Preferences → Mail & calls (`turn`). Each workspace has "looking for" lines (`<ws>/.swim/solicit.json`,
-  each ending on `until` or with its backlog `task`, `alive`), edited in its Preferences. After each fetch (`soon`, from
-  `mail.fetch`), from a playhead never before the day it was turned on, the mail of strangers (`_strangers`: not in People, not
-  written to per directory.py, not in a conversation the owner wrote in, not kept) is sorted once per sender by one step (`judge`:
-  transactional, lead, newsletter, cold, unsure, a confidence and the line it answers); Python does the rest (`_act`): under `SURE`
+  each ending on `until` or with its backlog `task`, `alive`), edited in its Preferences. After each read (`run`, from
+  `mailread.run`), from a playhead never before the day it was turned on, the mail of strangers (`_strangers`: not in People, not
+  written to per directory.py, not in a conversation the owner wrote in, not kept) is sorted once per sender from Zero's read of its mail (`judge`, mailread.py:
+  transactional, lead, newsletter, cold, unsure, a confidence and the line it answers; a sender at a known domain is no stranger); Python does the rest (`_act`): under `SURE`
   the owner is asked (Solicitation / Not a solicitation, `answer`); a line answered lets the sender in with an IN filter there,
   turned off when the line ends; a newsletter is listed during the `TRIAL`, then unsubscribed by RFC 8058 one-click only
   (`one_click`, `unsubscribe`: one POST, https, a public host, no redirect); a cold email is marked as spam only when the service's
@@ -465,8 +498,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   its next call that goes well. A network that is down (`composio.Offline`) is not kept. `web/health.js` draws them as one line
   above a workspace's pages, each with its logo; a click goes to Settings → Apps, or to the workspace's Preferences for its own sign-in. The machine too: a process the kernel of a Swim server stopped for lack of memory (`memory`, from the server's memory watch, `$SWIM_HOME/memory.json`), said in every workspace until the owner dismisses it.
 - `swim/routing.py`: which workspaces a conversation of a shared account (a mailbox ticked in several, or Zero's session
-  granted to others) goes to: their filters, then the contact rule (someone linked to one of them), then one step for what is
-  ambiguous, and for recent mail from someone unknown (`stranger`: Primary, the last `RECENT` days) (its `why` kept); the owner's Right or Fix wins, and Zero revises the rule behind it (mailrules.py). Zero takes all the others leave, but for its OUT filters; mail.reason asks it.
+  granted to others) goes to: their filters, then the contact rule (someone linked to one of them), then Zero's read (mailread.py) for what is
+  ambiguous, and for recent mail from someone unknown (`stranger`: Primary, the last `RECENT` days) (its `why` kept); the owner's Right or Fix wins, and is a lesson in the mail manifest (`mailread.told`). Zero takes all the others leave, but for its OUT filters; mail.reason asks it.
   A conversation's page says why it is in each workspace (`where`: `shown`, the rule itself when one placed it) and Fix is one click: a chip per
   workspace that reads the account, on where it shows (`at`), toggled at once (`mailPlaced` in `web/mail.js`).
 - `swim/chats.py`: chat channels (a web session of Zero's granted to projects: LinkedIn's messages, WhatsApp), placed
@@ -669,6 +702,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   A workspace gets the general agents and skills it ticks in its Preferences (`general`), and People once ticked (`people`):
   all off until ticked. Zero has them all. The Agents page lists Zero's agents not hired yet: Hire ticks one; Hire and adapt
   also opens a thread where it rewrites its brief for the project (`brief.md` in its folder there, read instead of its own).
+  Specialists Swim ships with (`swim/bundled/agents/`: SDR, Paige Rank, Asset producer, Accountant, Project manager, Warden) are made
+  general agents of Zero once each at startup (`seed_agents`), ready to hire; one removed is not brought back.
+  A specialist writes to people only back into a conversation its workspace's Inbox let in, by an email or message block
+  with `reply:` that the owner sends: sending a mail or a message itself (an app, a connection, the shell) is refused in
+  every mode (`gate.writes`, checked first by the hook, which a specialist's run keeps in Free too: `SWIM_SPECIALIST`);
+  on a runner with no hook (Codex) its run gets no app nor connection (`NO_HOOKS` in agent.py). An event it books has no
+  guest (`GUESTS_WHY`): what is urgent, it books as 30 minutes alone in the owner's calendar, its one way to reach them
+  ("When something is urgent" in `agents.prompt`).
   Skills Swim brings itself (`builtin`) reach every run of every workspace, ticked nowhere: `a2ui` (surfaces.py) and each optional one the owner
   installed after Swim, `swim install <id>` (`EXTRAS`, `install_extra`: `avalanche`, the open-source workflow runtime's skill,
   fetched from its repo into `$SWIM_HOME/extras/`, kept in step daily; not shipped, so its name stays out of the public repo;

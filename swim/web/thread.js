@@ -153,8 +153,49 @@ function floatWatch(bar, title) {
 function topBar(t) {
   const names = [...new Set([t.who || agentName(), ...t.messages.filter((m) => m.role !== 'user').map((m) => m.who)])];
   return floatBar({ title: t.title, list: true, back: { go: home(), name: seated().name }, faces: names.map((n) => `<span title="${esc(n)}" aria-label="${esc(n)}">${Life.face(n, { size: 18 })}</span>`),
-    actions: `<button class="icon" data-go="${base()}/new/${t.id}" title="Split off a sub-thread" aria-label="Split off a sub-thread">${ICON.split}</button>
+    actions: `${planButton(t)}<button class="icon" data-go="${base()}/new/${t.id}" title="Split off a sub-thread" aria-label="Split off a sub-thread">${ICON.split}</button>
     <button class="icon" data-archive title="${t.archived ? 'Move to inbox' : 'Archive'}" aria-label="${t.archived ? 'Move to inbox' : 'Archive'}">${ICON.archive}</button>${mergeButton(t)}` });
+}
+/* The plan sits right of the conversation. Where there is no room for it there (the columns would wrap and push it
+   under the messages), it folds into a button of the floating bar and of the head, "4/8" for how far it got, which opens
+   it as a popover: the #plan aside itself is moved there and back, so every redraw keeps reaching it. */
+const PLAN_ROOM = 420 + 80 + 260;   /* .conv's basis, the gap, .plan's basis (thread.css): below it the plan would wrap */
+function planButton(t) {
+  if (!t.tasks.length) return '';
+  const done = t.tasks.filter((k) => k.status === 'done').length;
+  const what = `Plan: ${done} of ${t.tasks.length} done`;
+  return `<button class="icon planbtn" data-plan title="${what}" aria-label="${what}">${ICON.plan}<span>${done}/${t.tasks.length}</span></button>`;
+}
+function planFoldWatch() {
+  const cols = $('.cols'), page = $('.tpage');
+  if (planFoldWatch.seen) planFoldWatch.seen.disconnect();   /* the page drawn before */
+  (planFoldWatch.seen = new ResizeObserver(() => {
+    const fold = cols.clientWidth < PLAN_ROOM;
+    if (page.classList.contains('planfold') === fold) return;
+    page.classList.toggle('planfold', fold);
+    if (!fold) planClose();
+  })).observe(cols);
+}
+window.addEventListener('hashchange', planClose);   /* left the thread: the popover goes with it */
+function planClose() {
+  const box = document.getElementById('planpop');
+  if (!box) return;
+  const plan = box.querySelector('#plan'), cols = $('.cols');
+  if (plan && cols) cols.append(plan);
+  box.remove();
+  if (box.away) { document.removeEventListener('pointerdown', box.away, true); document.removeEventListener('keydown', box.key, true); }
+}
+function planOpen(from) {
+  if (document.getElementById('planpop')) return planClose();
+  const plan = $('#plan');
+  if (!plan) return;
+  const box = overlay('planpop', { modal: false }), r = from.getBoundingClientRect();
+  box.append(plan);
+  box.style.top = Math.round(r.bottom + 6) + 'px';
+  box.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - 328, r.right - 320))) + 'px';
+  box.away = (e) => { if (!box.contains(e.target) && !e.target.closest('[data-plan]')) planClose(); };
+  box.key = (e) => { if (e.key === 'Escape') { e.preventDefault(); planClose(); } };
+  setTimeout(() => { document.addEventListener('pointerdown', box.away, true); document.addEventListener('keydown', box.key, true); });
 }
 /* After a merge hit conflicts, the button has the agent fix them and merge. */
 const CONFLICT = {};   /* thread id -> the branch it clashed with */
@@ -212,10 +253,11 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
      else, so it follows the main window as fast as the thread is read. */
   if (PROJ_ROLE === 'projector') { projectNew(t); projector(); return; }
   if (fresh) {
+    planClose();   /* a plan opened as a popover goes back with the page it came from */
     S.last = '';   /* the page is drawn anew: a refresh that ran while it loaded must not pass for it, or the messages stay empty */
     $('#main').innerHTML = `<div class="tpage ${S.tlist ? 'listed' : ''}"><nav class="tlist" id="tlist" aria-label="Threads in ${esc(seated().name)}"><div class="tlhead"><span class="inline"><span class="tlslot"></span><button class="icon" data-go="${home()}" aria-label="Home of ${esc(seated().name)}" title="Home">${ICON.home}</button></span>
         <span class="seg" role="group" aria-label="Which threads"><button data-tall="0" aria-pressed="${!S.tall}" title="Working, waiting on you, unread, or touched in the last two days">Recent</button><button data-tall="1" aria-pressed="${S.tall}" title="The 20 most recent">All</button></span></div><input class="field tlsearch" id="tlq" type="search" placeholder="Search threads" aria-label="Search threads" autocomplete="off" spellcheck="false"><div id="tlrows"></div></nav><div class="page">
-      <div class="head" style="padding-bottom:44px"><div class="inline"><span class="tlslot"><button class="icon" id="tlisttoggle" aria-pressed="${S.tlist}" aria-label="${S.tlist ? 'Hide' : 'Show'} the threads" data-layer="ctrl" data-key="l" data-label="Threads">${ICON.list}</button></span><button class="back" data-go="${home()}" data-back data-layer="ctrl" data-key="Backspace" aria-label="Back to ${esc(seated().name)}">${ICON.back}<span>${esc(seated().name)}</span></button></div><span class="inline headacts"><button class="icon" id="splitoff" title="Split off a sub-thread: a thread of its own that starts from this one's work and merges back into it" aria-label="Split off a sub-thread">${ICON.split}</button><button class="archivebtn" id="archive" data-layer="ctrl" data-key="i"></button></span></div>
+      <div class="head" style="padding-bottom:44px"><div class="inline"><span class="tlslot"><button class="icon" id="tlisttoggle" aria-pressed="${S.tlist}" aria-label="${S.tlist ? 'Hide' : 'Show'} the threads" data-layer="ctrl" data-key="l" data-label="Threads">${ICON.list}</button></span><button class="back" data-go="${home()}" data-back data-layer="ctrl" data-key="Backspace" aria-label="Back to ${esc(seated().name)}">${ICON.back}<span>${esc(seated().name)}</span></button></div><span class="inline headacts"><span id="planslot"></span><button class="icon" id="splitoff" title="Split off a sub-thread: a thread of its own that starts from this one's work and merges back into it" aria-label="Split off a sub-thread">${ICON.split}</button><button class="archivebtn" id="archive" data-layer="ctrl" data-key="i"></button></span></div>
       <div class="cols"><div class="conv">
         <div class="tbar" id="tbar"></div>
         <input class="title-edit" id="title" aria-label="Thread title">
@@ -246,6 +288,8 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
     $('#msgs').onclick = (e) => { const b = e.target.closest('[data-proj]'); if (b) openProjection((S.thread.projections || []).find((p) => p.id === b.dataset.proj)); };
     $('#title').value = t.title;
     floatWatch($('#tbar'), $('#title'));
+    planFoldWatch();
+    $('.tpage .page').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) planOpen(b); });
     $('.conv').addEventListener('click', (e) => { const b = e.target.closest('[data-merge]'); if (b) guard(() => merge(path, S.thread, b)); if (e.target.closest('[data-archive]')) $('#archive').click(); if (e.target.closest('[data-tlist]')) $('#tlisttoggle').click(); });
     const withWho = `<a href="${base()}/agents${t.agent_id ? '/' + esc(t.agent_id) : ''}">${Life.face(t.who || agentName(), { size: 20 })}${esc(t.who || agentName())}</a>`;
     $('#with').innerHTML = acrossWith(t, withWho) || `You and ${withWho}.`;   /* a thread Zero started says so, and where it is kept (across.js) */
@@ -263,7 +307,7 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
   projectNew(t); projector();
   const arch = t.archived ? 'Move to inbox' : 'Archive';
   if ($('#archive').title !== arch) { $('#archive').title = arch; $('#archive').innerHTML = `${ICON.archive}<span>${arch}</span>`; }
-  for (const [id, html] of [['work', workLine(t)], ['mergefloat', mergeFloat(t)], ['tbar', topBar(t)]]) {
+  for (const [id, html] of [['work', workLine(t)], ['mergefloat', mergeFloat(t)], ['tbar', topBar(t)], ['planslot', planButton(t)]]) {
     const el = $('#' + id);
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   }
@@ -287,6 +331,7 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
   keep();
   $('#plan').innerHTML = plan;
   $('#plan').style.display = plan ? '' : 'none';
+  if (!plan) planClose();
   /* a step that needs the owner: once they have done it, they say so, and the thread stops waiting on them */
   $('#plan').onclick = (e) => { const b = e.target.closest('[data-unblock]'); if (b) guard(async () => { b.disabled = true; await api(`/ws/${S.route.wid}/records/task/${b.dataset.unblock}`, 'PATCH', { fields: { status: 'done' } }); await thread(false); }); };
   if ($('#stop')) $('#stop').onclick = () => guard(() => api(path + '/stop', 'POST'));

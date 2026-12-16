@@ -49,6 +49,10 @@ button.file.proj.art { border-color: var(--ac); }
 .pscroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px; }
 .pimg { display: block; max-width: 100%; margin: 0 auto; border-radius: 6px; }
 .ptable { overflow-x: auto; }
+.psheets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.psheets button { padding: 4px 10px; border-radius: 8px; font-size: 12px; color: var(--mu); }
+.psheets button[aria-selected="true"] { background: var(--tint); color: var(--fg); }
+.pword p { white-space: pre-wrap; }
 .ptable table { border-collapse: collapse; font-size: 13px; }
 .ptable th, .ptable td { padding: 6px 12px; border-bottom: .5px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
 .ptable th { position: sticky; top: 0; font-weight: 600; color: var(--fg); background: var(--bg); }

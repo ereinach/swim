@@ -118,6 +118,8 @@ class VoiceSession {
     this.muted = false;
     this.handle = '';        /* to carry the conversation on in a new connection */
     this.heard = [];         /* the owner's words, as the session transcribed them */
+    this.passed = 0;         /* where in them the next ask_agent starts: what came before went with the last one */
+    this.held = false;       /* paused by the owner (Ctrl+P, the pill, another workspace): only they pick it up */
     this.asks = [];          /* ask_agent calls waiting for the agent's reply: { id, after } */
     this.agent = 'the agent'; this.title = '';   /* the thread's agent, by its name (news gives it) */
     this.queue = [];         /* follow-ups waiting for a lull (voiceNext) */
@@ -238,7 +240,7 @@ class VoiceSession {
     };
     ws.onclose = (e) => {
       if (ws !== this.ws || this.state === 'closed') return;
-      if (document.hidden || this.waking) return;   /* the phone locked: wake() carries on when the owner is back */
+      if (document.hidden || this.waking || this.state === 'paused') return;   /* the phone locked, or paused: wake() carries on when the owner is back */
       if (this.handle && !this.again) { this.again = true; this.connect().catch((err) => this.fail(err)); return; }   /* the network dropped: once */
       this.fail(new Error(e.reason ? `The voice session closed: ${e.reason}` : 'The voice session closed.'));
     };
@@ -267,6 +269,7 @@ class VoiceSession {
     for (const c of msg.toolCall?.functionCalls || []) this.tool(c).catch((err) => this.reply(c, { error: err.message }));
   }
   play(samples) {
+    if (this.state === 'paused') return;
     const buf = this.out.createBuffer(1, samples.length, VOICE_OUT);
     buf.copyToChannel(samples, 0);
     const src = this.out.createBufferSource();
@@ -289,8 +292,10 @@ class VoiceSession {
   /* The voice model's tools (TOOLS in voice.py). */
   async tool(c) {
     const a = c.args || {}, here = `/ws/${this.wid}/threads/${this.tid}`;
-    if (c.name === 'ask_agent') {
-      const r = await this.call(`${here}/voice/ask`, 'POST', { text: a.text || '' });
+    if (c.name === 'ask_agent') {   /* the owner's own words go, cleaned by the server (voice.spoken); the voice model's are how it understood them */
+      const said = this.heard.slice(this.passed).join('');
+      this.passed = this.heard.length;
+      const r = await this.call(`${here}/voice/ask`, 'POST', { text: a.text || '', said });
       this.asks.push({ id: c.id, name: c.name, after: r.sent });   /* answered with the agent's reply, in look() */
       return;
     }
@@ -354,7 +359,7 @@ class VoiceSession {
   /* What the agent did since: its replies and what it started elsewhere join the queue, the approvals it waits on
      are put to the owner at once. Then the queue gives one follow-up, when there is a lull. */
   async look() {
-    if (!this.ready) return;
+    if (!this.ready || this.state === 'paused') return;   /* paused: nothing is told until the owner picks it up */
     const n = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=${this.last}`);
     this.projections = n.projections;
     const who = this.agent = n.agent || this.agent, before = this.queue.length;
@@ -396,6 +401,16 @@ class VoiceSession {
     const last = items.some((q) => q.id) ? (own.length ? Math.min(...own) - 1 : this.last) : undefined;
     this.call(`/ws/${this.wid}/threads/${this.tid}/voice/told`, 'POST', { last, follow }).catch(() => {});
   }
+  /* The owner's pause: the voice stops, the microphone is let go, nothing is told. The conversation stays (its handle);
+     wake(true) picks it up where it was. */
+  pause() {
+    if (['closed', 'opening', 'paused'].includes(this.state)) return;
+    this.hush();
+    this.mic?.getTracks().forEach((t) => t.stop());
+    this.held = true;
+    this.set('paused');
+  }
+  async resume() { this.held = false; return this.wake(true); }
   mute(on) { this.muted = on; this.mic?.getAudioTracks().forEach((t) => { t.enabled = !on; }); this.onState?.(this.state, this); }
   stop() {
     if (this.state === 'closed') return;
@@ -426,11 +441,16 @@ const SwimVoice = window.SwimVoice = {
   },
   stop() { SwimVoice.session?.stop(); SwimVoice.session = null; },
   mute(on) { SwimVoice.session?.mute(on); },
+  pause() { SwimVoice.session?.pause(); },
+  /* Ctrl+P, and the pill's button: paused, it picks up; else it pauses. */
+  toggle() { const s = SwimVoice.session; if (!s || s.state === 'closed') return; return s.state === 'paused' ? s.resume() : s.pause(); },
   available: async (wid, base = '/api') => (await fetch(`${base}/ws/${wid}/voice`, { headers: { 'X-Swim': '1' } })).json(),
 };
 
 /* --------------------------------------------------------- this page's glue */
 const VOICE_MIC = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const VOICE_PLAY = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>';
+const VOICE_PAUSE = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>';
 const voiceLive = () => SwimVoice.session && SwimVoice.session.state !== 'closed' ? SwimVoice.session : null;
 
 /* Where the Talk button shows: in a thread, and wherever the chat starts one (a new thread, a sub-thread, the small
@@ -480,7 +500,7 @@ function voiceBusy(on) { for (const b of document.querySelectorAll('#saytalk, #h
 async function voiceStart() {
   const s = voiceLive();
   let wid = S.route.wid, tid = ['thread', 'zero'].includes(S.route.page) ? S.route.arg || '' : '';   /* the phone's Zero chat is 'zero' */
-  if (s?.state === 'paused') return s.wake(true);   /* any Talk tap picks a paused talk up: a tap gives the page its sound back */
+  if (s?.state === 'paused') return s.resume();   /* any Talk tap picks a paused talk up: a tap gives the page its sound back */
   if (s && tid && s.wid === wid && s.tid === tid) { SwimVoice.stop(); return voiceDraw(); }
   const fresh = !tid ? voiceNewTarget() : null;   /* no thread yet: one is started, and the talk is with it */
   if (fresh) wid = fresh.wid;
@@ -492,7 +512,7 @@ async function voiceStart() {
     tid = t.id; title = t.messages.length ? t.title : 'New thread';
     fresh.done(t);
   }
-  VOICE_UI.title = title; VOICE_UI.wid = wid; VOICE_UI.tid = tid; VOICE_UI.caption = '';
+  VOICE_UI.title = title; VOICE_UI.wid = wid; VOICE_UI.tid = tid; VOICE_UI.caption = ''; VOICE_UI.seat = typeof seatId === 'function' ? seatId() : wid;
   await SwimVoice.start({
     wid, tid,
     onState: () => voiceDraw(),
@@ -506,8 +526,26 @@ async function voiceStart() {
   });
   voiceDraw();
 }
-const VOICE_UI = { title: '', wid: '', tid: '', caption: '', who: '', opening: false };
+const VOICE_UI = { title: '', wid: '', tid: '', caption: '', who: '', opening: false, seat: '' };
+const VOICE_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+const VOICE_KEY = VOICE_MAC ? 'Ctrl+P' : 'Alt+P';
 const VOICE_SAYS = { opening: 'Connecting…', listening: 'Listening', speaking: 'Speaking', paused: 'Paused · tap to pick up' };
+/* Another workspace on screen: the talk is paused, as Ctrl+P does; coming back does not pick it up by itself
+   (render in app.js calls this at each page). */
+function voiceSeat() {
+  const s = voiceLive();
+  if (s && VOICE_UI.seat && seatId() !== VOICE_UI.seat && s.state !== 'paused') { s.pause(); voiceDraw(); }
+}
+/* Ctrl+P (Alt+P off a Mac, where Ctrl+P is Cmd+P, the projector): pause the talk, or pick it up. Taken before the
+   shortcuts (capture), even in a field: while a talk is open, the key is the talk's. */
+window.addEventListener('keydown', (e) => {
+  const key = VOICE_MAC ? e.ctrlKey && !e.metaKey && !e.altKey : e.altKey && !e.ctrlKey && !e.metaKey;
+  if (!key || e.shiftKey || e.code !== 'KeyP' || e.isComposing || !voiceLive()) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.repeat) return;
+  Promise.resolve(SwimVoice.toggle()).catch((err) => alert(err.message)).finally(voiceDraw);
+  voiceDraw();
+}, true);
 function voiceDraw() {
   const s = voiceLive();
   let pill = $('#voicepill');
@@ -521,18 +559,21 @@ function voiceDraw() {
       if (!s) return;
       const b = e.target.closest('[data-voice]');
       if (!b) {
-        if (s.state === 'paused') return s.wake(true);
+        if (s.state === 'paused') return s.resume();
         return go(`#/w/${VOICE_UI.wid}/t/${VOICE_UI.tid}`);
       }
       e.stopPropagation();
       if (b.dataset.voice === 'mute') SwimVoice.mute(!s.muted);
+      else if (b.dataset.voice === 'pause') { Promise.resolve(SwimVoice.toggle()).catch((err) => alert(err.message)).finally(voiceDraw); }
       else { SwimVoice.stop(); }
       voiceDraw();
     };
   }
+  const paused = s.state === 'paused';
   pill.className = `voicepill ${s.state}${s.muted ? ' muted' : ''}`;
   pill.innerHTML = `<span class="dot" aria-hidden="true"></span>
-    <span class="who"><b>${esc(VOICE_UI.title)}</b><small>${esc(s.muted ? 'Muted' : VOICE_SAYS[s.state] || '')}${s.queue.length ? ` · ${s.queue.length} follow-up${s.queue.length > 1 ? 's' : ''} waiting` : ''}${VOICE_UI.caption ? ' · ' + esc(VOICE_UI.caption.slice(-90)) : ''}</small></span>
+    <span class="who"><b>${esc(VOICE_UI.title)}</b><small>${esc(s.muted ? 'Muted' : s.state === 'paused' && s.held ? `Paused · ${VOICE_KEY} to pick up` : VOICE_SAYS[s.state] || '')}${s.queue.length ? ` · ${s.queue.length} follow-up${s.queue.length > 1 ? 's' : ''} waiting` : ''}${VOICE_UI.caption ? ' · ' + esc(VOICE_UI.caption.slice(-90)) : ''}</small></span>
+    <button type="button" data-voice="pause" title="${paused ? 'Pick up' : 'Pause'} (${VOICE_KEY})" aria-label="${paused ? 'Pick up' : 'Pause'}">${paused ? VOICE_PLAY : VOICE_PAUSE}</button>
     <button type="button" data-voice="mute" title="${s.muted ? 'Unmute' : 'Mute'}" aria-label="${s.muted ? 'Unmute' : 'Mute'}">${VOICE_MIC}</button>
     <button type="button" class="end" data-voice="end" title="Hang up" aria-label="Hang up">×</button>`;
   voiceComposer(voiceCan());

@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from .. import store
+from .. import office, store
 from .common import Text
 
 router = APIRouter()
@@ -24,12 +24,16 @@ async def add_knowledge_file(wid: str, request: Request, name: str = "", folder:
 
 
 @router.get("/api/ws/{wid}/knowledge/{name:path}")
-def knowledge_file(wid: str, name: str, raw: bool = False):
+def knowledge_file(wid: str, name: str, raw: bool = False, view: bool = False):
     try:
-        if raw:  # a document, shown by the browser; it runs nothing (see uploaded)
+        if view:  # a spreadsheet or a Word document, read as data for the page (office.py)
+            return office.view(store.knowledge_path(wid, name))
+        if raw:  # a document, shown by the browser, sandboxed as a projection is (threads.projection)
             p = store.knowledge_path(wid, name)
+            kind, page = p.suffix.lower(), "sandbox allow-scripts allow-forms allow-modals allow-popups"
+            box = {".html": page, ".htm": page, ".pdf": ""}.get(kind, "sandbox")  # a browser's PDF reader does not open in a sandbox
             return FileResponse(p, filename=p.name, content_disposition_type="inline",
-                                headers={"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"})
+                                headers={"X-Content-Type-Options": "nosniff", **({"Content-Security-Policy": box} if box else {})})
         return {"name": name, "text": store.read_knowledge(wid, name)}
     except FileNotFoundError:
         raise HTTPException(404, "not found")

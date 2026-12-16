@@ -9,12 +9,12 @@ Inbox only when one of these lets it in (Zero is the exception, below):
                     of the workspace writes or is written to, or that one of its filters catches)
     an IN filter    a filter record (records.py, type `filter`) matches it
 
-Everything else stays out of sight, unless Zero places it here. Zero is the one mailman: a conversation of a
-mailbox several workspaces read goes where their rules (IN filters) say, else where the router's step says
-(routing.py), and Zero then keeps the rule that would have placed it, with no question asked, when Python's
-test on the mail held passes (mailrules.py). Nothing is put to the owner one card at a time. What mail belongs
-in a workspace is what the owner wrote in Preferences ("What mail belongs here", `mail_about`), its name, its
-`knowledge/project.md` and the other workspaces that read the same mailbox (`about`).
+Everything else stays out of sight, unless Zero places it here. Zero is the one mailman: it reads each new
+conversation once, by the mail manifest (mailread.py: its kind, its workspaces, its priority panel), and a
+conversation of a mailbox several workspaces read goes where their rules (IN filters, the owner's) say, else
+where that read says (routing.py). Cold mail and newsletters stay in Zero. Nothing is put to the owner one card at
+a time. What mail belongs in a workspace is what the manifest says of it, written first from what the owner wrote
+in Preferences ("What mail belongs here", `mail_about`) and its `knowledge/project.md` (`about`).
 
 Zero, the owner's general workspace, is the other way round: it shows all the mail of the accounts it reads that
 no other workspace shows, so that nothing is lost. What the owner does not want there they
@@ -52,6 +52,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -61,7 +62,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from . import chats, composio, health, mailsort, people, pulse, records, routing, sessions, store
-from .mailboxes import EMAIL, SERVICES, Error, Gmail, Outlook, Session, key  # noqa: F401  (the services, mailboxes.py)
+from .mailboxes import EMAIL, SERVICES, Error, Gmail, Outlook, Session, _text, key  # noqa: F401  (the services, mailboxes.py)
 
 DAYS = 90  # days of mail fetched the first time and kept; a fetch never goes further back
 SENT = DAYS  # days of sent mail that make a conversation the owner's
@@ -360,6 +361,28 @@ def _me(acc: str) -> str:
     return next((a.get("name", "") for a in composio.public()["accounts"] if a["id"] == acc), "").lower()
 
 
+# Who wrote the last message of a conversation: a person waits on the owner, a machine only tells them something. A
+# machine is a mailing list, an address no one answers (noreply, notifications, a service's support desk), a company
+# page on LinkedIn. The owner's own addresses are their mailboxes'.
+MACHINE = re.compile(r"^(?:[\w.+-]*[-_.])?(?:no-?reply|do-?not-?reply|ne-?pas-?repondre|nepasrepondre|notifications?|notify|"
+                     r"alerts?|mailer-daemon|postmaster|bounces?|system|support|info|hello|team|news|newsletter|updates?|"
+                     r"billing|security|calendar-notification)(?:[-_.+][\w.+-]*)?@|@(?:notify|email|mail|e|em|news|bounce)\.|"
+                     r"fsd_company|fsd_organization")
+
+
+def mine() -> set[str]:
+    """The owner's own addresses: one per mailbox connected."""
+    return {a["name"].lower() for a in composio.public()["accounts"] if "@" in (a.get("name") or "")}
+
+
+def person(r: dict, own: set[str] | None = None) -> bool:
+    """Whether an Inbox row's last message is from a person other than the owner: someone who may be waiting."""
+    a = r.get("addr") or ""
+    if r.get("me") or r.get("list") or not a or MACHINE.search(a):
+        return False
+    return a not in (mine() if own is None else own)
+
+
 def held(acc: str) -> dict:
     """An account's conversations, oldest first, and those the owner wrote in: a web session's whole, the owner's
     messages too; a mailbox's as Zero holds it."""
@@ -443,6 +466,11 @@ def fetch(acc: str, app: str, now: datetime | None = None, stale: bool = False) 
             if m["id"] and m["from"]["address"] != me:
                 m["url"] = m["url"].replace("{me}", me or "0")
                 got[key(acc, m["id"])] = m
+        try:  # a verification code just come shows at the top of Swim, whatever workspace is on screen (codes.py)
+            from . import codes
+            codes.take([{**m, "key": k} for k, m in got.items()], now)
+        except Exception as exc:
+            print(f"Codes of {acc}: {exc}", file=sys.stderr)
         old = (now - timedelta(days=DAYS)).isoformat()
 
         def merge(data: dict) -> None:
@@ -465,8 +493,8 @@ def fetch(acc: str, app: str, now: datetime | None = None, stale: bool = False) 
         _change(acc, merge)
         _prune_bodies(old)
         if got:
-            from . import solicit  # the solicitation policy, when the owner turned it on for this account
-            solicit.soon(acc, app)
+            from . import mailread  # Zero reads the new mail once, then the solicitation policy and the sort act on it
+            mailread.soon(acc, app)
             from . import h2h  # replies prepared, in the workspaces that turned it on (their H2H slider)
             h2h.soon(acc)
         return len(got)
@@ -674,7 +702,8 @@ def _inbox(wid: str, archived: bool = False) -> list[dict]:
         last = ms[-1]
         rows.append({"key": ck, "app": last.get("app", ""), "from": last["from"]["name"] or last["from"]["address"], "subject": last["subject"] or "(no subject)",
                      "snippet": last["snippet"], "date": last["date"], "count": len(ms), "unread": any(not m.get("read") for m in ms),
-                     "why": why[0], "attachments": any(m.get("attachments") for m in ms), "panel": panel(last, box["accounts"].get(last["account"], {}).get("labels"))})
+                     "why": why[0], "attachments": any(m.get("attachments") for m in ms), "panel": panel(last, box["accounts"].get(last["account"], {}).get("labels")),
+                     "addr": (last["from"]["address"] or "").lower(), "list": bool(last.get("list")), "me": bool(last.get("me"))})
     if changed or kept.keys() != cache.keys():
         _WHY_DIRTY.add(k)
     return sorted(rows, key=lambda r: r["date"], reverse=True)
@@ -854,9 +883,60 @@ def conversation(wid: str, ck: str, read: bool = True, whole: bool = False) -> d
 
 
 def _face(m: dict) -> dict:
-    """The message with its sender's Gravatar hash, by which the web app finds their photo."""
+    """The message with its sender's Gravatar hash, by which the web app finds their photo; a draft with the text the
+    owner edits (`draft`)."""
     a = m["from"]["address"]
-    return {**m, "from": {**m["from"], "face": hashlib.sha256(a.strip().lower().encode()).hexdigest() if a else ""}}
+    out = {**m, "from": {**m["from"], "face": hashlib.sha256(a.strip().lower().encode()).hexdigest() if a else ""}}
+    return {**out, "draft": {"text": draft_text(m)}} if is_draft(m) else out
+
+
+def is_draft(m: dict) -> bool:
+    """A message the owner has not sent yet: in the mailbox's drafts (Gmail's label; Outlook's isDraft, read as it)."""
+    return "DRAFT" in (m.get("labels") or [])
+
+
+QUOTE = re.compile(r"(?im)^\s*(-- ?$|On .{4,200} wrote:|Le .{4,200} a écrit\s?:|-----\s*Original Message|De\s?:|From\s?:)")
+
+
+def draft_text(m: dict) -> str:
+    """What the owner wrote in a draft, to edit: without the quoted conversation under it nor the signature, which a
+    save adds again (Gmail's tools put the mailbox's own). Gmail marks both in its HTML; elsewhere, the first line that
+    starts one ends it."""
+    raw = m.get("html") or ""
+    if raw:
+        cut = re.search(r'(?i)<div[^>]*class="[^"]*\bgmail_(signature|quote)\b|<blockquote|<div[^>]*data-smartmail="gmail_signature"', raw)
+        text = _text(raw[:cut.start()] if cut else raw)
+    else:
+        text = str(m.get("text") or m.get("body") or "")
+    found = QUOTE.search(text)
+    return (text[:found.start()] if found else text).strip()
+
+
+def redraft(wid: str, ck: str, mk: str, to: list[str], cc: list[str], text: str, send: bool = False) -> dict:
+    """A draft of the conversation (`mk`) written again from its card, left in the mailbox's drafts or sent: the
+    owner's click only (the route refuses an agent). The quote under it goes; the signature is the mailbox's."""
+    to, cc = [a.strip() for a in to if a.strip()], [a.strip() for a in cc if a.strip()]
+    ms = sorted((m for m in _box(wid)["messages"].values() if _conv(m) == ck), key=lambda m: m["date"])
+    if not ms:
+        raise KeyError(ck)
+    if send and not to:
+        raise Error("Say who it goes to.")
+    mine = boxes(store.workspace(wid))
+    if ms[-1]["account"] not in mine:
+        raise Error("This mailbox is no longer ticked in the workspace's Preferences.")
+    got = whole_conversation(wid, ms)
+    d = next((m for m in got if m.get("key") == mk and is_draft(m)), None)
+    if not d:
+        raise Error("This draft is no longer in the conversation: it was sent or deleted in the mailbox.")
+    if d.get("files") or d.get("attachments"):
+        raise Error("This draft has files: edit it in the mailbox, so they stay on it.")
+    svc = SERVICES[mine[d["account"]]]
+    if not hasattr(svc, "redraft"):
+        raise Error("Drafts are edited here for Gmail and Outlook only.")
+    before = [m for m in got if m["date"] <= d["date"] and m is not d and not is_draft(m)]
+    svc.redraft(d["account"], d, {"to": to, "cc": cc, "body": text}, send, reply=before[-1] if before else None)
+    (_dir(wid) / "threads" / f"{ck}.json").unlink(missing_ok=True)  # fetched again: the draft as saved, or sent
+    return {"sent": send, "saved": True}
 
 
 def _full(wid: str):
@@ -1242,9 +1322,9 @@ def run(wid: str, stale: bool = False) -> bool:
         error = ""
         try:
             if sync(wid, stale=stale):
-                for acc in boxes(store.workspace(wid)):  # a mailbox shared by several workspaces: sorted between them
-                    if routing.context(acc)["granted"]:  # one project is enough: mail from someone unknown may be its own
-                        routing.soon(acc)
+                from . import mailread
+                for acc in boxes(store.workspace(wid)):  # read once: its kind, its panel, and between workspaces where shared
+                    mailread.soon(acc)
         except Exception as exc:  # said on the page, tried again at the next pass
             error = " ".join(str(exc).split())[:300] or type(exc).__name__
             print(f"Mail of {wid}: {error}", file=sys.stderr)

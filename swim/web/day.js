@@ -40,6 +40,7 @@ function dayAttach(el, box) {
     if (!M.hits.length) return close();
     box.innerHTML = M.hits.map((c, i) => `<button type="button" role="option" data-i="${i}" aria-selected="${i === M.pick}" class="${i === M.pick ? 'on' : ''}"><b>${esc(c.shown)}</b><small>${esc(c.about)}</small></button>`).join('');
     box.hidden = false;
+    if (el.tagName === 'INPUT') box.style.top = el.offsetTop + el.offsetHeight + 6 + 'px';   /* under its field */
     box.querySelectorAll('button').forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); M.pick = +b.dataset.i; take(); }; });
   };
   const take = () => {
@@ -75,10 +76,87 @@ function dayAttach(el, box) {
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
 }
-const dayInput = (id, rows = 4) => `<div class="dayin"><div class="cmdmenu" id="${id}menu" role="listbox" hidden></div>
-  <textarea class="field" id="${id}" rows="${rows}" spellcheck="true" placeholder="#kestrel +Send the contract @Jane&#10;#paloma finish the deck for the board"></textarea></div>
-  <div class="note">One goal a line. <b>#</b> names its workspace, <b>+</b> a task of its backlog (or a new one), <b>@</b> someone of People, <b>*</b> the goal of the week it is under. Each line becomes a task due today.</div>`;
-const dayLines = (el) => el.value.split('\n').map((x) => x.trim()).filter(Boolean);
+/* The day's box: one field a goal. Enter keeps the line and opens a new field under it (where the box saves each line
+   at once, My day's, it is saved and the field is emptied); Backspace in an empty field removes it, the arrows move
+   between them, a paste of several lines makes as many fields, Cmd+Enter (Ctrl+Enter) sends the box. */
+const dayInput = (id) => `<div class="dayin"><div class="cmdmenu" id="${id}menu" role="listbox" hidden></div>
+  <div class="daylines" id="${id}"></div></div>
+  <div class="note">One goal a field: <b>Enter</b> keeps it and opens the next. <b>#</b> names its workspace, <b>+</b> a task of its backlog (or a new one), <b>@</b> someone of People, <b>*</b> the goal of the week it is under (or click it). Each line becomes a task due today.</div>`;
+const dayFields = (root) => [...root.querySelectorAll('.dayline input')];
+const dayLines = (el) => (el.tagName === 'TEXTAREA' ? el.value.split('\n') : dayFields(el).map((x) => x.value)).map((x) => x.trim()).filter(Boolean);
+function dayHints(root) {
+  dayFields(root).forEach((x, i) => { x.placeholder = i ? 'Next goal' : '#kestrel +Send the contract @Jane'; });
+}
+/* A new field, after `after` (an input) or last. */
+function dayField(root, value = '', after = null) {
+  const row = document.createElement('div');
+  row.className = 'dayline';
+  row.innerHTML = '<span class="ring" aria-hidden="true"></span><input type="text" spellcheck="true" autocomplete="off" aria-label="A goal for today">';
+  const el = row.querySelector('input');
+  el.value = value;
+  if (after) after.closest('.dayline').after(row); else root.append(row);
+  dayAttach(el, $('#' + root.id + 'menu'));
+  el.addEventListener('focus', () => { root.last = el; });
+  el.addEventListener('keydown', (e) => dayKey(root, el, e));
+  el.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text') || '';
+    if (!text.includes('\n')) return;
+    e.preventDefault();
+    const [first, ...more] = text.split(/\r?\n/).map((x) => x.trim());
+    el.setRangeText(first, el.selectionStart, el.selectionEnd, 'end');
+    let at = el;
+    for (const line of more.filter(Boolean)) at = dayField(root, line, at);
+    at.focus();
+  });
+  dayHints(root);
+  return el;
+}
+/* The field under `el` when it is empty, else a new one there. */
+function dayNext(root, el) {
+  const next = el.closest('.dayline').nextElementSibling?.querySelector('input');
+  return next && !next.value.trim() ? next : dayField(root, '', el);
+}
+const dayEnd = (el) => { el.focus(); el.selectionStart = el.selectionEnd = el.value.length; };
+function dayKey(root, el, e) {
+  if (e.isComposing) return;
+  const all = dayFields(root), i = all.indexOf(el);
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); root.send?.(); return; }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    if (!el.value.trim()) return;
+    if (root.save) {   /* saved at once: the field is emptied for the next one */
+      const line = el.value.trim();
+      el.value = '';
+      root.save(line).catch(() => { el.value = line; });
+      return;
+    }
+    dayNext(root, el).focus();
+  } else if (e.key === 'Backspace' && !el.value && all.length > 1) {
+    e.preventDefault();
+    el.closest('.dayline').remove();
+    dayHints(root);
+    dayEnd(all[i - 1] || all[i + 1]);
+  } else if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); dayEnd(all[i - 1]); }
+  else if (e.key === 'ArrowDown' && i < all.length - 1) { e.preventDefault(); dayEnd(all[i + 1]); }
+}
+/* Fill the box with `lines`, and an empty field to write the next. */
+function dayFill(root, lines = []) {
+  root.innerHTML = '';
+  for (const line of lines) dayField(root, line);
+  dayField(root);
+}
+/* A goal of the week clicked: the field last written in names it, or a new field does when that one already names one.
+   The caret waits before the mark, for the todo to be written. */
+function dayRef(root, text) {
+  const all = dayFields(root);
+  let el = root.last?.isConnected ? root.last : all[all.length - 1];
+  if (/(^|\s)\*/.test(el.value)) el = dayNext(root, el);
+  const was = el.value.replace(/\s+$/, '');
+  el.value = (was ? was + ' ' : ' ') + '*' + text;
+  el.focus();
+  el.selectionStart = el.selectionEnd = was.length;
+  root.last = el;
+}
 
 /* ------------------------------------------------------------ the goals, as a list to tick */
 const dayTimes = (n) => (n ? `postponed ${n}×` : '');
@@ -120,20 +198,22 @@ async function dayMorning() {
       ${d.week.left.length ? `<div class="note">${d.week.left.length} left open last week: keep, change or delete them.</div>` : ''}` : ''}
     <h2 id="daytitle">What will you get done today?</h2>
     ${dayWeekLine(d)}
-    ${dayInput('daymorning', 5)}
+    ${dayInput('daymorning')}
     <div class="inline"><button class="pill" id="daygo">Start my day</button><button id="dayskip">Not now</button></div></div>`;
   const el = $('#daymorning');
-  dayAttach(el, $('#daymorningmenu'));
-  if (d.carried.length) {
-    el.value = d.carried.map((c) => c.line).join('\n') + '\n';
-    box.querySelector('.dayin + .note').insertAdjacentHTML('afterbegin', `${d.carried.length} carried from your last day: keep, change or delete them. `);
-  }
-  (noweek ? $('#dayweekbox') : el).focus();
-  el.selectionStart = el.selectionEnd = el.value.length;
+  dayFill(el, d.carried.map((c) => c.line));
+  if (d.carried.length) box.querySelector('.dayin + .note').insertAdjacentHTML('afterbegin', `${d.carried.length} carried from your last day: keep, change or delete them. `);
+  box.querySelectorAll('[data-weekpick]').forEach((b) => {
+    b.onmousedown = (e) => e.preventDefault();   /* the field keeps its focus */
+    b.onclick = () => dayRef(el, b.dataset.weekpick);
+    b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } };
+  });
+  el.send = () => $('#daygo').click();
+  if (noweek) $('#dayweekbox').focus(); else dayEnd(dayFields(el).pop());
   const done = () => { box.remove(); DAY.open = ''; };
   $('#daygo').onclick = () => guard(async () => {
     const lines = dayLines(el);
-    if (!lines.length) return el.focus();
+    if (!lines.length) return dayFields(el)[0].focus();
     const week = noweek ? dayLines($('#dayweekbox')) : [];
     if (week.length) await api('/day/week', 'POST', { lines: week });   /* first: the day's lines may name them */
     await api('/day/goals', 'POST', { lines });
@@ -245,11 +325,12 @@ setTimeout(() => dayLook(true), 1500);
 setInterval(() => dayLook(false), 30000);
 
 /* ------------------------------------------------------------ the page "My day", #/day */
-async function dayPage() {
-  if (['dayadd', 'dayweekadd'].includes(document.activeElement?.id)) return;   /* typing: the next look draws it */
+async function dayPage(force) {
+  const inAdd = !!document.activeElement?.closest?.('#dayadd');
+  if ((inAdd || document.activeElement?.id === 'dayweekadd') && !force) return;   /* typing: the next look draws it */
   const d = await api('/day');
   const at = $('#main');
-  const keep = $('#dayadd')?.value || '', keepWeek = $('#dayweekadd')?.value || '';
+  const keep = $('#dayadd') ? dayLines($('#dayadd')) : [], keepWeek = $('#dayweekadd')?.value || '';
   const row = (u, i, kind, about) => `<li class="dayrow"><span class="stack" style="gap:2px"><span>${esc(u.line)}</span><span class="mu small">${about}</span></span>
       <span class="inline"><button class="outline" data-keep="${kind}${i}">Today</button>${kind === 'u' ? `<button class="outline" data-postpone="${i}">Postpone</button>` : ''}<button data-drop="${kind}${i}">Delete</button></span></li>`;
   at.innerHTML = `<div class="page gap daypage">
@@ -259,26 +340,27 @@ async function dayPage() {
       ${d.week.left.length ? `<div class="mu small">Left open last week: ${d.week.left.map((t, i) => `<button class="outline daychip" data-weekkeep="${i}" title="Keep it as a goal of this week">+ ${esc(t)}</button>`).join(' ')}</div>` : ''}
       <div class="inline"><input class="field" id="dayweekadd" placeholder="${d.week.goals.length ? 'Another goal for this week' : 'A goal for this week: your todos group under it'}" aria-label="A goal for this week"><button class="outline" id="dayweekgo">Add to the week</button></div></section>
     ${d.unfinished.length ? `<section class="stack"><h2>Unfinished from before</h2><div class="mu small">Tasks past their due day, in every workspace: put one back on today, postpone it, or delete it from your days (it stays in its backlog, with no date).</div><ul class="daygoals">${d.unfinished.map((u, i) => row(u, i, 'u', `due ${esc(u.from)}${u.times ? ' · ' + dayTimes(u.times) : ''}`)).join('')}</ul></section>` : ''}
-    <section class="stack"><h2>Add todos</h2>${dayInput('dayadd', 2)}<div class="inline"><button class="outline" id="dayaddgo">Add</button></div></section>
+    <section class="stack"><h2>Add todos</h2>${dayInput('dayadd')}<div class="inline"><button class="outline" id="dayaddgo">Add</button></div></section>
     ${d.goals.length ? `<section class="stack"><h2>Wrap my day</h2>${d.review ? `<div>${esc(d.review.text || 'No words.')}</div><div class="mu small">${esc(d.review.at.slice(11, 16))} · ${d.review.carry.length} back on your next day, ${(d.review.postpone || []).length} postponed, ${d.review.drop.length} abandoned</div>` : '<div class="mu">Not wrapped yet: the take-over still comes at :55.</div>'}<div class="inline"><button class="outline" id="dayreviewopen">${d.review ? 'Review again' : 'Wrap my day'}</button></div></section>` : ''}
     ${d.checkins.length ? `<section class="stack"><h2>Check-ins</h2><ul class="daychecks">${d.checkins.slice().reverse().map((c) => `<li><span class="mu num">${esc(c.at.slice(11, 16))}</span><span>${esc(c.text || (c.done.length ? 'ticked ' + c.done.length : '—'))}${c.seen.length ? `<span class="mu small"> · ${c.seen.map(esc).join(' · ')}</span>` : ''}</span></li>`).join('')}</ul></section>` : ''}
     ${d.postponed.length ? `<section class="stack daypostponed"><h2>Postponed <span class="daycount num">${d.postponed.length}</span></h2><div class="mu small">What you put off, the most postponed first. It waits here until you put it back on today or delete it.</div><ul class="daygoals">${d.postponed.map((u, i) => row(u, i, 'p', `<span class="daycount num">${dayTimes(u.times)}</span>`)).join('')}</ul></section>` : ''}
   </div>`;
-  $('#dayadd').value = keep;
+  const add = $('#dayadd');
+  dayFill(add, keep);
   $('#dayweekadd').value = keepWeek;
-  dayAttach($('#dayadd'), $('#dayaddmenu'));
+  add.save = async (line) => { await api('/day/goals', 'POST', { lines: [line] }); await dayPage(true); };
+  add.send = () => $('#dayaddgo').click();
+  if (inAdd) dayEnd(dayFields(add).pop());   /* a line saved with Enter: the next one is written at once */
   const of = (key) => (key[0] === 'u' ? d.unfinished : d.postponed)[key.slice(1)];
   const act = (path, method, body) => guard(async () => { await api(path, method, body); dayPage(); });
   at.querySelectorAll('[data-goal]').forEach((b) => { b.onchange = () => act(`/day/goals/${b.dataset.goal}`, 'POST', { done: b.checked }); });
   at.querySelectorAll('[data-week]').forEach((b) => { b.onchange = () => act(`/day/week/${b.dataset.week}`, 'POST', { done: b.checked }); });
   at.querySelectorAll('[data-weekdrop]').forEach((b) => { b.onclick = () => act(`/day/week/${b.dataset.weekdrop}`, 'DELETE'); });
   at.querySelectorAll('[data-weekkeep]').forEach((b) => { b.onclick = () => act('/day/week', 'POST', { lines: [d.week.left[b.dataset.weekkeep]] }); });
-  at.querySelectorAll('[data-weekadd]').forEach((b) => { b.onclick = () => {   /* a new line that names the goal, ready to be written */
-    const el = $('#dayadd');
-    el.value = (el.value.trim() ? el.value.replace(/\s+$/, '') + '\n' : '') + ' *' + b.dataset.weekadd;
-    el.focus();
-    el.selectionStart = el.selectionEnd = el.value.length - b.dataset.weekadd.length - 2;
-  }; });
+  at.querySelectorAll('[data-weekadd]').forEach((b) => {   /* a field that names the goal, ready to be written */
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => dayRef(add, b.dataset.weekadd);
+  });
   at.querySelectorAll('[data-keep]').forEach((b) => { b.onclick = () => act('/day/goals', 'POST', { lines: [of(b.dataset.keep).line] }); });
   at.querySelectorAll('[data-postpone]').forEach((b) => { b.onclick = () => { const u = d.unfinished[b.dataset.postpone]; act('/day/postpone', 'POST', { workspace: u.workspace, task: u.task }); }; });
   at.querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => { const u = of(b.dataset.drop); act('/day/drop', 'POST', { workspace: u.workspace, task: u.task }); }; });
@@ -295,12 +377,12 @@ async function dayPage() {
   $('#dayweekgo').onclick = addWeek;
   $('#dayweekadd').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addWeek(); } };
   $('#dayaddgo').onclick = () => guard(async () => {
-    const lines = dayLines($('#dayadd'));
-    if (!lines.length) return $('#dayadd').focus();
+    const lines = dayLines(add);
+    if (!lines.length) return dayFields(add)[0].focus();
     await api('/day/goals', 'POST', { lines });
-    $('#dayadd').value = '';
-    $('#dayadd').blur();
-    dayPage();
+    dayFill(add);
+    document.activeElement?.blur();
+    dayPage(true);
   });
 }
 

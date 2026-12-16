@@ -134,6 +134,8 @@ def routine(port: int, every: int = CHECK_EVERY, first: int = 90) -> threading.E
             wait = every
             try:
                 wake(port)
+                from . import budget
+                budget.wake(port)  # the specialists' turns that wait for the owner's reserve of the subscription
             except Exception as exc:  # tried again at the next pass
                 print(f"Threads left for later were not checked: {exc}", file=sys.stderr)
 

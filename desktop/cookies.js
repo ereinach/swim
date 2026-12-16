@@ -261,4 +261,4 @@ function start(opts) {
   setInterval(sync, EVERY);
 }
 
-module.exports = { start, sync, offered, refresh, available, read, chromiumCookies, firefoxCookies, keyOf, decrypt, toElectron, changes, leftovers, place, digest };
+module.exports = { start, sync, offered, refresh, available, read, rows, chromiumCookies, firefoxCookies, keyOf, decrypt, toElectron, changes, leftovers, place, digest };

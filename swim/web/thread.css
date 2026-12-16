@@ -173,4 +173,11 @@ div.hist { flex-direction: column; gap: 4px; }
 .page > .head:has(+ .cols) { max-width: 680px; }
 .archivebtn { display: inline-flex; align-items: center; gap: 8px; }
 .headacts { gap: 4px; flex-wrap: nowrap; }
+/* The plan folded into a button where it has no room on the right (planFoldWatch in thread.js), opened as a popover */
+.planbtn { display: none; width: auto; gap: 5px; padding: 0 6px; font-size: 12px; color: var(--mu); font-variant-numeric: tabular-nums; }
+.tpage.planfold .planbtn { display: inline-flex; align-items: center; }
+.tpage.planfold .cols > .plan { display: none !important; }
+#planslot { display: contents; }
+dialog#planpop { inset: auto; width: 320px; max-height: 70vh; overflow: auto; padding: 14px 16px; border: .5px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); box-shadow: 0 8px 28px rgba(0, 0, 0, .18); }
+dialog#planpop > .plan { max-width: none; padding-top: 0; }
 #splitoff { color: var(--mu); } #splitoff:hover { color: var(--fg); }

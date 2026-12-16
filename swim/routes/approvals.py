@@ -1,7 +1,7 @@
 """Tool preferences and the approvals an agent waits on."""
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from .. import permissions
@@ -34,6 +34,15 @@ def set_global_tool(body: ToolPref):
 def set_workspace_tool(wid: str, body: ToolPref):
     """A workspace's own preference for a tool. Null goes back to the global one."""
     return permissions.set_workspace(wid, body.tool, body.pref)
+
+
+@router.post("/api/ws/{wid}/tools/ask-again")
+def ask_again(wid: str, request: Request):
+    """The owner's "Make them ask again": the workspace's own Always accept that go further than its Tools notch are
+    set back to ask (permissions.further). The global ones are left as they are, but from Zero, whose they are."""
+    if getattr(request.state, "agent", None):
+        raise HTTPException(403, "only the owner sets what is asked")
+    return {"asked": permissions.ask_again(wid)}
 
 
 @router.post("/api/ws/{wid}/threads/{tid}/approvals")

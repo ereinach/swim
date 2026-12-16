@@ -19,3 +19,7 @@
 .notch[aria-disabled="true"]:hover { color: var(--mu); }
 .notches.follows .notch.lit::before, .notches.follows .notch.lit i { border-color: var(--mu); }
 .notches.follows .notch.lit::before, .notches.follows .notch.at i { background: var(--mu); }
+/* the Tools list under the sliders: where each value comes from, and an Always accept that goes further than the notch */
+.toolsay { flex-grow: 3; font-size: 12px; }
+.toolsay.further, .note.further { color: var(--ac); }
+.note.further button { margin-left: 6px; }

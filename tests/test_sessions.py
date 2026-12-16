@@ -165,7 +165,11 @@ def test_a_shared_mailbox_is_sorted_between_workspaces(home, monkeypatch):
     people.update(bob["id"], {"workspaces": [acme, lambi]})
     assert shown("zero") == {"Bob": "contact"}  # Ada went to Acme; Bob, linked to both, waits for the step
     assert shown(acme) == {"Ada": "contact"} and shown(lambi) == {}
-    monkeypatch.setattr(routing, "propose", lambda ws, a, c: [{"conversation": "c1", "workspaces": [lambi], "unsure": False, "question": ""}])
+    from swim import mailread  # Zero's read of the mail, faked: Bob's goes to Lambi
+    monkeypatch.setattr(mailread, "judge", lambda m, c, l, items: [
+        {"id": b[1:].split("]")[0], "kind": "person", "workspaces": [lambi], "panel": "info", "sure": 1, "line": "", "why": ""}
+        for b in items.split("\n\n") if "Bob" in b])
+    mailread.read("ca_work")
     assert routing.place("ca_work") == 1
     assert shown(lambi) == {"Bob": "placed:step"} and "Bob" not in shown(acme)
     routing.fix("ca_work", "t2", [acme, lambi])

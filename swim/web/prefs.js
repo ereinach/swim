@@ -118,7 +118,7 @@ function generalTab(w, zero, c) {
       <form class="inline" id="addres"><input class="field" id="rname" placeholder="Name" aria-label="Name" required><input class="field" id="rloc" placeholder="Folder path or URL" aria-label="Location" style="flex-grow:2" required><button class="pill">Add</button></form>
       <div class="note">Things this workspace manages: code repos, servers, sites. The agent is told about them.</div></section>
     ${zero ? `<section class="stack"><h2>Workspaces</h2><div>
-      ${S.workspaces.map((w) => `<div class="line"><span class="fix num" style="color:${accent(w.colour)};width:32px">${esc(w.num)}</span><span class="on">${esc(w.name)}${w.under ? ' <span class="mu">· project</span>' : ''}</span><span class="mu" style="flex-grow:3">${esc(w.path)}</span>${w.id === 'zero' ? '<span class="fix" style="width:60px"></span>' : `<button class="fix adv" style="width:60px;text-align:right" data-rm="${w.id}">Remove</button>`}</div>`).join('')}</div>
+      ${wsNested().map((w) => `<div class="line"${w.under ? ' style="padding-left:24px"' : ''}><span class="fix num" style="color:${accent(w.colour)};width:32px">${esc(w.num)}</span><span class="on">${esc(w.name)}${w.under ? ` <span class="mu">· project of ${esc(projectHome(w).name || '')}</span>` : ''}</span><span class="mu" style="flex-grow:3">${esc(w.path)}</span>${w.id === 'zero' ? '<span class="fix" style="width:60px"></span>' : `<button class="fix adv" style="width:60px;text-align:right" data-rm="${w.id}">Remove</button>`}</div>`).join('')}</div>
       <form class="inline" id="add"><input class="field" id="path" placeholder="Folder path, for example ~/Code/lambi" aria-label="Folder path" style="flex-grow:3" required><button type="button" class="outline" id="browse">Browse</button><input class="field" id="name" placeholder="Name (optional)" aria-label="Name"><input class="field" id="agentname" placeholder="Agent (default: name + y)" aria-label="Name of its main agent"><button class="pill">Make a workspace from this</button></form>
       <div class="note">A folder that already holds a project is set up by its agent in a first thread: it reads the README and the project's files, writes what it learns to Knowledge, and sets the buttons that start the project.</div>
       <div class="note">Removing a workspace only makes Swim forget it. The folder and its <code>.swim</code> history stay on disk, and adding the folder again brings it back.</div></section>
@@ -248,7 +248,9 @@ ${zero ? `      <div class="line"><span class="on">Runs on</span><span style="ov
       ${modelNote(models)}</section>
     <section class="stack"><h2>Tools</h2>${toolPrefs(zero ? null : w)}
       <div class="note">What the agent may use without asking${zero ? ', in Zero and every workspace that does not choose otherwise' : ' here. "Same as everywhere" follows <a href="' + settingsTab('agents') + '">Settings</a>'}. "Always accept" and "Never accept" answers given in a thread are saved here. Tools that are not listed ask the first time they are needed.</div></section>
-    ${zero ? '' : generalPrefs(w)}
+    ${zero ? `<section class="stack"><h2>Your share of the subscription</h2><div>
+      <div class="line"><span class="on">Kept for you</span><span style="overflow:visible;flex-grow:2"><input class="field" id="greserve" type="number" min="0" max="90" step="5" value="${p.agent_reserve ?? 30}" aria-label="Share of each window kept for you, in %" style="width:90px"> % of each window</span></div></div>
+      <div class="note">The specialists work on their own clock, on the subscription you use too. While less than this is left of the five-hour or the weekly window, the turns you did not ask for wait, and start by themselves once there is room. What you send them always runs, and a turn that started always finishes. Each one's page shows what it spent.</div></section>` : generalPrefs(w)}
     ${partOn(w, 'agents') ? `<section class="stack"><div class="head" style="padding-bottom:0"><h2>Specialists</h2>
       <div class="inline"><button data-go="${base()}/agents/import">Import</button><button class="pill" data-go="${base()}/agents/new">New agent</button></div></div><div id="specialists"></div></section>
     <section class="stack"><h2>Skills catalogue</h2><div id="library"></div></section>` : ''}`;
@@ -260,6 +262,7 @@ function bindAgents(w, zero, c) {
     const prefs = () => guard(async () => { await api('/preferences', 'PUT', modelValue($('#gmodel'))); await c.again(); });
     $('#gmodel').onchange = prefs;
     $('#grunner').onchange = () => guard(async () => { await api('/preferences', 'PUT', { runner: $('#grunner').value }); await c.again(); });
+    $('#greserve').onchange = () => guard(async () => { await api('/preferences', 'PUT', { agent_reserve: Number($('#greserve').value) }); await c.again(); });
     return;
   }
   $('#wmodel').onchange = () => c.save(modelValue($('#wmodel')));

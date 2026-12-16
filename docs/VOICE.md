@@ -67,7 +67,11 @@ The Gemini API docs moved: `ai.google.dev/gemini-api/docs/…` now redirects to 
 
 ## The voice model's tools
 
-- `ask_agent(text)`: posts a message in the thread, as the owner would. Background. Swim feeds the
+- `ask_agent(text)`: posts a message in the thread: the owner's own words, never a summary. The page sends what it
+  transcribed of them since the last ask (`said`); the server cleans it (`voice.spoken`: hesitations and stutters out,
+  in English and French, nothing summed up or reworded). The voice model's `text` is how it understood them, kept as
+  `brief` on the message and read by the agent beside (`voice.HEARD`); it is the message only when nothing was
+  transcribed. A spoken message is a discussion with the agent, so it keeps its context and its nuances. Background. Swim feeds the
   agent's events back into the session, so the voice model can narrate ("Swimmy is running the tests").
 - `follow_ups()`: what waits in the follow-up queue, and the work still going on (below).
 - `look_up(query)`: plain search over the knowledge base and history. No model call, so it answers at once.
@@ -207,6 +211,14 @@ sound suspended, no sound from the microphone for 4 s) and picks up (`wake`): th
 again, a new connection that carries the conversation on with the session's handle. When the browser gives the sound
 back only after a tap, the pill says "Paused · tap to pick up", and a tap on it or on any Talk button does. What cannot
 be picked up closes the session, and the pill and buttons say so: never "Listening" over a dead microphone.
+
+## Paused by the owner
+
+Ctrl+P (Alt+P off a Mac, where Ctrl+P is the projector's Cmd+P) or the pill's pause button pauses the talk
+(`VoiceSession.pause`): the voice stops, the microphone is let go, nothing is told meanwhile (`look` waits), and the
+conversation is kept by its handle. Going to another workspace pauses it the same way (`voiceSeat`, at each page).
+Coming back does not pick it up by itself: Ctrl+P again, the pill's play button or any Talk button does (`resume`,
+which is `wake(true)`: the microphone taken again, a new connection if the old one closed meanwhile).
 
 ## Later: the phone in the pocket
 

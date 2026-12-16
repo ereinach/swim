@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, guardian, h2h, habits, history, mail, noctambulist, permissions, projector, records, replan, reports, rewind, store, terminal, tidy
+from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, guardian, h2h, habits, history, mail, noctambulist, office, permissions, projector, records, replan, reports, rewind, store, terminal, tidy
 from .common import PORT, Text, fast
 
 router = APIRouter()
@@ -92,6 +92,7 @@ def summary(t: dict, plans: dict | None = None, unmerged: set | None = None, foc
         "archives_in": noctambulist.archives_in(t, unmerged),  # resolved: the days before Noctambulist archives it, or None
         "focus": (focused or {}).get(t["id"], ""),  # why it is in focus (focus.py), or ""
         "reply_ready": h2h.waiting(t),  # a reply Swim prepared by itself waits on its card (h2h.py)
+        "nightly": t["title"] == noctambulist.TITLE and not t.get("named"),  # Noctambulist's own: never "For you" (inbox.js)
     }
 
 
@@ -430,8 +431,10 @@ async def upload(wid: str, request: Request, name: str = ""):
 
 
 @router.get("/api/ws/{wid}/uploads/{uid}")
-def uploaded(wid: str, uid: str):
+def uploaded(wid: str, uid: str, view: bool = False):
     p = store.upload_path(wid, uid)
+    if view:  # a spreadsheet or a Word document, read as data for the page (office.py)
+        return office.view(p)
     # Opened in the browser, a file runs nothing: it could be a page that calls this API. A PDF is the exception,
     # as for projections: a browser's PDF reader does not open in a sandbox.
     safe = {} if p.suffix.lower() == ".pdf" else {"Content-Security-Policy": "sandbox"}
@@ -739,10 +742,13 @@ def write_history(wid: str, tid: str):
         raise ValueError("Nothing to write: no agent answered in this thread, or its entry is being written.")
     return {"ok": True}
 @router.get("/api/ws/{wid}/threads/{tid}/projections/{pid}")
-def projection(wid: str, tid: str, pid: str):
+def projection(wid: str, tid: str, pid: str, view: bool = False):
     """The file of a projection, for the projector. A page runs its own scripts and nothing of Swim's:
-    sandboxed, it has no origin, so it cannot read this API (and no page can write to it: local_only)."""
+    sandboxed, it has no origin, so it cannot read this API (and no page can write to it: local_only).
+    `view`: a spreadsheet or a Word document, read as data (office.py)."""
     p = projector.path(wid, tid, pid)
+    if view:
+        return office.view(p)
     kind, page = p.suffix.lower(), "sandbox allow-scripts allow-forms allow-modals allow-popups"
     box = {".html": page, ".htm": page, ".pdf": ""}.get(kind, "sandbox")  # a browser's PDF reader does not open in a sandbox
     if kind in (".html", ".htm"):   # with the script that lets the find bar search inside it

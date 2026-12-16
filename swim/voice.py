@@ -9,8 +9,11 @@ The voice model calls the thread's agent by its name (`agent.who`: Swimmy, Zero,
 It has twelve tools, run by the page (web/voice.js) through the routes in routes/voice.py, and Gemini's own
 Google Search (`googleSearch`, run by Google itself, on the workspace's Gemini key) for a quick fact from the web:
 
-- `ask_agent(text)`: a message in the thread, as the owner would send it (routes/voice.py), marked `voice` so the
-  agent knows the talk is spoken (`ASK`, added by agent._said). Its answer is the agent's reply, when it comes.
+- `ask_agent(text)`: a message in the thread (routes/voice.py), marked `voice` so the agent knows the talk is spoken
+  (`ask`, added by agent._said). Its text is the owner's own words, never the voice model's: the page sends what it
+  transcribed of them since the last ask, and `spoken` cleans it (fillers and stutters out, nothing summed up). The voice
+  model's `text` is only how it understood them, given to the agent beside (`brief` on the message), or the message
+  itself when nothing was transcribed. Its answer is the agent's reply, when it comes.
 - `follow_ups()`: the queue. What comes back while the owner talks of something else (the agent's reply to an
   earlier request, a thread it started in another project that is done or waits on the owner, `follow`) is held by
   the page and given at a lull, one at a time; this tool lists it, and what is still being worked on. What was told
@@ -67,11 +70,40 @@ FRENCH = {"le", "la", "les", "des", "est", "et", "je", "tu", "il", "on", "nous",
           "un", "du", "de", "pour", "avec", "dans", "sur", "ça", "ca", "oui", "non", "peux", "veux", "fais", "mon",
           "ma", "mes", "ce", "cette", "c'est", "j'ai", "salut", "bonjour", "merci", "aussi", "mais", "donc"}
 
-# What the agent reads with a spoken message (agent._said).
+# What the agent reads with a spoken message (agent._said, through `ask`).
 ASK = ("(From Swim: the owner said this out loud, in a voice session. A voice model reads your reply to them, "
        "so keep it short and plain, a few sentences. Show rather than write: lists, plans, diffs and tables go to "
        "the projector with a project block. Put no blocks with buttons (questions, tradeoff, confirm, approve, later, "
        "actions): ask one short question in words instead. Speech is lossy: when something is ambiguous, ask, never guess.)")
+HEARD = ("(From Swim: the message is the transcript of the owner's own words since their last one to you, fillers taken "
+         "out: take it whole, nuances included. Speech-to-text may have misheard a word, and it may hold what they said "
+         "to the voice in between. The voice model understood it as: \"{brief}\")")
+
+# Said, not meant: hesitations, in English and French. Words that carry meaning ("en fait", "you know") stay.
+FILLER = re.compile(r"(?i)(?:,\s*)?(?<![\w'’])(?:u+[hm]+|e+r+m*|e+u+h+|h+e+u+|h+u+m+|h+m+|m+h*m+|a+h+|o+h+)(?![\w'’])[,.…]*\s*")
+STUTTER = re.compile(r"(?i)(?<![\w'’])([\w'’]+)(?:[\s,]+\1)+(?![\w'’])")
+
+
+def clean(said: str) -> str:
+    """The owner's words as transcribed, cleaned and nothing more: hesitations and stutters out, spaces mended."""
+    text = STUTTER.sub(r"\1", FILLER.sub(" ", said or ""))
+    text = re.sub(r"\s+([,.?!…])", r"\1", re.sub(r"\s+", " ", text)).strip(" ,")
+    text = re.sub(r"([,.?!])(?:\s*[,.])+", r"\1", text)
+    return text[:1].upper() + text[1:]
+
+
+def spoken(said: str, text: str) -> tuple[str, str]:
+    """What an ask_agent sends: the message, and how the voice model put it (`brief`), "" when it is the message.
+    The owner's words when there are some; the voice model's only when the transcript is empty."""
+    own, brief = clean(said), (text or "").strip()
+    if len(own.split()) < 2:  # nothing heard (transcription off, or a word): the voice model's words are all there is
+        return brief or own, ""
+    return own, brief if brief and brief.lower() != own.lower() else ""
+
+
+def ask(m: dict) -> str:
+    """What the agent reads before a spoken message."""
+    return ASK + ("\n" + HEARD.format(brief=m["brief"]) if m.get("brief") else "")
 
 RULES = """LANGUAGE: YOU SPEAK ONLY FRENCH OR ENGLISH. THIS CONVERSATION IS IN {language}: RESPOND IN {language}.
 Never speak Spanish, Italian, Portuguese or any other language, whatever you think you heard.
@@ -87,6 +119,9 @@ project's agent), never "Main", "the agent" or "the main agent".
 - Speech is lossy. When something is ambiguous, ask one short question. Never fill a gap with a guess.
 - Show, do not read out: lists, plans, diffs and tables go to the projector (show), or ask {agent} to project them.
 - What {agent} does is said in a few words ("{agent} is running the tests"), not narrated step by step.
+- ask_agent passes on the owner's own words, as Swim transcribed them since the last ask_agent, not yours: call it
+  when they are done saying what they want, and put in text what you understood (Swim gives it beside). Never wait
+  to sum several requests up in one.
 - ask_agent runs in the background. Say you passed it on, then carry on. Its answer is {agent}'s reply: say it in a few
   words, in your own; do not read it word for word.
 - Follow-ups. The owner may talk about several subjects and projects in one session, and {agent} may hand work to other
@@ -159,9 +194,10 @@ def tools(name: str) -> list[dict]:
     """The voice model's tools, the thread's agent called by its name."""
     return [
         {"name": "ask_agent", "behavior": "NON_BLOCKING",
-         "description": f"Send a message to {name}, the thread's agent, as the owner would: a request, a question, an "
-                        f"answer to its question. Runs in the background; the result is {name}'s reply.",
-         "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING", "description": "the message, in the owner's words"}},
+         "description": f"Pass what the owner just said to {name}, the thread's agent: a request, a question, an answer "
+                        f"to its question. Swim sends their own words, as transcribed; runs in the background; the result "
+                        f"is {name}'s reply.",
+         "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING", "description": "what you understood, whole, with every nuance; the owner's own words go with it"}},
                         "required": ["text"]}},
         {"name": "follow_ups",
          "description": "What came back and waits to be told to the owner (the queue), and the work still going on, "

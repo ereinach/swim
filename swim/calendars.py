@@ -1,19 +1,20 @@
 """Calendars: the Calendar panel (`calendar` in a workspace's `panels`, docs/CALENDAR.md).
 
-A week shows three layers, each of which can be hidden: the owner's outside calendars (Google, read through Composio's
-API with no model), Swim's own events (the agents', and the owner's when there is no outside calendar), and the
+A week shows three layers, each of which can be hidden: the owner's outside calendars (Google and Outlook, one entry of
+PROVIDERS each, read through Composio with no model: Google's tools, Microsoft Graph through Composio's proxy), Swim's own events (the agents', and the owner's when there is no outside calendar), and the
 backlog's tasks on their due day. Zero shows them all: every calendar of every account, and every workspace's events and
 tasks, each in its workspace's colour.
 
 Which outside events a workspace takes is said per calendar (`calendars` in its workspace.json, set from the panel):
 "all" of it, "rules" (only the events a calendar filter catches, records type `calfilter`) or "off". A workspace reads
-the Google Calendar accounts ticked for it (Access); Zero reads them all, every calendar "all" unless turned off.
+the Google Calendar accounts ticked for it (Access), each account's own (primary) calendar "all" and the others "off"
+until said; Zero reads them all, every calendar "all" unless turned off.
 
 Calendar filters are learned as mail filters are (mail.py): a step reads the events of the calendars taken by rule that
 no filter catches, and proposes rules for those about the workspace's subject (its project.md); Python tests each one on
 the events held; the owner adds or dismisses the card in the panel, a dismissal with a comment the next step reads.
 
-Google is the truth, both ways. What the week shows is read from Google's API when it is shown (`live`: each calendar
+The service is the truth, both ways ("Google" below is either). What the week shows is read from Google's API when it is shown (`live`: each calendar
 in parallel, kept LIVE seconds so a redraw does not ask again), and what the owner does in the panel (make, move,
 lengthen, rename, delete an event) is written to Google's API at once (`create`, `change`, `delete`); the week is then
 read again. Nothing of Google's is kept as a copy to edit.
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import html
 import os
+import urllib.parse
 import re
 import secrets
 import sys
@@ -34,12 +36,13 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
 from . import agents, composio, health, mailboxes, records, rrule, store
 
-APP = "googlecalendar"
+APP = "googlecalendar"  # Google's; PROVIDERS (below) holds every service a calendar is read from
 EVERY = 900  # seconds an account's events are kept before they are fetched again
 BACK, AHEAD = 35, 120  # days kept around today
 PAGE = 250  # events asked for in one call
@@ -72,15 +75,27 @@ def _path(acc: str) -> Path:
 
 
 def accounts(ws: dict) -> list[str]:
-    """The Google Calendar accounts a workspace reads: those ticked for it, and in Zero every one that works."""
+    """The calendar accounts a workspace reads (Google Calendar, Outlook): those ticked for it, and in Zero every one that
+    works."""
     if ws["id"] == "zero":
-        return [a["id"] for a in composio.public()["accounts"] if a["app"] == APP and a["status"] == "ACTIVE"]
-    return list(composio.scope(ws).get(APP) or [])
+        return [a["id"] for a in composio.public()["accounts"] if a["app"] in PROVIDERS and a["status"] == "ACTIVE"]
+    scope = composio.scope(ws)
+    return [a for app in PROVIDERS for a in scope.get(app) or []]
+
+
+def app_of(acc: str) -> str:
+    """The app an account is of, as Composio names it: googlecalendar, outlook."""
+    a = next((x for x in composio.public()["accounts"] if x["id"] == acc), {})
+    return a.get("app") if a.get("app") in PROVIDERS else APP
+
+
+def provider(acc: str):
+    return PROVIDERS[app_of(acc)]
 
 
 def label(acc: str) -> str:
     a = next((x for x in composio.public()["accounts"] if x["id"] == acc), {})
-    return a.get("alias") or a.get("name") or "Google Calendar"
+    return a.get("alias") or a.get("name") or PROVIDERS.get(a.get("app"), Google).name
 
 
 def held(acc: str) -> dict:
@@ -129,31 +144,209 @@ def _event(acc: str, cal: dict, it: dict) -> dict | None:
 
 
 def mine() -> set[str]:
-    """The owner's own addresses: the main calendar of each Google account connected, as last read."""
-    return {c["id"].lower() for f in _dir().glob("ca_*.json") for c in (store.read_json(f) or {}).get("calendars", []) if c.get("primary")}
+    """The owner's own addresses: the main calendar of each calendar account connected, as last read (Google's calendar
+    id is its address; Outlook's is kept as `address`)."""
+    return {(c.get("address") or c["id"]).lower() for f in _dir().glob("ca_*.json")
+            for c in (store.read_json(f) or {}).get("calendars", []) if c.get("primary")}
 
 
 def _calendars(acc: str) -> list[dict]:
-    got = mailboxes._run("GOOGLECALENDAR_LIST_CALENDARS", acc, {})
-    return [{"id": c["id"], "name": c.get("summaryOverride") or c.get("summary") or c["id"], "colour": c.get("backgroundColor") or "",
-             "primary": bool(c.get("primary")), "tz": c.get("timeZone") or "",
-             "write": c.get("accessRole") in ("owner", "writer"),
-             "reminders": [r.get("minutes", 0) for r in c.get("defaultReminders") or [] if r.get("method") == "popup"]}
-            for c in got.get("calendars") or got.get("items") or [] if c.get("id")]
+    return provider(acc).calendars(acc)
 
 
 def _events(acc: str, cal: dict, lo: datetime, hi: datetime) -> list[dict]:
-    out, token = [], ""
-    for _ in range(40):  # 10,000 events at most
-        args = {"calendarId": cal["id"], "timeMin": lo.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
-                "timeMax": hi.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"), "singleEvents": True,
-                "orderBy": "startTime", "maxResults": PAGE, **({"pageToken": token} if token else {})}
-        got = mailboxes._run("GOOGLECALENDAR_EVENTS_LIST", acc, args)
-        out += [e for e in (_event(acc, cal, it) for it in got.get("items") or []) if e]
-        token = got.get("nextPageToken") or ""
-        if not token:
-            break
-    return out
+    return provider(acc).events(acc, cal, lo, hi)
+
+
+def _span(start: str, end: str) -> tuple:
+    """Start and end checked: two days for a whole day (the last one shown), else two times in this computer's zone, an
+    hour long when no end is said."""
+    if len(start) == 10:
+        last = date.fromisoformat(end[:10]) if end else date.fromisoformat(start)
+        if last < date.fromisoformat(start):
+            raise ValueError("an event ends after it starts")
+        return date.fromisoformat(start), last
+    s, e = records.when(start), records.when(end) if end else records.when(start) + timedelta(hours=1)
+    if e <= s:
+        raise ValueError("an event ends after it starts")
+    return s, e
+
+
+class Google:
+    """Google Calendar, through Composio's tools."""
+    app, name = "googlecalendar", "Google"
+
+    @staticmethod
+    def calendars(acc: str) -> list[dict]:
+        got = mailboxes._run("GOOGLECALENDAR_LIST_CALENDARS", acc, {})
+        return [{"id": c["id"], "name": c.get("summaryOverride") or c.get("summary") or c["id"], "colour": c.get("backgroundColor") or "",
+                 "primary": bool(c.get("primary")), "tz": c.get("timeZone") or "",
+                 "write": c.get("accessRole") in ("owner", "writer"),
+                 "reminders": [r.get("minutes", 0) for r in c.get("defaultReminders") or [] if r.get("method") == "popup"]}
+                for c in got.get("calendars") or got.get("items") or [] if c.get("id")]
+
+    @staticmethod
+    def events(acc: str, cal: dict, lo: datetime, hi: datetime) -> list[dict]:
+        out, token = [], ""
+        for _ in range(40):  # 10,000 events at most
+            args = {"calendarId": cal["id"], "timeMin": lo.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    "timeMax": hi.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"), "singleEvents": True,
+                    "orderBy": "startTime", "maxResults": PAGE, **({"pageToken": token} if token else {})}
+            got = mailboxes._run("GOOGLECALENDAR_EVENTS_LIST", acc, args)
+            out += [e for e in (_event(acc, cal, it) for it in got.get("items") or []) if e]
+            token = got.get("nextPageToken") or ""
+            if not token:
+                break
+        return out
+
+    @staticmethod
+    def create(acc: str, cal: str, title: str, start: str, end: str, where: str, note: str) -> str:
+        args = {"calendar_id": cal, "summary": title, "location": where, "description": note, "send_updates": "none",
+                "create_meeting_room": False, **_times(start, end, "create")}
+        got = mailboxes._run("GOOGLECALENDAR_CREATE_EVENT", acc, args)
+        got = got.get("response_data") if isinstance(got.get("response_data"), dict) else got
+        return str(got.get("id") or "")
+
+    @staticmethod
+    def change(acc: str, cal: str, eid: str, fields: dict, notify: bool) -> None:
+        args: dict = {"calendar_id": cal, "event_id": eid, "send_updates": "all" if notify else "none"}
+        for k, g in (("title", "summary"), ("where", "location"), ("note", "description")):
+            if k in fields:
+                args[g] = fields[k]
+        if fields.get("start"):
+            args |= _times(fields["start"], fields.get("end") or "", "patch")
+        mailboxes._run("GOOGLECALENDAR_PATCH_EVENT", acc, args)
+
+    @staticmethod
+    def delete(acc: str, cal: str, eid: str, notify: bool) -> None:
+        mailboxes._run("GOOGLECALENDAR_DELETE_EVENT", acc, {"calendar_id": cal, "event_id": eid, "send_updates": "all" if notify else "none"})
+
+
+GRAPH = "https://graph.microsoft.com/v1.0/me"
+MS_FIELDS = ("id,iCalUId,subject,start,end,isAllDay,isCancelled,location,bodyPreview,attendees,organizer,responseStatus,"
+             "seriesMasterId,webLink,onlineMeeting,onlineMeetingUrl,isReminderOn,reminderMinutesBeforeStart")
+
+
+def _graph(acc: str, method: str, url: str, body: dict | None = None) -> dict:
+    """One call to Microsoft Graph as the account, through Composio's proxy. A refusal is raised with Microsoft's words."""
+    got = composio._call("POST", "/tools/execute/proxy", {"endpoint": url, "method": method, "connected_account_id": acc,
+                                                          "user_id": composio.user()} | ({"body": body} if body is not None else {}))
+    status = int(got.get("status") or 0)
+    data = got.get("data") if isinstance(got.get("data"), dict) else {}
+    if not 200 <= status < 300:
+        err = data.get("error")
+        why = (err.get("message") if isinstance(err, dict) else err) or got.get("error") or f"status {status}"
+        raise mailboxes.Error(f"Outlook said: {why}")
+    return data
+
+
+def _ms_at(v: dict, allday: bool) -> tuple[str, bool]:
+    """A Graph time ({dateTime, timeZone}), as Swim writes one. A whole day is its date: Outlook keeps it at midnight."""
+    at = str((v or {}).get("dateTime") or "")[:19]
+    if allday:
+        return at[:10], True
+    tz = str((v or {}).get("timeZone") or "UTC")
+    try:
+        zone = timezone.utc if tz.upper() in ("UTC", "ETC/UTC") else ZoneInfo(tz)
+    except Exception:  # a Windows name Python does not know: Graph answers in UTC unless asked otherwise
+        zone = timezone.utc
+    return datetime.fromisoformat(at).replace(tzinfo=zone).astimezone().strftime("%Y-%m-%dT%H:%M"), False
+
+
+def _ms_event(acc: str, cal: dict, it: dict) -> dict | None:
+    """One Outlook event as Swim keeps it (the shape of `_event`), or None for one cancelled."""
+    if it.get("isCancelled") or not it.get("start"):
+        return None
+    allday = bool(it.get("isAllDay"))
+    start, _ = _ms_at(it["start"], allday)
+    end, _ = _ms_at(it.get("end") or it["start"], allday)
+    me = (cal.get("address") or "").lower()
+    people = [a for a in it.get("attendees") or [] if a.get("type") != "resource"]
+    addr = lambda a: str(((a or {}).get("emailAddress") or {}).get("address") or "").lower()  # noqa: E731
+    named = lambda a: str(((a or {}).get("emailAddress") or {}).get("name") or "")  # noqa: E731
+    said = str((it.get("responseStatus") or {}).get("response") or "")
+    org = it.get("organizer") or {}
+    rid = it["id"]
+    return {"key": event_key(acc, cal["id"], rid), "eid": rid, "account": acc, "calendar": cal["id"], "cal": cal["name"],
+            "title": it.get("subject") or "(No title)", "start": start, "end": end, "allday": allday,
+            "where": str((it.get("location") or {}).get("displayName") or ""), "description": _plain(it.get("bodyPreview") or ""),
+            "guests": [{"name": named(a), "address": addr(a)} for a in people if addr(a) != me],
+            "organizer": {"name": named(org), "address": addr(org)},
+            "declined": said == "declined", "series": it.get("seriesMasterId") or "",
+            "link": it.get("webLink") or "", "meet": (it.get("onlineMeeting") or {}).get("joinUrl") or it.get("onlineMeetingUrl") or "",
+            "uid": it.get("iCalUId") or rid,
+            # a meeting, with guests, on the owner's own calendar: rings.py rings it, as Google's when the owner is invited
+            "invited": bool(people) and said != "declined", "me": me,
+            "reminders": [int(it.get("reminderMinutesBeforeStart") or 0)] if it.get("isReminderOn") else []}
+
+
+def _ms_times(start: str, end: str) -> dict:
+    """Start and end as Graph takes them: UTC times, or a whole day from midnight to the midnight after its last day."""
+    s, e = _span(start, end)
+    if isinstance(s, datetime):
+        utc = lambda d: {"dateTime": d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "UTC"}  # noqa: E731
+        return {"start": utc(s), "end": utc(e), "isAllDay": False}
+    day = lambda d: {"dateTime": f"{d.isoformat()}T00:00:00", "timeZone": "UTC"}  # noqa: E731
+    return {"start": day(s), "end": day(e + timedelta(days=1)), "isAllDay": True}
+
+
+class Outlook:
+    """Outlook's calendars (Microsoft 365, where Teams meetings are), through Microsoft Graph by Composio's proxy. A
+    Teams connection does not reach them: Microsoft gives it no calendar permission. An Outlook one of the same account does."""
+    app, name = "outlook", "Outlook"
+
+    @staticmethod
+    def calendars(acc: str) -> list[dict]:
+        got = _graph(acc, "GET", f"{GRAPH}/calendars?$top=100&$select=id,name,hexColor,isDefaultCalendar,canEdit,owner")
+        return [{"id": c["id"], "name": c.get("name") or "Calendar", "colour": c.get("hexColor") or "",
+                 "primary": bool(c.get("isDefaultCalendar")), "tz": "", "write": bool(c.get("canEdit")),
+                 "address": str((c.get("owner") or {}).get("address") or "").lower(), "reminders": []}
+                for c in got.get("value") or [] if c.get("id")]
+
+    @staticmethod
+    def events(acc: str, cal: dict, lo: datetime, hi: datetime) -> list[dict]:
+        q = urllib.parse.urlencode({"startDateTime": lo.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                    "endDateTime": hi.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                    "$top": 100, "$select": MS_FIELDS}, safe="$,")
+        url, out = f"{GRAPH}/calendars/{urllib.parse.quote(cal['id'], safe='')}/calendarView?{q}", []
+        for _ in range(100):  # 10,000 events at most
+            got = _graph(acc, "GET", url)
+            out += [e for e in (_ms_event(acc, cal, it) for it in got.get("value") or []) if e]
+            url = got.get("@odata.nextLink") or ""
+            if not url:
+                break
+        return out
+
+    @staticmethod
+    def create(acc: str, cal: str, title: str, start: str, end: str, where: str, note: str) -> str:
+        body = {"subject": title, "body": {"contentType": "text", "content": note}, "location": {"displayName": where},
+                **_ms_times(start, end)}
+        return str(_graph(acc, "POST", f"{GRAPH}/calendars/{urllib.parse.quote(cal, safe='')}/events", body).get("id") or "")
+
+    @staticmethod
+    def change(acc: str, cal: str, eid: str, fields: dict, notify: bool) -> None:
+        # Outlook tells a meeting's guests of a change the organizer makes by itself: `notify` cannot keep it quiet
+        body: dict = {}
+        for k, g in (("title", "subject"), ("where", "location"), ("note", "body")):
+            if k in fields:
+                body[g] = {"displayName": fields[k]} if g == "location" else {"contentType": "text", "content": fields[k]} if g == "body" else fields[k]
+        if fields.get("start"):
+            body |= _ms_times(fields["start"], fields.get("end") or "")
+        _graph(acc, "PATCH", f"{GRAPH}/events/{urllib.parse.quote(eid, safe='')}", body)
+
+    @staticmethod
+    def delete(acc: str, cal: str, eid: str, notify: bool) -> None:
+        at = f"{GRAPH}/events/{urllib.parse.quote(eid, safe='')}"
+        if notify:  # a meeting the owner organizes is cancelled, its guests told; one they do not organize is only deleted
+            try:
+                _graph(acc, "POST", f"{at}/cancel", {"comment": ""})
+                return
+            except mailboxes.Error:
+                pass
+        _graph(acc, "DELETE", at)
+
+
+PROVIDERS = {p.app: p for p in (Google, Outlook)}  # one entry per service a calendar is read from
 
 
 def _window(now: datetime) -> tuple[datetime, datetime]:
@@ -175,7 +368,7 @@ def fetch(acc: str, now: datetime | None = None) -> int:
             return len(held(acc)["events"])
         _busy.add(acc)
     try:
-        cals, events = health.watch(acc, APP, go)
+        cals, events = health.watch(acc, app_of(acc), go)
         _dir().mkdir(parents=True, exist_ok=True)
         store.write_json(_path(acc), {"seen": now.isoformat(timespec="seconds"), "lo": lo.date().isoformat(),
                                       "hi": hi.date().isoformat(), "calendars": cals, "events": events})
@@ -233,7 +426,7 @@ def live(ws: dict, lo: datetime, hi: datetime) -> tuple[list[dict], list[str]]:
     def one(job):
         a, c = job
         try:
-            return health.watch(a, APP, lambda: _week_of(a, c, lo, hi)), None
+            return health.watch(a, app_of(a), lambda: _week_of(a, c, lo, hi)), None
         except Exception as exc:
             print(f"Calendar {c['name']} of {a} was not read: {exc}", file=sys.stderr)
             return [e for e in held(a)["events"] if e["calendar"] == c["id"]], f"{label(a)} · {c['name']}"
@@ -256,7 +449,7 @@ def _writable(wid: str, acc: str, cal: str) -> dict:
     if c is None:
         raise ValueError("Swim does not know that calendar yet: wait for it to be read")
     if not c.get("write", True):
-        raise ValueError(f"{c['name']} is read-only: Google lets you see it, not change it")
+        raise ValueError(f"{c['name']} is read-only: {provider(acc).name} lets you see it, not change it")
     if mode(ws, acc, cal) == "off":
         raise ValueError(f"{c['name']} is off in this workspace")
     return c
@@ -268,15 +461,10 @@ def _rfc(at: str) -> str:
 
 def _times(start: str, end: str, prefix: str) -> dict:
     """Start and end as Google's tools take them. A whole day ends, for Google, on the day after."""
-    if len(start) == 10:
-        last = date.fromisoformat(end[:10]) if end else date.fromisoformat(start)
-        if last < date.fromisoformat(start):
-            raise ValueError("an event ends after it starts")
-        e = (last + timedelta(days=1)).isoformat()
+    s, e = _span(start, end)
+    if not isinstance(s, datetime):
+        e = (e + timedelta(days=1)).isoformat()
         return {"start_date": start, "end_date": e} if prefix == "create" else {"start_time": start, "end_time": e}
-    s, e = records.when(start), records.when(end) if end else records.when(start) + timedelta(hours=1)
-    if e <= s:
-        raise ValueError("an event ends after it starts")
     if prefix == "create":
         return {"start_datetime": s.isoformat(timespec="seconds"), "end_datetime": e.isoformat(timespec="seconds")}
     return {"start_time": s.isoformat(timespec="seconds"), "end_time": e.isoformat(timespec="seconds")}
@@ -287,51 +475,52 @@ def _done(acc: str, cal: str) -> None:
     refresh([acc], force=True)  # the copy kept for the rules follows, in the background
 
 
-def _wrote(slug: str, acc: str, args: dict) -> dict:
+def _wrote(acc: str, fn):
+    p = provider(acc)
     try:
-        return health.watch(acc, APP, lambda: mailboxes._run(slug, acc, args))
+        return health.watch(acc, p.app, fn)
     except mailboxes.Error as exc:
-        raise ValueError(f"Google refused: {exc}") from None
+        raise ValueError(f"{p.name} refused: {exc}") from None
 
 
 def create(wid: str, acc: str, cal: str, title: str, start: str, end: str = "", where: str = "", note: str = "") -> dict:
-    """A new event on a Google calendar, as the owner made it in the panel. Nobody is invited."""
+    """A new event on a calendar of the account (Google, Outlook), as the owner made it in the panel. Nobody is invited."""
     _writable(wid, acc, cal)
     title = title.strip()
     if not title:
         raise ValueError("an event needs a title")
-    args = {"calendar_id": cal, "summary": title, "location": where, "description": note, "send_updates": "none",
-            "create_meeting_room": False, **_times(start, end, "create")}
-    got = _wrote("GOOGLECALENDAR_CREATE_EVENT", acc, args)
-    got = got.get("response_data") if isinstance(got.get("response_data"), dict) else got
+    _span(start, end)
+    got = _wrote(acc, lambda: provider(acc).create(acc, cal, title, start, end, where, note))
     _done(acc, cal)
-    return {"ok": True, "id": str(got.get("id") or "")}
+    return {"ok": True, "id": got}
 
 
 def change(wid: str, acc: str, cal: str, eid: str, fields: dict, notify: bool = False) -> dict:
-    """Move, lengthen or rename one event on Google (one date of a series: only that date). `notify` tells its guests."""
+    """Move, lengthen or rename one event (one date of a series: only that date). `notify` tells its guests (Google;
+    Outlook tells them by itself)."""
     _writable(wid, acc, cal)
-    args: dict = {"calendar_id": cal, "event_id": eid, "send_updates": "all" if notify else "none"}
+    said: dict = {}
     if "title" in fields:
         if not str(fields["title"]).strip():
             raise ValueError("an event needs a title")
-        args["summary"] = str(fields["title"]).strip()
-    for k, g in (("where", "location"), ("note", "description")):
+        said["title"] = str(fields["title"]).strip()
+    for k in ("where", "note"):
         if k in fields:
-            args[g] = str(fields[k])
+            said[k] = str(fields[k])
     if fields.get("start"):
-        args |= _times(fields["start"], fields.get("end") or "", "patch")
-    if len(args) == 3:
+        _span(fields["start"], fields.get("end") or "")
+        said |= {"start": fields["start"], "end": fields.get("end") or ""}
+    if not said:
         raise ValueError("say what changes")
-    _wrote("GOOGLECALENDAR_PATCH_EVENT", acc, args)
+    _wrote(acc, lambda: provider(acc).change(acc, cal, eid, said, notify))
     _done(acc, cal)
     return {"ok": True}
 
 
 def delete(wid: str, acc: str, cal: str, eid: str, notify: bool = False) -> dict:
-    """Delete one event on Google (one date of a series: only that date)."""
+    """Delete one event (one date of a series: only that date)."""
     _writable(wid, acc, cal)
-    _wrote("GOOGLECALENDAR_DELETE_EVENT", acc, {"calendar_id": cal, "event_id": eid, "send_updates": "all" if notify else "none"})
+    _wrote(acc, lambda: provider(acc).delete(acc, cal, eid, notify))
     _done(acc, cal)
     return {"ok": True}
 
@@ -339,12 +528,18 @@ def delete(wid: str, acc: str, cal: str, eid: str, notify: bool = False) -> dict
 # ------------------------------------------------------------------ what a workspace takes
 
 def modes(ws: dict) -> dict:
-    """{account: {calendar: mode}} as the workspace said it. A calendar not said is "all" in Zero, "off" elsewhere."""
+    """{account: {calendar: mode}} as the workspace said it. A calendar not said is "all" in Zero; elsewhere "all" when it
+    is the account's own (its primary calendar: ticking the account says the workspace wants it), else "off"."""
     return {a: dict(c) for a, c in (ws.get("calendars") or {}).items() if isinstance(c, dict)}
 
 
 def mode(ws: dict, acc: str, cal: str) -> str:
-    return modes(ws).get(acc, {}).get(cal) or ("all" if ws["id"] == "zero" else "off")
+    said = modes(ws).get(acc, {}).get(cal)
+    if said:
+        return said
+    if ws["id"] == "zero":
+        return "all"
+    return "all" if any(c["id"] == cal and c.get("primary") for c in held(acc)["calendars"]) else "off"
 
 
 def set_mode(wid: str, acc: str, cal: str, m: str) -> dict:
@@ -488,6 +683,7 @@ def _tasks(wid: str, lo: datetime, hi: datetime) -> list[dict]:
 
 def _google(e: dict, wid: str, colour: str) -> dict:
     return {"kind": "google", "id": e["key"], "workspace": wid, "colour": colour, "by": e.get("by", ""),
+            "service": provider(e["account"]).name,
             **{k: e.get(k, "") for k in ("eid", "uid", "title", "start", "end", "allday", "where", "link", "meet", "declined", "account", "calendar", "cal", "series")},
             "write": _can(e), "guestcount": len(e["guests"]),
             "guests": [g["name"] or g["address"] for g in e["guests"]][:12], "description": e["description"][:600]}

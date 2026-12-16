@@ -389,11 +389,60 @@ def _rank(people: list[dict], q: str) -> list[dict]:
     return [s[3] for s in sorted(scored, key=lambda s: s[:3])]
 
 
+# Webmails and the like: many strangers write from them, so someone in People there says nothing of the others.
+FREE = {
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.fr", "hotmail.co.uk", "live.com", "live.ca",
+    "live.fr", "msn.com", "yahoo.com", "yahoo.fr", "yahoo.ca", "yahoo.co.uk", "ymail.com", "icloud.com", "me.com",
+    "mac.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com", "gmx.de", "gmx.fr", "gmx.net", "web.de",
+    "mail.com", "yandex.com", "yandex.ru", "zoho.com", "fastmail.com", "hey.com", "tutanota.com", "qq.com", "163.com",
+    "orange.fr", "free.fr", "sfr.fr", "laposte.net", "wanadoo.fr", "videotron.ca", "sympatico.ca", "bell.net",
+    "rogers.com", "shaw.ca", "telus.net", "comcast.net", "verizon.net", "att.net", "linkedin.com", "whatsapp.net",
+}
+
+
+def domain(address: str) -> str:
+    """The domain of an email address, lowercased, or ""."""
+    a = (address or "").strip()
+    return a.rsplit("@", 1)[-1].lower() if "@" in a else ""
+
+
+def known_domains() -> set[str]:
+    """The domains someone in People writes from, but webmails' (FREE): mail from them is not from a stranger, and
+    never cold (mailread.py, solicit.py)."""
+    return {d for p in everyone() for e in p.get("emails") or [] if (d := domain(e)) and d not in FREE}
+
+
+def at_domain(d: str) -> list[dict]:
+    """The people with an address at a domain."""
+    d = d.strip().lstrip("@").lower()
+    return [p for p in everyone() if any(domain(e) == d for e in p.get("emails") or [])]
+
+
+def drop_domain(d: str) -> dict:
+    """Take a domain out of People, so its mail is read as a stranger's again: each person whose addresses are all
+    there is removed (as `delete` does), the others keep their other addresses. Returns who went and who stayed."""
+    d = d.strip().lstrip("@").lower()
+    if not d or d in FREE:
+        raise ValueError(f"{d or 'that'} is a webmail: its people are not one organisation")
+    gone, kept = [], []
+    for p in at_domain(d):
+        rest = [e for e in p.get("emails") or [] if domain(e) != d]
+        if rest:
+            update(p["id"], {"emails": rest})
+            kept.append(p["name"])
+        else:
+            delete(p["id"])
+            gone.append(p["name"])
+    return {"domain": d, "removed": gone, "kept": kept}
+
+
 def view(pid: str) -> dict:
     """One person with their timeline, their links in both directions and the merges that can be undone."""
     p, names = get(pid), {x["id"]: x["name"] for x in everyone()}
     who = lambda ids: [{"id": x, "name": names[x]} for x in ids if x in names and x != pid]
+    doms = [d for d in dict.fromkeys(domain(e) for e in p.get("emails") or []) if d and d not in FREE]
     return {**p, **summary(p, _last()),
+            "domains": [{"domain": d, "people": len(at_domain(d))} for d in doms],
             "interactions": [{**i, "with": who(i["people"])} for i in interactions() if pid in i["people"]],
             "relations": [{**r, "name": names.get(r["to"], "")} for r in p["relations"] if r["to"] in names],
             "incoming": [{"id": x["id"], "name": x["name"], "kind": r.get("kind", "")}

@@ -147,17 +147,46 @@ async function render() {
 }
 window.addEventListener('hashchange', () => guard(render));
 
-/* The bar at the bottom: Zero, the threads (with how many wait on the owner), a new thread. */
+/* The strip under the box, on every page: the workspaces as on the desktop's rail (its number in its colour; the one
+   on screen spelled out, a count where threads wait on the owner; a tap lists its threads, Zero's is Home), and at its
+   end the subscription's two allowances as a pair of thin bars, the 5-hour session over the week. A tap on the bars
+   says when each resets. */
 function mTabs() {
-  const r = S.route || {}, n = (M.data?.threads || []).filter(needsYou).length;
-  const home = r.page === 'zero' && !r.arg, chat = r.page === 'chats' || (r.page === 'zero' && !!r.arg) || (r.page === 'thread' && r.wid === 'zero');
-  const on = (p) => (p === 'home' ? home : p === 'zero' ? chat : r.page === p || (p === 'threads' && r.page === 'thread' && r.wid !== 'zero')) ? 'on' : '';
-  const html = `<a class="${on('home')}" href="#/">${M_ICON.home}<span>Home</span></a>
-    <a class="${on('zero')}" href="#/chat">${ICON.msgs}<span>Zero</span></a>
-    <a class="${on('threads')}" href="#/threads">${ICON.list}<span>Threads</span>${n ? `<b class="badge" aria-label="${n} waiting on you">${n}</b>` : ''}</a>
-    <a class="${on('new')}" href="#/new">${M_ICON.plus}<span>New</span></a>`;
-  if ($('#mtabs').dataset.html !== html) { $('#mtabs').innerHTML = html; $('#mtabs').dataset.html = html; }
+  const r = S.route || {}, cur = r.page === 'threads' ? (r.only || '') : r.page === 'new' ? '' : r.wid;
+  const waiting = {};
+  for (const t of M.data?.threads || []) if (needsYou(t)) waiting[t.workspace] = (waiting[t.workspace] || 0) + 1;
+  const chips = (M.data?.workspaces || []).map((w) => { const on = cur === w.id, n = waiting[w.id] || 0;
+    return `<a class="mw${on ? ' on' : ''}" style="--wc:${accent(w.colour)}" href="${w.id === 'zero' ? '#/' : '#/w/' + esc(w.id)}"${on ? ' aria-current="page"' : ''} aria-label="${esc(w.name)}${n ? `, ${n} waiting on you` : ''}"><span class="num">${esc(w.num)}</span>${on ? `<span class="nm">${esc(w.name)}</span>` : ''}${n ? `<b>${n}</b>` : ''}</a>`; }).join('');
+  const all = r.page === 'threads' && !r.only;
+  const html = `<div class="mws"><a class="mw all${all ? ' on' : ''}" href="#/threads" aria-label="All threads"${all ? ' aria-current="page"' : ''}>${ICON.list}</a>${chips}</div>${meters()}`;
+  if ($('#mtabs').dataset.html === html) return;
+  const keep = $('#mtabs .mws')?.scrollLeft || 0;
+  $('#mtabs').innerHTML = html; $('#mtabs').dataset.html = html;
+  const row = $('#mtabs .mws'), on = row.querySelector('.on');
+  row.scrollLeft = keep;
+  if (on) row.scrollLeft = Math.max(0, Math.min(row.scrollLeft, on.offsetLeft - 8), on.offsetLeft + on.offsetWidth + 24 - row.clientWidth);
 }
+const METERS = [['five_hour', '5h', '5-hour session'], ['seven_day', '7d', 'Week']];
+const metered = () => METERS.map(([k, short, name]) => ({ short, name, ...(((S.usage || {}).windows || {})[k] || {}) })).filter((v) => typeof v.used === 'number')
+  .map((v) => ({ ...v, pct: Math.round(Math.min(1, Math.max(0, v.used)) * 100), warn: v.used >= 0.8 }));
+function meters() {
+  const rows = metered();
+  if (!rows.length) return '';
+  return `<button type="button" class="mmeter" data-usage aria-label="${esc(rows.map((v) => `${v.name}: ${v.pct}% used`).join(', '))}">${rows.map((v) =>
+    `<span class="${v.warn ? 'warn' : ''}"><em>${v.short}</em><i><u style="width:${v.pct}%"></u></i><b>${v.pct}%</b></span>`).join('')}</button>`;
+}
+/* The bars tapped: a small card above them, each window with what is used and when it resets. Any tap puts it away. */
+function usageCard() {
+  if ($('#musage')) return $('#musage').remove();
+  const el = document.createElement('div');
+  el.id = 'musage'; el.setAttribute('role', 'status');
+  el.innerHTML = `<div class="on">${esc(S.usage.runtime || 'Subscription')} usage</div>${metered().map((v) =>
+    `<div class="win ${v.warn ? 'warn' : ''}"><div class="top"><span>${v.name}</span><span class="num">${v.pct}%</span></div><i><u style="width:${v.pct}%"></u></i><small>${esc(resetIn(v.resets))}</small></div>`).join('')}
+    <p>Agents wait when a window is full, until it resets.</p>`;
+  $('#mfoot').append(el);
+  setTimeout(() => document.addEventListener('pointerdown', () => el.remove(), { once: true, capture: true }), 0);
+}
+$('#mtabs').addEventListener('click', (e) => { if (e.target.closest('[data-usage]')) usageCard(); });
 const M_ICON = {
   home: '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 11 12 4l8 7v8.5H4z"/></svg>',
   plus: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',

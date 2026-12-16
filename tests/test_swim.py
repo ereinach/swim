@@ -331,7 +331,7 @@ if "stream-json" in args:
         print(json.dumps({"type": "assistant", "uuid": "u%d" % os.getpid(),
                           "message": {"model": "claude-opus-5-5", "usage": usage, "content": [{"type": "text", "text": "Hi."}]}}))
         print(json.dumps({"type": "result", "result": "Hi.", "is_error": False, "session_id": sid,
-                          "modelUsage": {"claude-opus-5-5": {"contextWindow": 200000}}}), flush=True)
+                          "total_cost_usd": 0.05, "modelUsage": {"claude-opus-5-5": {"contextWindow": 200000}}}), flush=True)
         import time; time.sleep(0.5)  # Claude Code guesses the owner's next message after its result
         print(json.dumps({"type": "prompt_suggestion", "suggestion": "Ship it"}), flush=True)
         if os.path.exists(os.path.join(here, "server")):  # the turn left a server: when it stops, Claude Code says so

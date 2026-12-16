@@ -254,13 +254,15 @@ def _norm(label: str) -> str:
 
 def _same(a: list[str], b: list[str]) -> bool:
     """Whether two lists of options offer the same choice: at least half of the smaller one's options are in the
-    other (equal once normalized, or one the other's first words: "Tide" and "Tide (short)"). Two options at least."""
+    other (equal once normalized, or one the other's first words: "Tide" and "Tide (short)"), and two of them at
+    least: one shared word ("Yes" and "Yes, both") is no proof, a yes/no question would match any choice that starts
+    with Yes."""
     a, b = [x for x in map(_norm, a) if x], [x for x in map(_norm, b) if x]
     small, big = (a, b) if len(a) <= len(b) else (b, a)
     if len(small) < 2:
         return False
     hit = sum(any(s == o or o.startswith(s + " ") or s.startswith(o + " ") for o in big) for s in small)
-    return hit * 2 >= len(small)
+    return hit >= 2 and hit * 2 >= len(small)
 
 
 def _choices(extra: dict) -> list[tuple[int, str, int, list[str]]]:
@@ -280,12 +282,13 @@ def _choices(extra: dict) -> list[tuple[int, str, int, list[str]]]:
 def one_card(extra: dict) -> list[dict]:
     """Take out of a reply's blocks (`extra`, changed in place) every card that offers a choice another one already
     offers: the more specific card stays (CHOICES), and of two at one level the first. For a questions block, only the
-    question that repeats goes. No model: labels compared. Gives what was taken out and which card absorbed it, kept
+    question that repeats goes. The questions of one block are never set against each other: the agent wrote them as
+    separate decisions (two yes/no questions are two choices), and a reply keeps one questions block. No model: labels compared. Gives what was taken out and which card absorbed it, kept
     on the message as `merged` so a reader knows the card was there."""
     found, gone = _choices(extra), {}  # (kind, index) of a card taken out: the kind that absorbed it
     for x in sorted(found, key=lambda f: -f[0]):  # the most specific settled first: nothing is absorbed by a card that goes
         for y in found:
-            if x is y or x[1:3] in gone or y[1:3] in gone or not _same(x[3], y[3]):
+            if x is y or x[1] == y[1] == "questions" or x[1:3] in gone or y[1:3] in gone or not _same(x[3], y[3]):
                 continue
             if y[0] > x[0] or (y[0] == x[0] and (y[1], y[2]) < (x[1], x[2])):  # y more specific, or as specific and first
                 gone[x[1:3]] = y[1]

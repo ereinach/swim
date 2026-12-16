@@ -92,6 +92,24 @@ def test_ask_agent_is_a_spoken_message(home):  # noqa: F811
     assert said.startswith(voice.ASK) and said.endswith("run the tests")
 
 
+def test_ask_agent_sends_the_owners_own_words_cleaned_not_the_voice_models(home):  # noqa: F811
+    from swim.server import app
+    t = store.create_thread("zero", "hi")
+    words = (" Euh, alors je je voudrais que tu, hum, regardes la page de prix. Elle fait trop vendeuse, en fait,"
+             " je veux quelque chose de plus calme, mais pas froid.")
+    with TestClient(app) as client:
+        r = client.post(f"/api/ws/zero/threads/{t['id']}/voice/ask", json={"text": "Rends la page de prix plus calme", "said": words}, headers=H).json()
+    m = store.get_thread("zero", t["id"])["messages"][r["sent"] - 1]
+    assert m["text"] == ("Alors je voudrais que tu regardes la page de prix. Elle fait trop vendeuse, en fait, "
+                         "je veux quelque chose de plus calme, mais pas froid.")
+    assert m["brief"] == "Rends la page de prix plus calme"
+    said = agent._said("zero", m)
+    assert "Rends la page de prix plus calme" in said and said.endswith("mais pas froid.")
+    # nothing transcribed: the voice model's words are all there is
+    assert voice.spoken(" ", "Run the tests") == ("Run the tests", "")
+    assert voice.clean(" Um so I want, uh, the the pricing page calmer.") == "So I want the pricing page calmer."
+
+
 def test_news_hands_over_the_replies_after_a_message(home):  # noqa: F811
     t = store.create_thread("zero", "hi")
     store.add_message("zero", t["id"], "Main", "agent", "Done: 12 tests pass.")
@@ -332,7 +350,7 @@ def _gcal(slug, acc, args):
         WROTE.append((slug, acc, args))
         return {"response_data": {"id": "n1"}}
     if slug == "GOOGLECALENDAR_LIST_CALENDARS":
-        own = {"ca_1": "me@work.com", "ca_2": "me@home.com"}[acc]
+        own = {"ca_1": "me@work.com", "ca_2": "me@home.com", "ca_3": "me@work.com"}[acc]
         return {"calendars": [{"id": own, "summary": own, "primary": True, "accessRole": "owner"},
                               {"id": "sam@work.com", "summary": "Sam", "accessRole": "reader"}]}
     if args["calendarId"] == "sam@work.com":
@@ -404,6 +422,17 @@ def test_a_calendar_edit_is_checked_before_it_is_put_to_the_owner(gcal):
     other = store.create_thread("zero", "other")
     plan = voiceapps.calendar_edit("zero", tid, "cancel", next(k for k, e in voiceapps._seen.items() if e["eid"] == "s1"))
     assert voice.heard("zero", other["id"], plan["approval"], plan["word"])["decision"] == "gone"  # another thread's word
+
+
+def test_one_calendar_reached_through_two_accounts_is_one_to_write_on(gcal, monkeypatch):
+    """The same account connected twice: its calendar named is that calendar, not "more than one"."""
+    accounts = composio.public()["accounts"] + [{"id": "ca_3", "app": "googlecalendar", "alias": "", "name": "me@work.com", "status": "ACTIVE"}]
+    monkeypatch.setattr(composio, "public", lambda: {"key": True, "user": "u", "accounts": accounts, "seen": ""})
+    calendars.fetch("ca_3")
+    plan = voiceapps.calendar_edit("zero", gcal["id"], "create", title="Call", start=f"{DAY.isoformat()}T13:00", calendar="work")
+    assert plan["approval"].startswith("cal-")
+    with pytest.raises(ValueError, match="more than one calendar"):  # two calendars named alike stay a question
+        voiceapps.calendar_edit("zero", gcal["id"], "create", title="Call", start=f"{DAY.isoformat()}T13:00", calendar="me")
 
 
 def test_the_voice_finds_and_reads_mail_without_touching_the_mailbox(box):  # noqa: F811

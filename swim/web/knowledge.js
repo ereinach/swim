@@ -70,10 +70,12 @@ async function knowledge() {
     const acts = editing
       ? `${isNew ? '' : '<button id="cancel" data-layer="ctrl" data-key="c">Cancel</button>'}<button class="pill" id="save" data-layer="ctrl" data-key="s">Save</button>`
       : `${mark ? '<button class="pill" id="kopen" title="Open this page in the projector">Open</button>' : ''}<button id="ask" data-layer="ctrl" data-key="h">Edit in a thread</button>${inFolder ? '' : '<button class="adv hard" id="del">Delete</button>'}${isText ? '<button class="pill" id="edit" data-layer="ctrl" data-key="e">Edit</button>' : `<a class="pill" href="${raw}" target="_blank" rel="noopener">Open</a>`}`;
+    /* Markdown is drawn here; any other file as the projector draws its kind (SHOWS, projector.js): a page, a PDF,
+       a table, a spreadsheet, a Word document, an image, a sound… */
+    const viewer = !editing && !(ext === '.md' || inFolder) && SHOWS.find((k) => k.test({ name: shown, title: shown }));
     const body = editing ? '<textarea class="field" id="text" aria-label="Content"></textarea>'
-      : !isText ? (/\.(png|jpe?g|gif|webp|svg)$/.test(ext) ? `<img class="kimg" src="${raw}" alt="${esc(shown)}">` : `<div class="mu">This file is kept as it is. The agent can read it; open it to see it.</div>`)
-      : ext === '.md' || inFolder ? `<div class="msg"><div class="body doc">${md(text) || '<span class="mu">Empty.</span>'}</div></div>`
-      : `<pre class="kpre">${esc(text)}</pre>`;
+      : viewer ? `<div class="kshow ${viewer.name}" id="kshow"></div>`
+      : `<div class="msg"><div class="body doc">${md(text) || '<span class="mu">Empty.</span>'}</div></div>`;
     frame(`<div class="head" style="padding-bottom:0"><button class="kback" data-go="${base()}/knowledge">All files</button>
         ${isNew ? '<input class="field" id="name" aria-label="File name" placeholder="file-name.md or folder/file-name.md" style="flex:1 1 240px">' : `<h2 class="kname" title="${esc(shown)}">${esc(shown)}</h2>`}
         <div class="inline">${acts}</div></div>
@@ -92,6 +94,11 @@ async function knowledge() {
         show(false);
       });
       return;
+    }
+    if (viewer) {
+      const box = $('#kshow');
+      Promise.resolve(viewer.draw(box, { name: shown, title: shown }, raw))
+        .catch((err) => { if (box.isConnected) box.innerHTML = `<div class="pscroll mu">${esc(err.message)}</div>`; });
     }
     if (isText) $('#edit').onclick = () => show(true);
     if (mark) $('#kopen').onclick = () => markOpen(mark);

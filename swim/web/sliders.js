@@ -46,7 +46,7 @@ function slidersHtml(w, zero) {
   const tools = `<div class="slide"><div class="slidehead"><span class="on">Tools</span><span class="mu">what the agent does on this computer without asking</span>
       ${zero ? '' : `<label class="check slidefollow"><input type="checkbox" id="toolsfollow" ${own ? '' : 'checked'}>Same as Zero</label>`}</div>
     ${notches('tools', 'Tools: what the agent does without asking', TOOL_NOTCHES, mode, !zero && !own)}
-    <div class="note">${old ? `It is on an older mode, <b>${esc(modeText(mode))}</b>, which stays until you pick a notch.` : esc(notchSay(TOOL_NOTCHES, mode))} Main still works on its own branch, so the folder changes only when you merge.</div></div>`;
+    <div class="note">${old ? `It is on an older mode, <b>${esc(modeText(mode))}</b>, which stays until you pick a notch.` : esc(notchSay(TOOL_NOTCHES, mode))} Main still works on its own branch, so the folder changes only when you merge.</div>${furtherLine(w, zero, mode)}</div>`;
   if (zero) return `<div class="slides">${tools}</div>`;
   const level = w.h2h || 'off';
   return `<div class="slides two">${tools}
@@ -54,7 +54,16 @@ function slidersHtml(w, zero) {
     ${notches('h2h', 'H2H: what the agent does in your name toward people', H2H_NOTCHES, level)}
     <div class="note" id="h2hsay">${esc(notchSay(H2H_NOTCHES, level))}${level === 'drafts' ? ' Mail only, from now on: nothing that came in before is answered. Each reply prepared is one turn of the agent, six an hour at most.' : ''}</div></div></div>`;
 }
+/* The tools saved as Always accept here that still run without asking where the notch picked would ask first
+   (permissions.further): said under the slider, with the button that sets them back to ask. */
+function furtherLine(w, zero, mode) {
+  const n = toolsFurther(w, zero, mode).length;
+  if (!n) return '';
+  return `<div class="note further" id="toolsfurther">${n === 1 ? '1 tool you allowed in threads still runs' : n + ' tools you allowed in threads still run'} without asking at this level. <button type="button" class="fix" id="askagain">Make them ask again</button></div>`;
+}
 function slidersWire(w, zero, c) {
+  const again = $('#askagain');
+  if (again) again.onclick = () => guard(async () => { await api(`/ws/${zero ? 'zero' : w.id}/tools/ask-again`, 'POST', {}); await c.again(); });
   if (zero) return notchesWire('tools', (v) => guard(async () => { await api('/preferences', 'PUT', { permission_mode: v }); await c.again(); }));
   notchesWire('tools', (v) => c.save({ permission_mode: v }));
   $('#toolsfollow').onchange = (e) => c.save({ permission_mode: e.target.checked ? '' : S.settings.preferences.permission_mode });

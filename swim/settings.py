@@ -44,7 +44,7 @@ from . import auth, store
 KEY_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 RESERVED = {"PATH", "HOME", "SHELL", "USER", "PWD", "MCP_TOOL_TIMEOUT"}
 DEFAULTS = {"permission_mode": "acceptEdits", "model": "", "model_source": "", "quick_keys": "Alt+Space",
-            "runner": "claude"}  # what agents run on: an entry of runners.RUNNERS
+            "runner": "claude", "agent_reserve": 30}  # agent_reserve: % of each window kept for the owner (budget.py)  # what agents run on: an entry of runners.RUNNERS
 # The quick bar's keys, as Electron names them (desktop/quick.js): modifiers, then one key. At least one modifier,
 # but for a function key alone.
 KEYS_RE = re.compile(r"((Command|Control|Alt|Shift|Super)\+){1,4}([A-Z0-9]|F\d{1,2}|Space|Up|Down|Left|Right|Enter|Tab|"
@@ -72,7 +72,8 @@ def preferences() -> dict:
 
 
 def set_preferences(permission_mode: str | None = None, model: str | None = None,
-                    model_source: str | None = None, quick_keys: str | None = None, runner: str | None = None) -> dict:
+                    model_source: str | None = None, quick_keys: str | None = None, runner: str | None = None,
+                    agent_reserve: int | None = None) -> dict:
     with store.lock:
         cfg = store._load_config()
         prefs = {**DEFAULTS, **cfg.get("preferences", {})}
@@ -91,6 +92,10 @@ def set_preferences(permission_mode: str | None = None, model: str | None = None
             if runner not in RUNNERS:
                 raise ValueError("unknown runner")
             prefs["runner"] = runner
+        if agent_reserve is not None:
+            if not 0 <= int(agent_reserve) <= 90:
+                raise ValueError("the reserve is a share of the window, from 0 to 90 %")
+            prefs["agent_reserve"] = int(agent_reserve)
         if quick_keys is not None:
             if not KEYS_RE.fullmatch(quick_keys):
                 raise ValueError("those keys cannot open the quick bar: hold a modifier (⌘, ⌃, ⌥ or ⇧) and press one key")

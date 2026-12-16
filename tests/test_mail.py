@@ -387,6 +387,42 @@ def test_reply_and_forward_send_from_the_mailbox_on_the_owners_click(box):
         assert client.post(f"/api/ws/zero/mail/{ck}/send", json={"do": "reply", "to": ["bob@x.org"]}, headers=agent).status_code == 403
 
 
+def test_a_draft_is_drawn_as_a_draft_and_edited_from_its_conversation(box, monkeypatch):
+    import sys
+
+    from swim import permissions, server
+    html_ = ('<div dir="ltr">Parfait!<div><br></div><div>Je vous laisse m\'envoyer l\'invitation</div></div>'
+             '<div><br clear="all"></div><div class="gmail_signature">Ed<br>CEO</div>'
+             '<div class="gmail_quote">On Mon, Bob wrote:<blockquote>Hi</blockquote></div>')
+    draft = {**gm("d1", "Me <me@work.com>", "Re: our call", hours=0.2, thread="tsent", body="Parfait!", labels=("DRAFT",)),
+             "attachmentList": [], "payload": {"mimeType": "text/html", "body": {"data": b64(html_)}}}
+    monkeypatch.setattr(sys.modules[__name__], "WHOLE", WHOLE + [draft])
+    mail.sync("zero")
+    ck = next(c["key"] for c in mail.inbox("zero") if c["subject"] == "Re: our call")
+    ms = mail.conversation("zero", ck, whole=True)["messages"]
+    d = next(m for m in ms if m.get("draft"))
+    assert d["draft"]["text"] == "Parfait!\n\nJe vous laisse m'envoyer l'invitation"  # no signature, no quote
+    assert not any(m.get("draft") for m in ms if m is not d)
+    assert mail.draft_text({"text": "Yes, Thursday.\n\n-- \nEd\n\nLe lun., Bob a écrit :\n> Hi"}) == "Yes, Thursday."
+
+    went = []
+    monkeypatch.setattr(mailboxes, "_get", lambda acc, url: {"drafts": [{"id": "r9", "message": {"id": "d1"}}]} if "/drafts" in url else {})
+    monkeypatch.setattr(mailboxes, "_proxy", lambda acc, method, url, raw, kind: went.append((method, url, raw)) or {})
+    monkeypatch.setattr(mailboxes, "_json", lambda acc, method, url, body=None: went.append((method, url, body)) or {})
+    with TestClient(server.app) as client:
+        agent = {**H, "X-Swim-Agent": permissions.badge("zero", "t1")}
+        body = {"mk": d["key"], "to": ["bob@x.org"], "cc": [], "text": "Parfait, jeudi."}
+        assert client.post(f"/api/ws/zero/mail/{ck}/redraft", json=body, headers=agent).status_code == 403
+        assert client.post(f"/api/ws/zero/mail/{ck}/redraft", json=body, headers=H).json() == {"sent": False, "saved": True}
+        method, url, raw = went[-1]
+        assert method == "PUT" and url.endswith("/drafts/r9?uploadType=multipart")
+        assert b'"threadId": "tsent"' in raw and b"Parfait, jeudi." in raw and b"Subject: Re: our call" in raw
+        client.post(f"/api/ws/zero/mail/{ck}/redraft", json={**body, "send": True}, headers=H)
+        assert went[-1] == ("POST", f"{mailboxes.GMAIL}/drafts/send", {"id": "r9"})
+        r = client.post(f"/api/ws/zero/mail/{ck}/redraft", json={**body, "mk": ms[0]["key"]}, headers=H)  # not a draft
+        assert r.status_code == 400
+
+
 def test_gmail_tabs_make_the_panels(box, monkeypatch):
     import sys
     here = sys.modules[__name__]
@@ -462,9 +498,9 @@ def test_the_rail_never_waits_for_the_inbox(box, monkeypatch):
     import time
     monkeypatch.setattr(sys.modules[__name__], "MAIL", [gm("1", "Ada <ada@client.com>", "Contract", labels=("INBOX", "UNREAD"))])
     mail.sync("zero")
-    from swim import mailprio  # the rail counts the pressing panels: Zero sorted it there
+    from swim import mailprio  # the rail counts the pressing panels: the owner put it there
     ck = mail.inbox("zero")[0]
-    store.write_json(mailprio._path("zero"), {"items": {ck["key"]: {"cat": "urgent", "sig": mailprio._sig(ck), "by": "step"}}})
+    store.write_json(mailprio._path("zero"), {"items": {ck["key"]: {"cat": "urgent", "sig": mailprio._sig(ck), "by": "you"}}})
     mail._ROWS.clear()
     assert mail.unread_count("zero", wait=False) == 0  # not made yet: made in the background
     for _ in range(100):

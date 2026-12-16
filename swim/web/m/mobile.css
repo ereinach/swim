@@ -28,7 +28,6 @@ body.mobile {
 body[data-page="threads"] #mcompose, body[data-page="chats"] #mcompose { display: none; }
 body[data-home="1"] #saytalk { display: none; }
 /* In a thread the keyboard needs the room: the tabs step aside. */
-body[data-page="thread"] #mtabs { display: none; }
 .mqueue { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .mqueue li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcompose { padding: 8px 10px; }
@@ -40,14 +39,44 @@ body[data-page="thread"] #mtabs { display: none; }
 .msend { background: var(--fill); color: var(--onfill); }
 .msend:hover { color: var(--onfill); }
 .msend:disabled { opacity: .5; }
+#saysend.msend svg { display: block; }   /* dock.css hides it for the desktop's wide Send */
 .voiceslot { display: contents; }
-#mtabs { display: none; /* no bottom icons on the phone */  justify-content: space-around; padding: 0 8px; }
-#mtabs a { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 3px; color: var(--mu); font-size: 11px; }
-#mtabs a.on { color: var(--fg); }
-#mtabs a.on svg { color: var(--ac); }
-#mtabs svg { width: 20px; height: 20px; }
-#mtabs .badge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
-  background: var(--fill); color: var(--onfill); font: 500 11px/17px 'IBM Plex Sans', sans-serif; text-align: center; }
+
+/* ---- the strip under the box: the workspaces as the rail's chips, then the two usage bars (mTabs) */
+#mfoot { position: relative; }
+#mtabs { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px 2px 8px; }
+#mtabs:empty { display: none; }
+#mtabs .mws { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); padding-right: 14px; }
+#mtabs .mws::-webkit-scrollbar { display: none; }
+.mw { position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 7px; height: 30px; min-width: 36px; padding: 0 9px; justify-content: center;
+  border-radius: 9px; color: var(--wc, var(--mu)); white-space: nowrap; }
+.mw .num { font: 500 12px 'IBM Plex Mono', monospace; opacity: .75; }
+.mw .nm { max-width: 120px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; }
+.mw.all svg { width: 17px; height: 17px; }
+.mw.on { background: color-mix(in srgb, var(--wc, var(--fg)) 11%, transparent); color: var(--wc, var(--fg)); }
+.mw.on .num { opacity: 1; }
+.mw:active { background: var(--tint); }
+.mw b { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--wc); color: var(--bg);
+  font: 600 10px/15px 'IBM Plex Sans', sans-serif; text-align: center; font-variant-numeric: tabular-nums; }
+/* elsewhere than on screen, threads waiting are a dot beside the number */
+.mw:not(.on) b { min-width: 0; width: 5px; height: 5px; padding: 0; margin-left: -4px; align-self: flex-start; margin-top: 7px; font-size: 0; }
+.mw:not(.on):has(b) .num { opacity: 1; }
+.mmeter { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 5px; height: 40px; min-height: 0; padding: 0; color: var(--mu); }
+.mmeter span { display: grid; grid-template-columns: 15px 56px 27px; align-items: center; gap: 6px; font-size: 10px; line-height: 1; }
+.mmeter em { font-style: normal; text-align: left; font-family: 'IBM Plex Mono', monospace; }
+.mmeter b { font-weight: 500; text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
+.mmeter i, #musage i { display: block; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.mmeter u, #musage u { display: block; height: 100%; border-radius: 2px; background: var(--fg); }
+.mmeter .warn u, #musage .warn u { background: var(--adv); }
+.mmeter .warn b, #musage .warn .num { color: var(--adv); }
+#musage { position: absolute; z-index: var(--z-pop); right: 10px; bottom: calc(100% - 44px + 50px); width: 230px; padding: 14px 16px 12px; border-radius: 14px;
+  background: var(--bg); box-shadow: 0 0 0 .5px var(--line), 0 10px 34px rgb(0 0 0 / .18); font-size: 13px; color: var(--soft); display: flex; flex-direction: column; gap: 10px; }
+#musage .on { font-weight: 500; color: var(--fg); }
+#musage .top { display: flex; justify-content: space-between; color: var(--fg); }
+#musage i { height: 4px; margin: 5px 0 4px; }
+#musage small { font-size: 11.5px; color: var(--mu); }
+#musage p { margin: 0; font-size: 12px; color: var(--mu); }
 
 /* ---- lists */
 .mseg { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; margin: 0 -16px; padding: 10px 16px; background: var(--bg); }

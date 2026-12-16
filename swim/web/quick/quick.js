@@ -97,6 +97,7 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
 /* The bar opens: the conversation closed less than five minutes ago comes back, else the box is empty. */
 async function opened() {
   Q.open = true;
+  api('/codes/watch', 'POST').catch(() => {});   /* signing in somewhere? a code shows at the top of Swim within seconds (codes.py) */
   const got = await api(QBASE + '/open', 'POST');
   Q.t = got.thread; S.thread = Q.t; S.last = '';
   await thread(true);

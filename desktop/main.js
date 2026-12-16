@@ -101,7 +101,7 @@ function detach() {
   const left = shown ? view : null;
   if (view && shown && view.at && !view.at.isDestroyed()) { annotate.stop(view.webContents); view.at.contentView.removeChildView(view); view.at = null; }
   shown = false;
-  if (left) left.left = Date.now();   /* out of view from now: frozen, then unloaded, after a while (rest.js) */
+  if (left) left.left = Date.now();   /* out of view from now: unloaded after a while (rest.js) */
   if (left) setTimeout(() => afloat(left), 800);   /* not for a blink: the page often hides and shows the pane at once */
 }
 /* A meeting that left the screen floats in a small window of its own (mini.js); closed, Swim shows it again. */
@@ -126,41 +126,17 @@ function afloat(v) {
 function same(a, b) {
   try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname.replace(/\/$/, '') === y.pathname.replace(/\/$/, ''); } catch { return false; }
 }
-/* Panes at rest (rest.js). A pane out of view is frozen after a while: its page stops running and keeps everything, by
-   Chromium's own page lifecycle, asked through the pane's debugger (Page.setWebLifecycleState), which stays attached
-   while it is frozen. What is asked of one pane is done in turn (`v.turn`), so a page shown while its freeze is on its
-   way is woken after it, never left frozen on screen. A page that cannot be frozen (its console open) just stays live. */
-/* SWIM_REST, for trying it: other delays than rest.js's, as JSON ({"freeze": ms, "unload": ms, "most": n, "least": ms, "every": ms}). */
+/* Panes at rest (rest.js): a pane out of view a long while is unloaded. Never frozen through the debugger: Chromium's
+   freeze (Page.setWebLifecycleState) also marks the page hidden, which its "active" never undoes, so a pane frozen once
+   came back on screen as a still picture that took no click nor wheel. */
+/* SWIM_REST, for trying it: other delays than rest.js's, as JSON ({"unload": ms, "most": n, "least": ms, "every": ms}). */
 const TUNE = (() => { try { return JSON.parse(process.env.SWIM_REST || '{}') || {}; } catch { return {}; } })();
 const rested = new Map();   /* place -> what its unloaded pane was: { entries, index, url } (rest.remember) */
-const inTurn = (v, fn) => { v.turn = (v.turn || Promise.resolve()).then(fn).catch(() => {}); return v.turn; };
 const busy = (v) => {
   const wc = v.webContents;
   return mini.holds(v) || mini.meeting(wc.getURL()) || wc.isCurrentlyAudible() || wc.isDevToolsOpened() || wc.isLoading()
     || Date.now() - (v.driven || 0) < rest.DRIVEN;
 };
-const lifecycle = async (wc, state) => {
-  if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
-  await wc.debugger.sendCommand('Page.setWebLifecycleState', { state });
-};
-function freeze(v) {
-  return inTurn(v, async () => {
-    if (v.frozen || !alive(v) || (v === view && shown) || busy(v)) return;
-    try { await lifecycle(v.webContents, 'frozen'); v.frozen = true; }
-    catch { try { v.webContents.debugger.detach(); } catch { /* never attached */ } }
-  });
-}
-/* Shown again, or an agent acts in it: the page carries on where it stopped. */
-function wake(v) {
-  return inTurn(v, async () => {
-    if (!v.frozen) return;
-    v.frozen = false;
-    if (!alive(v)) return;
-    /* it could not be told to carry on (its debugger refused): loaded again, so the owner never faces a page that stands still */
-    try { await lifecycle(v.webContents, 'active'); } catch { if (alive(v)) v.webContents.reload(); }
-    try { v.webContents.debugger.detach(); } catch { /* detached already */ }
-  });
-}
 /* Unloaded: the page is closed and its memory given back. Its history is kept, each page with its scroll and its
    form values as Chromium keeps them, and loaded again when the place next asks for its pane (pane). */
 function unload(place, v) {
@@ -173,13 +149,11 @@ function unload(place, v) {
   forget(v);
   v.webContents.close();
 }
-/* Every half minute: which panes to freeze, which to unload (rest.plan). */
+/* Every half minute: which panes to unload (rest.plan). */
 function settle() {
   const now = Date.now();
-  const list = [...views].filter(([, v]) => alive(v)).map(([place, v]) => ({ place, left: v === view && shown ? 0 : v.left || now, busy: busy(v), frozen: !!v.frozen }));
-  const todo = rest.plan(list, now, TUNE);
-  for (const place of todo.unload) unload(place, views.get(place));
-  for (const place of todo.freeze) freeze(views.get(place));
+  const list = [...views].filter(([, v]) => alive(v)).map(([place, v]) => ({ place, left: v === view && shown ? 0 : v.left || now, busy: busy(v) }));
+  for (const place of rest.plan(list, now, TUNE).unload) unload(place, views.get(place));
 }
 function back(place) {
   const fresh = !win;
@@ -419,7 +393,6 @@ on('show', (rect, url, wid, tid, tab) => {
   mini.sink(view);   /* a meeting floating: back in the projector */
   if (!shown) { h.contentView.addChildView(view); view.at = h; shown = true; }
   view.left = 0;
-  wake(view);   /* frozen while out of view (rest.js): it carries on */
   place(rect);
   if (url && !same(through(address(url), HOME), view.restoring || view.webContents.getURL())) go(url);   /* the page it shows already: not loaded again (a meeting would be left) */
   view.push();
@@ -576,13 +549,13 @@ async function start() {
     pane: (wid, tid) => {
       const place = tid ? panes.key(wid, tid) : last.get(wid) || wid, v = pane(place);
       last.set(wid, place);
-      if (tid) v.driven = Date.now();   /* an agent at work in it: not frozen nor unloaded meanwhile (rest.js) */
-      return { place, v, ready: wake(v) };
+      if (tid) v.driven = Date.now();   /* an agent at work in it: not unloaded meanwhile (rest.js) */
+      return { place, v };
     },
     show: (place, url) => { const w = pilot.shower(place, spots()); if (w) w.webContents.send('browser:want', url, 'pilot'); return !!w; },   /* shown, never loaded again: the pilot loads it */
     save: (png) => { const dir = path.join(app.getPath('temp'), 'swim-shots'); fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `page-${Date.now()}.png`); fs.writeFileSync(file, png); return file; } });
-  setInterval(settle, TUNE.every || 30 * 1000);   /* panes out of view: frozen, then unloaded (rest.js) */
+  setInterval(settle, TUNE.every || 30 * 1000);   /* panes out of view: unloaded after a while (rest.js) */
   if (process.env.SWIM_SHOT) proof(process.env.SWIM_SHOT);
 }
 

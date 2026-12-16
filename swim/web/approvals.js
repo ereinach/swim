@@ -30,13 +30,37 @@ document.addEventListener('click', (e) => {
   });
 });
 const PREF = { allow: 'Always accept', ask: 'Ask every time', deny: 'Never accept' };
+/* What one tool does at the Tools slider's notch `mode`, and where its value comes from: the slider itself, Settings
+   ("Same as everywhere") or saved for this workspace (an answer in a thread, or picked here). `levels` is the server's
+   table of what each notch lets through by itself (permissions.LEVELS: level, folder, judge, ask); `own` the
+   workspace's preferences, `g` the global ones (the same in Zero). `further`: an Always accept of the workspace's own
+   that lets through what the notch would ask first. */
+function toolSays(n, own, g, mode, levels, zero) {
+  const L = levels || {}, at = L[mode] || L.default || { tools: {}, else: 'ask' };
+  const lv = (at.tools || {})[n] || at.else || 'ask', name = (typeof MODE !== 'undefined' && MODE[mode] ? MODE[mode][0] : mode) || 'this level';
+  const pref = own[n] || g[n] || '';
+  const from = own[n] ? (zero ? 'Settings' : 'saved here') : g[n] ? 'Settings' : 'slider';
+  const where = from === 'saved here' ? 'saved for this workspace' : from === 'Settings' ? 'same as everywhere' : 'from the slider';
+  if (pref === 'deny') return { from, lv, further: false, text: `Never accept · ${where}` };
+  if (lv === 'level') return { from: pref ? from : 'slider', lv, further: false, text: `Accepted by ${name}: it runs without asking at this level` };
+  if (pref === 'allow') return { from, lv, further: from !== 'Settings' || !!zero, flagged: true, text: `Always accept · goes further than ${name} · ${where}` };
+  const by = { folder: `${name} runs it inside the thread's folder and asks you elsewhere`, judge: `${name}'s judge passes routine calls and asks you for the rest`, ask: `${name} asks you every time` }[lv];
+  return { from, lv, further: false, text: `${by} · ${where}` };
+}
+/* The workspace's own Always accept that go further than its notch: "Make them ask again" sets them back to ask. */
+function toolsFurther(w, zero, mode) {
+  const g = S.tools.global || {}, own = zero ? g : (w.tools || {});
+  return Object.keys(own).filter((n) => toolSays(n, own, g, mode, S.tools.levels, zero).further);
+}
 /* One line per tool. With a workspace: its own preference, or the global one. Without: the global preferences. */
 function toolPrefs(w) {
   const g = S.tools.global || {}, own = w ? (w.tools || {}) : g;
+  const mode = (w && w.permission_mode) || S.settings.preferences.permission_mode;
   const names = [...new Set([...(S.tools.known || []), ...Object.keys(own)])];
-  return `<div>${names.map((n) => `<div class="line"><span class="on">${esc(n)}</span><span style="overflow:visible;flex-grow:2"><select class="field" data-tool="${esc(n)}" aria-label="${esc(n)}">
+  return `<div>${names.map((n) => { const say = toolSays(n, own, g, mode, S.tools.levels, !w);
+    return `<div class="line"><span class="on">${esc(n)}</span><span class="mu toolsay ${say.flagged ? 'further' : ''}" data-from="${esc(say.from)}">${esc(say.text)}</span><span style="overflow:visible;flex-grow:2"><select class="field" data-tool="${esc(n)}" aria-label="${esc(n)}">
     ${w ? `<option value="">Same as everywhere: ${PREF[g[n] || 'ask'].toLowerCase()}</option>` : ''}
-    ${Object.keys(PREF).map((p) => `<option value="${p}" ${(own[n] || (w ? '' : 'ask')) === p ? 'selected' : ''}>${PREF[p]}</option>`).join('')}</select></span></div>`).join('')}</div>`;
+    ${Object.keys(PREF).map((p) => `<option value="${p}" ${(own[n] || (w ? '' : 'ask')) === p ? 'selected' : ''}>${PREF[p]}</option>`).join('')}</select></span></div>`; }).join('')}</div>`;
 }
 document.addEventListener('change', (e) => {
   const s = e.target.closest('select[data-tool]');

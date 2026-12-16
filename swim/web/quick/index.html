@@ -17,10 +17,13 @@
 <link rel="stylesheet" href="/sources.css">
 <link rel="stylesheet" href="/consulted.css">
 <link rel="stylesheet" href="/voice.css">
+<link rel="stylesheet" href="/codes.css">
 <link rel="stylesheet" href="/quick/quick.css">
 </head>
 <body class="quick">
 <div class="qbar" id="qbar">
+  <!-- a verification code just sent to a mailbox, copied in a click (codes.js) -->
+  <div id="codes" role="region" aria-label="Verification codes" aria-live="polite"></div>
   <form class="qask" id="qask">
     <span class="qface" id="qface" aria-hidden="true"></span>
     <div class="qmain">
@@ -70,6 +73,7 @@
 <script src="/attachments.js"></script>
 <script src="/pulse.js"></script>
 <script src="/voice.js"></script>
+<script src="/codes.js"></script>
 <script src="/quick/quick.js"></script>
 </body>
 </html>

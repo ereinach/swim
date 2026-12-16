@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, guardian, h2h, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
+from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, guardian, h2h, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -457,6 +457,9 @@ def can(wid: str, feature: str) -> bool:
         return True
 
 
+NO_HOOKS = ("a specialist reaches apps and connections only where Swim checks each call it makes, so that it writes to "
+            "people only in conversations the Inbox let in; {runner} gives Swim no way to check them. Work from Swim's own "
+            "panels (Inbox, People, Knowledge, Backlog), or ask the owner to run this workspace on Claude Code.")
 ONLY_CLAUDE = "{what} needs Claude Code, and this workspace's agents run on Codex (Preferences → Agents)."
 
 
@@ -509,6 +512,12 @@ def start(wid: str, tid: str, port: int) -> dict:
         pending = [t["messages"][i] for i in sent]
         if not pending:
             return t
+        low = budget.holds(t, pending)
+        if low:  # a specialist's own turn waits while the owner's share of the subscription is all that is left
+            t["reserve"] = {"window": budget.window_name(low), "since": store.now()}
+            store.save_thread(t)
+            return t
+        t.pop("reserve", None)
         ws = store.workspace(wid)
         eff = settings.effective(ws)  # global settings, fine-tuned by the workspace
         name = "claude" if t.get("fix") else settings.runner(ws)  # a fix of Swim is Claude Code's: Opus or Fable only
@@ -572,6 +581,8 @@ def start(wid: str, tid: str, port: int) -> dict:
             except OSError:  # the agent still reads them from their files
                 lib = None
         servers = dict(eff["mcp"])  # the workspace's connections
+        if aid and "hooks" not in runner.FEATURES:  # a specialist's sends are checked by the hook alone (gate.writes)
+            servers, apps = {}, {"session": None, "server": None, "error": NO_HOOKS.format(runner=runner.NAME)}
         if apps["server"]:  # and its apps: the thread's Composio session
             if composio.SERVER in servers:  # a connection of that name keeps working, under another
                 servers[composio.SERVER + "_connection"] = servers.pop(composio.SERVER)
@@ -605,7 +616,7 @@ def start(wid: str, tid: str, port: int) -> dict:
             "mcp_file": str(mcp) if mcp else "", "servers": servers,
             "never": [*permissions.denied(ws), "AskUserQuestion"],  # questions come in a questions block, which the thread shows
             "model": model, "fallback": reports.fix_fallback(model) if t.get("fix") else "", "effort": t.get("effort") if t.get("effort") in EFFORTS else "", "title": t["title"],
-            "risky": risky, "did": habits.listens(wid, "command.run", aid),
+            "risky": risky, "did": habits.listens(wid, "command.run", aid), "specialist": aid,
             "fast": any("fast" in m.get("commands", []) for m in pending),
             "session": t.get("session_id") or (t["forked"]["session"] if t.get("forked") and "fork" in runner.FEATURES else ""),
             "at": (t.get("session_id") and again and again.get("at")) or (not t.get("session_id") and (t.get("forked") or {}).get("at")) or "",
@@ -615,7 +626,7 @@ def start(wid: str, tid: str, port: int) -> dict:
             proc = subprocess.Popen(confine.wrap(cmd, f"{wid}/{tid}"), cwd=cwd, stdin=fin, stdout=fout, stderr=ferr,
                                     start_new_session=True,
                                     env={**_env(eff, port, wid, tid, (t.get("context") or {}).get("window")), **more_env,
-                                         "SWIM_DIRS": os.pathsep.join(dirs),
+                                         "SWIM_DIRS": os.pathsep.join(dirs), "SWIM_SPECIALIST": aid,
                                          "SWIM_RISKY": risky})  # set every time: never inherited
         for m in pending:
             m.pop("pending")
@@ -704,7 +715,7 @@ def _said(wid: str, m: dict, cwd: Path | None = None) -> str:
         asked.append(quick.ASK_KEEP)
     if m.get("voice"):  # said out loud in a voice session (voice.py)
         from . import voice
-        asked.append(voice.ASK)
+        asked.append(voice.ask(m))
     if m.get("who") in (FROM_ZERO, "Main in Zero") and wid != "zero":
         asked.append("(From Swim: this message was written by Zero's agent, the owner's general workspace, on the owner's behalf.)")
     if asked:
@@ -1074,6 +1085,10 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
                     break
                 time.sleep(0.4)
         if result is not None:
+            try:
+                budget.spent(wid, store.get_thread(wid, tid).get("agent_id") or "", result.get("total_cost_usd"))
+            except Exception as exc:  # what it cost is a measure, never a reason to lose the reply
+                print(f"The cost of a run was not written down: {exc}", file=sys.stderr)
             window = ((result.get("modelUsage") or {}).get(ctx.get("model")) or {}).get("contextWindow")
             if window and ctx:
                 store.update_thread(wid, tid, context={**ctx, "window": window})

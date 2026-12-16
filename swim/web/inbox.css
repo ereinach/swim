@@ -2,6 +2,12 @@
 .section { padding-bottom: 32px; }
 .section > .label { padding: 0 14px 10px; font-size: 12px; letter-spacing: .02em; color: var(--mu); }
 .section.hot > .label { color: var(--ac); font-weight: 500; }
+/* Alerts: a machine's urgent mail, folded under "For you" (inboxRows). */
+.section.alerts > summary.label { cursor: pointer; list-style: none; }
+.section.alerts > summary.label::-webkit-details-marker { display: none; }
+.section.alerts > summary.label::before { content: '▸ '; }
+.section.alerts[open] > summary.label::before { content: '▾ '; }
+.section.alerts:not([open]) { padding-bottom: 20px; }
 .row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: 10px; text-align: left; color: var(--mu); }
 .row:hover { background: var(--tint); color: var(--mu); }
 .section.hot .row { background: var(--tint); }

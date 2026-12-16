@@ -42,3 +42,7 @@ body.quick { margin: 0; padding: 0; }
 .qmain .files .file button { color: var(--mu); padding: 0 2px; }
 #qattach { font-size: 20px; line-height: 1; }
 .qbar.dropping { outline: 2px dashed var(--ac); outline-offset: -4px; }
+/* a verification code (codes.js): in the bar's flow, above the box, so the window grows to hold it */
+.quick #codes { position: static; transform: none; width: auto; padding: 8px 8px 0; }
+.quick #codes:empty { display: none; }
+.quick .cdcard { box-shadow: none; }

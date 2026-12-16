@@ -76,6 +76,20 @@ def test_a_workspace_takes_nothing_until_it_says_so_then_whole_or_by_rule(cal):
         calendars.set_mode("zero", "ca_1", "primary@x", "rules")  # Zero shows calendars whole
 
 
+def test_the_accounts_own_calendar_is_taken_whole_until_said_otherwise(cal, monkeypatch):
+    real = calendars.held
+    def held(acc):
+        h = real(acc)
+        return {**h, "calendars": [{**c, "primary": c["id"] == "primary@x"} for c in h["calendars"]]}
+    monkeypatch.setattr(calendars, "held", held)
+    ws = store.workspace(cal)
+    assert calendars.mode(ws, "ca_1", "primary@x") == "all"  # its own calendar: on as soon as the account is ticked
+    assert calendars.mode(ws, "ca_1", "shared#holiday") == "off"  # a shared one waits to be asked for
+    assert sorted(i["title"] for i in calendars.week(cal)["items"] if i["kind"] == "google") == ["Acme weekly", "Dentist"]
+    calendars.set_mode(cal, "ca_1", "primary@x", "off")
+    assert not [i for i in calendars.week(cal)["items"] if i["kind"] == "google"]
+
+
 def test_zero_shows_every_calendar_once_in_the_colour_of_the_workspace_that_takes_it(cal):
     calendars.set_mode(cal, "ca_1", "primary@x", "all")
     items = [i for i in calendars.week("zero")["items"] if i["kind"] == "google"]
@@ -187,3 +201,88 @@ def test_a_calendar_google_does_not_answer_for_shows_its_copy_and_says_so(cal, m
     calendars._live.clear()
     got = calendars.week(cal)
     assert "Acme weekly" in [i["title"] for i in got["items"]] and got["stale"] == ["@work · Work"]
+
+
+GRAPH_CALLS = []
+
+
+def graph(acc, method, url, body=None):
+    """Microsoft Graph as Composio's proxy answers it, for an Outlook account."""
+    GRAPH_CALLS.append((method, url, body))
+    if method != "GET":
+        return {"id": "ms-new"} if url.endswith("/events") else {}
+    if "/calendars?" in url:
+        return {"value": [{"id": "AQ-main", "name": "Calendar", "hexColor": "", "isDefaultCalendar": True, "canEdit": True,
+                           "owner": {"name": "Me", "address": "Me@Corp.com"}},
+                          {"id": "AQ-birthdays", "name": "Birthdays", "isDefaultCalendar": False, "canEdit": False,
+                           "owner": {"address": "me@corp.com"}}]}
+    if "AQ-birthdays" in url:
+        return {"value": []}
+    day = (MON + timedelta(days=1)).isoformat()
+    if "skiptoken" not in url:
+        return {"value": [
+            {"id": "m1", "iCalUId": "m1@ms", "subject": "Board review", "isAllDay": False,
+             "start": {"dateTime": f"{day}T15:00:00.0000000", "timeZone": "UTC"}, "end": {"dateTime": f"{day}T16:00:00.0000000", "timeZone": "UTC"},
+             "attendees": [{"type": "required", "emailAddress": {"name": "Me", "address": "me@corp.com"}},
+                           {"type": "required", "emailAddress": {"name": "Ann", "address": "ann@corp.com"}},
+                           {"type": "resource", "emailAddress": {"name": "Room 4", "address": "room4@corp.com"}}],
+             "organizer": {"emailAddress": {"name": "Ann", "address": "ann@corp.com"}}, "responseStatus": {"response": "accepted"},
+             "onlineMeeting": {"joinUrl": "https://teams.microsoft.com/l/meetup-join/x"}, "webLink": "https://outlook.office365.com/x",
+             "isReminderOn": True, "reminderMinutesBeforeStart": 15, "bodyPreview": "Agenda"},
+            {"id": "m2", "subject": "Gone", "isCancelled": True, "start": {"dateTime": f"{day}T09:00:00", "timeZone": "UTC"}}],
+            "@odata.nextLink": url + "&$skiptoken=2"}
+    return {"value": [{"id": "m3", "subject": "Offsite", "isAllDay": True, "start": {"dateTime": f"{day}T00:00:00.0000000", "timeZone": "UTC"},
+                       "end": {"dateTime": f"{(MON + timedelta(days=3)).isoformat()}T00:00:00.0000000", "timeZone": "UTC"}}]}
+
+
+@pytest.fixture
+def ms(cal, monkeypatch):
+    monkeypatch.setattr(calendars, "_graph", graph)
+    accounts = composio.public()["accounts"] + [{"id": "ca_3", "app": "outlook", "alias": "", "name": "", "status": "ACTIVE"}]
+    monkeypatch.setattr(composio, "public", lambda: {"key": True, "user": "u", "accounts": accounts, "seen": ""})
+    monkeypatch.setattr(composio, "scope", lambda ws: {"googlecalendar": ["ca_1"], "outlook": ["ca_3"]} if ws["id"] == cal else {})
+    GRAPH_CALLS.clear()
+    calendars.fetch("ca_3")
+    return cal
+
+
+def test_outlook_calendars_are_read_beside_googles_and_its_own_is_taken_whole(ms):
+    h = calendars.held("ca_3")
+    assert [(c["name"], c["primary"], c["write"], c["address"]) for c in h["calendars"]] == [
+        ("Calendar", True, True, "me@corp.com"), ("Birthdays", False, False, "me@corp.com")]
+    assert "me@corp.com" in calendars.mine()
+    assert sorted(e["title"] for e in h["events"]) == ["Board review", "Offsite"]  # cancelled left out, the next page read
+    b = next(e for e in h["events"] if e["title"] == "Board review")
+    want = datetime.combine(MON + timedelta(days=1), datetime.min.time()).replace(hour=15, tzinfo=__import__("datetime").timezone.utc)
+    assert b["start"] == want.astimezone().strftime("%Y-%m-%dT%H:%M")  # UTC, shown in this computer's zone
+    assert [g["address"] for g in b["guests"]] == ["ann@corp.com"]  # not the owner, not the room
+    assert b["invited"] and b["me"] == "me@corp.com" and b["reminders"] == [15] and b["meet"].startswith("https://teams.microsoft.com")
+    off = next(e for e in h["events"] if e["title"] == "Offsite")
+    assert off["allday"] and off["start"] == (MON + timedelta(days=1)).isoformat()
+    ws = store.workspace(ms)
+    assert calendars.accounts(ws) == ["ca_1", "ca_3"] and calendars.label("ca_3") == "Outlook"
+    assert calendars.mode(ws, "ca_3", "AQ-main") == "all" and calendars.mode(ws, "ca_3", "AQ-birthdays") == "off"
+    items = [i for i in calendars.week(ms)["items"] if i["kind"] == "google"]
+    board = next(i for i in items if i["title"] == "Board review")
+    assert board["service"] == "Outlook" and board["write"] and "Offsite" in [i["title"] for i in items]
+
+
+def test_outlook_writes_go_to_microsoft_graph(ms, monkeypatch):
+    monkeypatch.setattr(calendars, "refresh", lambda accs, force=False: False)
+    day = (MON + timedelta(days=4)).isoformat()
+    GRAPH_CALLS.clear()
+    assert calendars.create(ms, "ca_3", "AQ-main", "Lunch", f"{day}T12:00", f"{day}T13:00")["id"] == "ms-new"
+    method, url, body = GRAPH_CALLS[-1]
+    assert method == "POST" and url.endswith("/calendars/AQ-main/events") and body["subject"] == "Lunch"
+    assert body["start"]["timeZone"] == "UTC" and not body["isAllDay"]
+    assert datetime.fromisoformat(body["start"]["dateTime"] + "+00:00") == datetime.fromisoformat(f"{day}T12:00").astimezone()
+    calendars.change(ms, "ca_3", "AQ-main", "m1", {"title": "Board", "start": day, "end": day})
+    method, url, body = GRAPH_CALLS[-1]
+    assert method == "PATCH" and url.endswith("/events/m1") and body["subject"] == "Board" and body["isAllDay"]
+    assert body["end"]["dateTime"] == f"{(MON + timedelta(days=5)).isoformat()}T00:00:00"  # a whole day ends at the midnight after
+    calendars.delete(ms, "ca_3", "AQ-main", "m1")
+    assert GRAPH_CALLS[-1][:2] == ("DELETE", calendars.GRAPH + "/events/m1")
+    calendars.delete(ms, "ca_3", "AQ-main", "m1", notify=True)
+    assert GRAPH_CALLS[-1][:2] == ("POST", calendars.GRAPH + "/events/m1/cancel")  # its guests told
+    with pytest.raises(ValueError, match="Outlook lets you see it"):
+        calendars.create(ms, "ca_3", "AQ-birthdays", "x", day)

@@ -1,7 +1,7 @@
 /* Mail: the workspace's mailboxes in its Inbox, opt-in only (mail.py). An email shows when its sender is in
    People, when it replies to the owner, or when an IN filter lets it in. A conversation opens like a thread.
    What was read on the mailbox shows as read; archiving a conversation archives it on the mailbox too.
-   Zero places mail between workspaces and keeps the rules it learns without asking (mailrules.js shows them).
+   Zero reads each new mail once and places it between workspaces by the mail manifest (mailread.py).
    Zero is the other way round: it shows all the mail no other workspace shows, and Filter out on a conversation
    has a step propose an OUT filter, with what else it would hide; the owner keeps it, or comments to refine it.
    Loaded before core.js, whose helpers ($, esc, api, go, guard, when, base, ws, Life) it uses when it draws. */
@@ -34,7 +34,7 @@ function mailRowButton(c) {
   return `<button class="row mailrow ${c.unread ? 'unread' : ''}" data-go="${c.draft ? `${base()}/t/${esc(c.draft)}` : `${base()}/m/${esc(c.key)}`}" title="${esc(c.draft ? 'A reply is ready: open its thread' : mailWhy(c.why) + (c.prio ? ` · ${c.prio}` : ''))}">
     <span class="from"><span class="mark">${mailIcon(c)}</span><span class="nm">${esc(c.from)}</span>${c.count > 1 ? `<span class="msgb"><span class="cond">${c.count}</span></span>` : ''}</span>
     <span class="text">${readyTag(c.draft)}<span class="title">${esc(c.subject)}</span><span class="preview">${esc(c.snippet)}</span></span>
-    <span class="cond">${c.focus ? esc(c.focus) : c.attachments ? 'Attachment' : ''}</span><span class="time cond">${when(c.date)}</span></button>`;
+    <span class="cond">${c.also ? `${c.also + 1} like it` : c.focus ? esc(c.focus) : c.attachments ? 'Attachment' : ''}</span><span class="time cond">${when(c.date)}</span></button>`;
 }
 
 /* The line at the top of the Inbox: when mail was last fetched. */
@@ -146,14 +146,54 @@ function mailFaces(root) {
    Gmail shows the earlier messages of a conversation, it is one line: who, the start of the body and when. */
 function mailMessage(m, last, open = true) {
   const to = (m.to || []).map(mailWho).join(', '), cc = (m.cc || []).map(mailWho).join(', ');
-  return `<div class="msg agent mailmsg ${last ? 'last' : ''} ${open ? 'open' : ''}" data-mk="${esc(m.key || '')}">
+  if (m.draft) open = true;   /* a draft is never folded: it is the owner's to finish */
+  return `<div class="msg agent mailmsg ${m.draft ? 'isdraft' : ''} ${last ? 'last' : ''} ${open ? 'open' : ''}" data-mk="${esc(m.key || '')}">
     <div class="who mailtop-line">${mailFace(m.from)}<div class="mailwho">
-      <div class="mailname"><b>${m.me ? 'me' : mailWho(m.from)}</b><span class="mailsnip mu">${esc(m.snippet || '')}</span><span class="mu maildate">${when(m.date, true)}</span></div>
+      <div class="mailname"><b>${m.me ? 'me' : mailWho(m.from)}</b>${m.draft ? '<span class="maildrafttag">Draft</span>' : ''}<span class="mailsnip mu">${esc(m.snippet || '')}</span><span class="mu maildate">${when(m.date, true)}</span></div>
       <div class="mailhead mu">${to ? `To ${to}` : ''}${cc ? `<br>Cc ${cc}` : ''}</div></div></div>
     <div class="mailfold">
-    <div class="body ${m.html ? 'mailhtml' : 'mailtext'}">${m.html ? '' : mailLinks(m.body || m.text || m.snippet)}</div>
+    ${m.draft ? mailDraftMsg(m) : `<div class="body ${m.html ? 'mailhtml' : 'mailtext'}">${m.html ? '' : mailLinks(m.body || m.text || m.snippet)}</div>`}
     ${(m.attachments || []).length ? `<div class="mailatts">${m.attachments.map((a) => `<span class="cmd" title="${esc(a.type)}">${esc(a.name)}</span>`).join('')}</div>` : ''}
     ${m.url ? `<div><a href="${esc(m.url)}" target="_blank" rel="noopener">Open in ${mailService(m)}</a></div>` : ''}</div></div>`;
+}
+
+/* A draft in the mailbox, not sent: never drawn as a mail that went. Its text in italics, lighter, and one click on it
+   edits it in place (to, cc, the text): Save draft writes it back to the mailbox's drafts, Send sends it from there
+   (mail.redraft). The quote and the signature are left out of the text, and the mailbox adds its signature again. A
+   draft with files is edited in the mailbox, so they stay on it. */
+function mailDraftMsg(m) {
+  const text = (m.draft.text || '').trim(), files = (m.files || []).length || (m.attachments || []).length;
+  const addrs = (xs) => (xs || []).map((x) => x.address).join(', ');
+  return `<div class="maildraftview" ${files ? '' : 'role="button" tabindex="0" title="Click to edit the draft"'}>
+      <div class="body mailtext">${text ? esc(text) : '<span class="mu">Empty draft</span>'}</div>
+      <div class="mu maildrafthint">${files ? 'Not sent. It has files: edit it in the mailbox.' : 'Not sent. Click to edit.'}</div></div>
+    ${files ? '' : `<form class="mailform maildraftform" hidden><input name="to" placeholder="To" aria-label="To" value="${esc(addrs(m.to))}">
+      <input name="cc" placeholder="Cc" aria-label="Cc" value="${esc(addrs(m.cc))}">
+      <textarea name="text" rows="6" placeholder="Write here" aria-label="Draft">${esc(text)}</textarea>
+      <div class="inline"><button class="pill" type="submit">Send</button><button type="button" data-save>Save draft</button>
+        <button type="button" data-cancel>Cancel</button><span class="mu mailerr"></span></div></form>`}`;
+}
+function mailDraftEdit(c) {
+  document.querySelectorAll('#main .mailmsg.isdraft').forEach((el) => {
+    const view = el.querySelector('.maildraftview'), form = el.querySelector('.maildraftform');
+    if (!form) return;
+    const open = () => { view.hidden = true; form.hidden = false; form.text.focus(); };
+    view.onclick = open;
+    view.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    form.querySelector('[data-cancel]').onclick = () => { form.hidden = true; view.hidden = false; };
+    const split = (v) => v.split(/[,;]/).map((a) => a.trim()).filter(Boolean);
+    const put = (send) => guard(async () => {
+      const err = form.querySelector('.mailerr'), btns = form.querySelectorAll('button');
+      btns.forEach((b) => { b.disabled = true; }); err.textContent = send ? 'Sending…' : 'Saving…';
+      try {
+        await api(`/ws/${S.route.wid}/mail/${encodeURIComponent(c.key)}/redraft`, 'POST',
+          { mk: el.dataset.mk, to: split(form.to.value), cc: split(form.cc.value), text: form.text.value, send });
+        await mail(true);
+      } catch (x) { err.textContent = x.message; } finally { btns.forEach((b) => { b.disabled = false; }); }
+    });
+    form.onsubmit = (e) => { e.preventDefault(); put(true); };
+    form.querySelector('[data-save]').onclick = () => put(false);
+  });
 }
 
 /* A conversation as Gmail shows it: oldest at the top, the last at the bottom, open; the others folded to one line.
@@ -298,9 +338,9 @@ function mailDraftWire(c, last) {
 /* Why a conversation is where it is, and Fix in one click (routing.py, chats.py). In the page's head, a chip names the
    workspaces it shows in, with a filter icon; a click opens a modal: what placed it (a rule: its conditions, who made it,
    a link to edit it; the sort's step with its reason; a contact; the owner), then one chip per workspace that reads the
-   account, on where it shows: a click puts it there or takes it out, at once. The owner's word wins, and for mail Zero
-   revises the rule behind it (mailrules.py). A question the sort asks lights the chip. */
-const MAIL_PLACED_WHY = { contact: 'someone in it is linked to this workspace', reply: 'you wrote in it', 'placed:you': 'you placed it', 'placed:step': 'the sort placed it', rest: 'no project took it' };
+   account, on where it shows: a click puts it there or takes it out, at once. The owner's word wins, and for mail it is
+   a lesson in the mail manifest (mailread.py). A question the sort asks lights the chip. */
+const MAIL_PLACED_WHY = { contact: 'someone in it is linked to this workspace', reply: 'you wrote in it', 'placed:you': 'you placed it', 'placed:step': 'Zero placed it', rest: 'no project took it' };
 function mailShownWhy(x, p) {
   if (x.rule) return `rule: ${ruleWords(x.rule)}${x.rule.by && x.rule.by !== 'you' ? ` <span class="mu">(made by ${esc(x.rule.by)})</span>` : ''} · <a href="${settingsTab('mail')}" class="mu">Edit rules</a>`;
   if (x.why === 'placed:step' && p.why) return `the sort placed it: ${esc(p.why)}`;
@@ -455,6 +495,7 @@ async function mail(fresh) {
   mailAllShow(root);
   floatWatch($('#tbar'), $('#mailsubj'));
   if (c.session) mailDraftWire(c, last); else mailReplyWire(c);
+  mailDraftEdit(c);
   $('#mailwhere')?.addEventListener('click', () => mailPlacedOpen(c));
   $('#mailprio')?.addEventListener('click', () => mailPrioOpen(c));
   if ($('#mailwheremodal')) mailPlacedOpen(c);   /* open while a chip in it was clicked: drawn again with what changed */

@@ -201,6 +201,13 @@ class Gmail:
         return _paged(page)
 
     @staticmethod
+    def recent(account: str, since: datetime, most: int = 10) -> list[dict]:
+        """The last few messages received since then, one call, no files: a quick look for a code (codes.py)."""
+        data = _run("GMAIL_FETCH_EMAILS", account, {"query": f"after:{int(since.timestamp())} -in:sent -in:chats",
+                                                    "max_results": most, "verbose": True, "include_payload": False})
+        return [Gmail.read(account, m) for m in _list(data, "messages")]
+
+    @staticmethod
     def sent(account: str, since: datetime) -> list[str]:
         data = _run("GMAIL_FETCH_EMAILS", account, {"query": f"in:sent after:{int(since.timestamp())}",
                                                     "max_results": 500, "ids_only": True})
@@ -345,6 +352,42 @@ class Gmail:
         or left in the drafts through Gmail's upload address, which takes it as it is. A `reply` (the conversation's last
         message) goes into its conversation: its Message-ID answered (In-Reply-To, References), its subject kept, and
         the thread named beside the message (Gmail's multipart upload), as Gmail asks to thread one."""
+        raw = Gmail._raw(account, m, reply)
+        where = f"{GMAIL_UP}/{'drafts' if draft else 'messages/send'}"
+        if not reply:
+            _proxy(account, "POST", f"{where}?uploadType=media", raw, "message/rfc822")
+            return
+        Gmail._upload(account, "POST", f"{where}?uploadType=multipart", {'message': {"threadId": reply["thread"]}} if draft
+                      else {"threadId": reply["thread"]}, raw)
+
+    @staticmethod
+    def _upload(account: str, method: str, url: str, meta: dict, raw: bytes) -> None:
+        """Gmail's multipart upload: its JSON (the thread named) beside the whole message."""
+        cut = "swim" + secrets.token_hex(12)
+        body = (f"--{cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+                f"{json.dumps(meta)}\r\n--{cut}\r\nContent-Type: message/rfc822\r\n\r\n").encode() \
+            + raw + f"\r\n--{cut}--".encode()
+        _proxy(account, method, url, body, f"multipart/related; boundary={cut}")
+
+    @staticmethod
+    def redraft(account: str, d: dict, m: dict, send: bool, reply: dict | None = None) -> None:
+        """The owner's draft `d` (a message of the conversation Gmail labels DRAFT) written again with `m` (to, cc,
+        body): left in the drafts, or sent. Its quote is left out and the mailbox's signature added again, as Gmail's
+        own tools write a reply."""
+        drafts = _get(account, f"{GMAIL}/drafts?maxResults=500").get("drafts") or []
+        did = next((str(x.get("id")) for x in drafts if str((x.get("message") or {}).get("id")) == d["id"]), "")
+        if not did:
+            raise Error("This draft is no longer in Gmail's drafts: it was sent or deleted there.")
+        raw = Gmail._raw(account, {"bcc": [], "images": {}, "attached": [], "subject": d.get("subject", ""), **m}, reply)
+        Gmail._upload(account, "PUT", f"{GMAIL_UP}/drafts/{did}?uploadType=multipart",
+                      {"id": did, "message": {"threadId": d["thread"]}}, raw)
+        if send:
+            _json(account, "POST", f"{GMAIL}/drafts/send", {"id": did})
+
+    @staticmethod
+    def _raw(account: str, m: dict, reply: dict | None) -> bytes:
+        """The whole message (mime.py), from the mailbox's default address with its signature; a `reply` answers its
+        Message-ID and keeps its subject."""
         sender, signature = Gmail.sender(account)
         subject, heads = m["subject"], {}
         if reply:
@@ -359,16 +402,7 @@ class Gmail:
         if len(raw) > MIME_MAX:
             raise Error(f"With its files this email weighs {len(raw) // (1024 * 1024)} MB, more than the 25 MB a mailbox "
                         "takes: leave out a file, or share it by a link.")
-        where = f"{GMAIL_UP}/{'drafts' if draft else 'messages/send'}"
-        if not reply:
-            _proxy(account, "POST", f"{where}?uploadType=media", raw, "message/rfc822")
-            return
-        meta = {"threadId": reply["thread"]}
-        cut = "swim" + secrets.token_hex(12)
-        body = (f"--{cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
-                f"{json.dumps({'message': meta} if draft else meta)}\r\n--{cut}\r\nContent-Type: message/rfc822\r\n\r\n").encode() \
-            + raw + f"\r\n--{cut}--".encode()
-        _proxy(account, "POST", f"{where}?uploadType=multipart", body, f"multipart/related; boundary={cut}")
+        return raw
 
     @staticmethod
     def forward(account: str, m: dict, to: list[str], cc: list[str], text: str) -> None:
@@ -413,6 +447,13 @@ class Outlook:
                 **({"page_token": token} if token else {})})
             return [Outlook.read(account, m) for m in _list(data, "value", "messages")], data.get("next_page_token") or ""
         return _paged(page)
+
+    @staticmethod
+    def recent(account: str, since: datetime, most: int = 10) -> list[dict]:
+        """The last few messages received since then, one call: a quick look for a code (codes.py)."""
+        data = _run("OUTLOOK_LIST_MESSAGES", account, {
+            "folder": "inbox", "top": most, "received_date_time_ge": since.astimezone(timezone.utc).isoformat(timespec="seconds")})
+        return [Outlook.read(account, m) for m in _list(data, "value", "messages")]
 
     @staticmethod
     def sent(account: str, since: datetime) -> list[str]:
@@ -585,6 +626,16 @@ class Outlook:
                 start = end + 1
 
     @staticmethod
+    def redraft(account: str, d: dict, m: dict, send: bool, reply: dict | None = None) -> None:
+        """The owner's draft `d` written again with `m` (to, cc, body, as plain text), left in the drafts or sent.
+        Not tried on a live account yet."""
+        who = lambda xs: [{"emailAddress": {"address": a}} for a in xs]
+        _json(account, "PATCH", f"{GRAPH}/messages/{d['id']}", {"toRecipients": who(m["to"]), "ccRecipients": who(m["cc"]),
+                                                                 "body": {"contentType": "Text", "content": m["body"]}})
+        if send:
+            _json(account, "POST", f"{GRAPH}/messages/{d['id']}/send")
+
+    @staticmethod
     def forward(account: str, m: dict, to: list[str], cc: list[str], text: str) -> None:
         _run("OUTLOOK_FORWARD_MESSAGE", account, {"message_id": m["id"], "to_recipients": to + cc, "comment": text})
 
@@ -603,7 +654,8 @@ class Outlook:
                 "to": [addr(x) for x in m.get("toRecipients") or []], "cc": [addr(x) for x in m.get("ccRecipients") or []],
                 "subject": str(m.get("subject") or ""), "date": _when(m.get("receivedDateTime") or m.get("sentDateTime")),
                 "snippet": str(m.get("bodyPreview") or body[:200]), "body": body[:BODY],
-                "labels": [str(x) for x in m.get("categories") or []] + (["OUTLOOK_OTHER"] if str(m.get("inferenceClassification") or "").lower() == "other" else []),
+                "labels": [str(x) for x in m.get("categories") or []] + (["OUTLOOK_OTHER"] if str(m.get("inferenceClassification") or "").lower() == "other" else [])
+                + (["DRAFT"] if m.get("isDraft") else []),
                 "list": heads.get("list-id", ""), "read": bool(m.get("isRead")),
                 "unsubscribe": heads.get("list-unsubscribe", ""), "one_click": _one_click(heads),
                 "attachments": [{"name": "attachments", "type": ""}] if m.get("hasAttachments") else [],
