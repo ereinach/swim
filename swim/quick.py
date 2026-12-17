@@ -104,6 +104,28 @@ def close(tid: str, done: bool = False) -> dict:
     return store.update_thread(WID, tid, quick={**t["quick"], "closed": at.isoformat(timespec="seconds")})
 
 
+RECENT = 5  # how many past conversations the bar lists under its box
+
+
+def recent(most: int = RECENT) -> list[dict]:
+    """The bar's last conversations, newest first, the one it holds now left out: those archived by themselves (taken
+    up again in the bar, `resume`) and those kept (now Zero's threads, opened in the main window)."""
+    held = current()
+    out = [t for t in store.thread_heads(WID)
+           if (t.get("quick") or t.get("kept")) and t.get("count") and not (held and t["id"] == held["id"])]
+    out.sort(key=lambda t: t["updated"], reverse=True)
+    return [{"id": t["id"], "title": t["title"], "updated": t["updated"], "kept": not t.get("quick"),
+             "archived": bool(t["archived"])} for t in out[:most]]
+
+
+def resume(tid: str) -> dict:
+    """A past conversation of the bar taken up again in it: the one held now is put away, this one is open again."""
+    t = get(tid)
+    for old in [x for x in store.list_threads(WID) if x.get("quick") and not x["archived"] and x["id"] != tid]:
+        close(old["id"], done=True)  # one conversation in the bar at a time
+    return store.update_thread(WID, tid, archived=False, quick={**t["quick"], "opened": store.now(), "closed": None})
+
+
 def stay(tid: str) -> dict:
     """Kept: the conversation becomes a thread of Zero, in its list."""
     get(tid)

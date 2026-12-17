@@ -497,6 +497,30 @@ def _apps(wid: str, tid: str) -> dict:
     return out
 
 
+def start_soon(wid: str, tid: str, port: int) -> None:
+    """`start` in the background, for a route that answers the page at once. Two starts at once are safe: the second finds
+    the run under the lock and does nothing. What `start` raises becomes the thread's error, as it would have on the page."""
+    def run():
+        try:
+            start(wid, tid, port)
+        except Exception as exc:
+            try:
+                with store.lock:
+                    t = store.get_thread(wid, tid)
+                    for m in t["messages"]:
+                        m.pop("pending", None)
+                    store.save_thread(t)
+                _finish(wid, tid, f"**Swim could not start the agent:** {exc}", needs_you=True, why="error")
+            except Exception:
+                pass
+    if not BACKGROUND and "PYTEST_CURRENT_TEST" in os.environ:  # tests read the run right after the route answers
+        return run()
+    threading.Thread(target=run, daemon=True, name=f"start-{tid}").start()
+
+
+BACKGROUND = False  # a test sets it to start in the background as Swim does
+
+
 def start(wid: str, tid: str, port: int) -> dict:
     """Send the thread's pending owner messages to the agent. No-op if it is already working."""
     apps = _apps(wid, tid)

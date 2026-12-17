@@ -23,8 +23,17 @@ def where(path: str) -> Path:
 
 
 def places() -> list[dict]:
-    home = Path.home()
-    return [{"name": "Home", "path": str(home)}] + [{"name": n, "path": str(home / n)} for n in PLACES if (home / n).is_dir()]
+    """Home and the usual folders under it. "code" and "Code" are one folder on a disk that ignores case (the Mac's): once."""
+    home, seen, out = Path.home(), set(), [{"name": "Home", "path": str(Path.home())}]
+    for n in PLACES:
+        try:
+            st = (home / n).stat()
+        except OSError:
+            continue
+        if (home / n).is_dir() and (st.st_dev, st.st_ino) not in seen:
+            seen.add((st.st_dev, st.st_ino))
+            out.append({"name": n, "path": str(home / n)})
+    return out
 
 
 def listing(path: str = "", hidden: bool = False) -> dict:

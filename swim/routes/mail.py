@@ -1,10 +1,12 @@
 """Mail in the Inbox."""
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import focus, h2h, mail, mailprio
+from .. import focus, h2h, mail, mailprio, office
 from .common import fast
 
 router = APIRouter()
@@ -85,6 +87,23 @@ def mail_file(wid: str, mk: str, n: int):
     """An image a message shows inline (`cid:`), fetched from the mailbox once."""
     data, kind = mail.file(wid, mk, n)
     return Response(data, media_type=kind, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/api/ws/{wid}/mail/attachment/{mk}/{n}")
+def mail_attachment(wid: str, mk: str, n: int, view: bool = False):
+    """A file attached to a message, fetched from the mailbox once, for its preview and the projector. Sandboxed as a
+    projection is (threads.projection): a page in a mail runs nothing in Swim's origin; a PDF reader needs none.
+    `view`: a spreadsheet or a Word document, read as data (office.py)."""
+    try:
+        path, kind, name = mail.attachment(wid, mk, n)
+    except KeyError:
+        raise HTTPException(404, "no such attachment") from None
+    if view:
+        return office.view(path)
+    pdf = kind == "application/pdf" or path.suffix == ".pdf"
+    return Response(path.read_bytes(), media_type=kind, headers={
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(name)}", "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=86400", **({} if pdf else {"Content-Security-Policy": "sandbox"})})
 
 
 @router.get("/api/ws/{wid}/mail/{ck}")

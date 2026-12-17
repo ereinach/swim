@@ -34,7 +34,7 @@ function alertTell(a) {
   AL.told.add(alertKey(a));
   localStorage.setItem('alerted', JSON.stringify([...AL.told].slice(-200)));
   if (Notification.permission !== 'granted') return;
-  const n = new Notification(a.title, { body: [alertWhen(a.start), a.note].filter(Boolean).join(' · '), tag: alertKey(a) });
+  const n = new Notification(a.title, { body: [alertWhen(a.start), a.note].filter(Boolean).join(' · '), tag: alertKey(a), silent: muted() });
   n.onclick = () => { window.focus(); if (a.thread) go(`#/w/${a.workspace}/t/${a.thread}`); n.close(); };
 }
 

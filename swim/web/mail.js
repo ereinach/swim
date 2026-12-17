@@ -153,8 +153,38 @@ function mailMessage(m, last, open = true) {
       <div class="mailhead mu">${to ? `To ${to}` : ''}${cc ? `<br>Cc ${cc}` : ''}</div></div></div>
     <div class="mailfold">
     ${m.draft ? mailDraftMsg(m) : `<div class="body ${m.html ? 'mailhtml' : 'mailtext'}">${m.html ? '' : mailLinks(m.body || m.text || m.snippet)}</div>`}
-    ${(m.attachments || []).length ? `<div class="mailatts">${m.attachments.map((a) => `<span class="cmd" title="${esc(a.type)}">${esc(a.name)}</span>`).join('')}</div>` : ''}
+    ${mailAtts(m)}
     ${m.url ? `<div><a href="${esc(m.url)}" target="_blank" rel="noopener">Open in ${mailService(m)}</a></div>` : ''}</div></div>`;
+}
+
+/* A message's attachments, each a preview: an image as itself, a PDF as its first page, the rest as a card with its kind.
+   A click opens it in the projector (`mailAttOpen`). Only a message held whole has its `files` (Gmail): the others'
+   are named, not fetched. */
+function mailAttSrc(m, n) { return `/api/ws/${encodeURIComponent(S.route.wid)}/mail/attachment/${encodeURIComponent(m.key)}/${n}`; }
+function mailAtts(m) {
+  const files = m.key ? m.files || [] : [], list = files.length ? files : m.attachments || [];
+  if (!list.length) return '';
+  return `<div class="mailatts">${list.map((a, n) => {
+    const ext = (a.name.match(/\.([^.]+)$/)?.[1] || '').toLowerCase(), type = (a.type || '').toLowerCase();
+    if (!files.length) return `<span class="mailatt off" title="${esc(a.type || a.name)}"><span class="mailattpic"><b>${esc(ext.toUpperCase() || 'FILE')}</b></span><span class="nm">${esc(a.name)}</span></span>`;
+    const src = mailAttSrc(m, n);
+    const pic = /^image\/(png|jpe?g|gif|webp|avif)$/.test(type) || /^(png|jpe?g|gif|webp|avif)$/.test(ext) ? `<img src="${src}" alt="" loading="lazy">`
+      : type === 'application/pdf' || ext === 'pdf' ? `<iframe src="${src}#toolbar=0&navpanes=0&scrollbar=0&view=FitH" loading="lazy" tabindex="-1" title="${esc(a.name)}"></iframe>`
+      : `<b>${esc(ext.toUpperCase() || 'FILE')}</b>`;
+    return `<button type="button" class="mailatt" data-mailatt="${n}" title="Open ${esc(a.name)} in the projector"><span class="mailattpic">${pic}</span><span class="nm">${esc(a.name)}</span>${a.size ? `<small class="mu">${fileSize(a.size)}</small>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+/* An attachment opened in the projector: a tab of the place on screen, kept in this browser as a file opened from a
+   link is (files.js), drawn from Swim's address for it (`src`). */
+function mailAttOpen(m, n) {
+  const f = (m.files || [])[n];
+  if (!f) return;
+  const { wid, tid } = fileCtx(), all = fileTabsAll(), k = `${wid}/${tid}`, id = `f:mail:${m.key}/${n}`;
+  let p = (all[k] || []).find((x) => x.id === id);
+  if (!p) { p = { id, title: f.name, name: f.name, size: f.size || 0, src: mailAttSrc(m, n) }; all[k] = [...(all[k] || []), p]; }
+  fileTabsSave();
+  B.drawn = '';
+  openProjection(p);
 }
 
 /* A draft in the mailbox, not sent: never drawn as a mail that went. Its text in italics, lighter, and one click on it
@@ -501,6 +531,8 @@ async function mail(fresh) {
   if ($('#mailwheremodal')) mailPlacedOpen(c);   /* open while a chip in it was clicked: drawn again with what changed */
   if ($('#mailoutbtn')) $('#mailoutbtn').onclick = () => mailOut($('#mailout'), c.key, () => go(base()));
   $('#main .conv').addEventListener('click', (e) => {
+    const att = e.target.closest('[data-mailatt]');
+    if (att) { const m = c.messages.find((x) => x.key === att.closest('[data-mk]')?.dataset.mk); if (m) mailAttOpen(m, +att.dataset.mailatt); return; }
     if (e.target.closest('[data-mailall]')) mailAll(root);
     else if (e.target.closest('[data-mailfwd]')) $('#main [data-reply=forward]')?.click();
     else if (e.target.closest('[data-mailarch]')) $('#mailarchive').click();

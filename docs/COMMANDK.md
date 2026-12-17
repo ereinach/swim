@@ -11,8 +11,13 @@ One box, opened from anywhere on the computer, where the owner asks Zero.
   Esc or a click elsewhere put it away. Other keys are picked in Settings → General → Quick bar (`quick_keys` in the
   preferences; the desktop app takes them at once and says when another app holds them). Meanwhile the menu bar's
   "Ask Zero" opens it.
-- It starts in **text**. The mic button, or **⌘N** while it is open, talks instead (`docs/VOICE.md`), in the same
-  conversation. While the owner talks, a click elsewhere leaves the bar on screen.
+- It starts in **text**. The mic button, **⌘N** while it is open, or **Space** in the empty box talks instead
+  (`docs/VOICE.md`), in the same conversation. While the owner talks, a click elsewhere leaves the bar on screen.
+- **Recent**: under the empty box, the bar's last five conversations (`quick.recent`). One archived by itself is taken
+  up again in the bar (`quick.resume`); one kept is a thread of Zero, opened in the main window.
+- **Size**: the window fits what the bar holds, up to the bottom of the screen. The grip on its bottom edge resizes it
+  (its right corner the width too); that size is kept (the desktop app's `quick.json`), a double click on the grip lets
+  it fit again.
 - It talks with **Zero's Main**, with Zero's powers: it sees every workspace (the briefing, their threads, knowledge
   and history). It works out which workspace the owner means; when it cannot tell and it matters, it asks one short
   question ("Swim or Client X?") and never acts on a guess.

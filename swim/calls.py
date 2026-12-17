@@ -18,6 +18,7 @@ adds pointers to its passages to the project's index and replies with an actions
 the owner applies with clicks. Nothing copies what the call says: everything points to its turns (sources.py). Each project touched costs a turn.
 
     Zero's .swim/runs/calls/seen.json     when each account was last read, the calls waiting to settle,
+                                            a backfill asked for (`since`, `backfill`),
                                             and the calls taken (with their thread), kept 30 days
 
 Under `runs/`, so never committed. DSPy is imported only when a call is polished.
@@ -67,15 +68,37 @@ class Granola:
 
     @staticmethod
     def list(account: str, since: datetime, until: datetime) -> list[dict]:
-        data = composio.execute("GRANOLA_MCP_LIST_MEETINGS", account, {
-            "time_range": "custom", "custom_start": since.date().isoformat(), "custom_end": until.date().isoformat()})
-        text = _text(data)
-        out = []
-        for mid in dict.fromkeys(m.lower() for m in UUID.findall(text)):
-            line = next((l for l in text.splitlines() if mid in l.lower()), "")
-            title = re.search(r'title="([^"]+)"|"title":\s*"([^"]+)"', line)
-            out.append({"id": mid, "title": next(filter(None, title.groups()), "") if title else ""})
-        return out
+        """search_meetings with no keywords browses by date (list_meetings is deprecated), a page at a time."""
+        args, out = {"from_date": since.date().isoformat(), "to_date": until.date().isoformat(), "limit": 100}, []
+        for _ in range(20):
+            text = _text(composio.execute("GRANOLA_MCP_SEARCH_MEETINGS", account, args))
+            out += Granola.meetings(text)
+            more = re.search(r'<pagination[^>]*has_more="true"[^>]*next_cursor="([^"]+)"', text) or \
+                re.search(r'<pagination[^>]*next_cursor="([^"]+)"[^>]*has_more="true"', text)
+            if not more:
+                break
+            args = {**args, "cursor": html.unescape(more.group(1))}
+        return list({m["id"]: m for m in out}.values())
+
+    @staticmethod
+    def meetings(text: str) -> list[dict]:
+        """The meetings a listing names: Granola's `<meeting id="not_…" title="…">` tags, or the UUIDs it gave before.
+        A recording that `<duplicate_recordings>` names as another of a meeting listed is left out: one call, one thread.
+        Tags read but no ID: the format changed again, said rather than taken for an empty list."""
+        listed, _, dups = text.partition("<duplicate_recordings")
+        others = {o.lower() for ids in re.findall(r'other_ids="([^"]*)"', dups) for o in re.split(r"[\s,]+", ids) if o}
+        out = {}
+        for m in re.finditer(r'<meeting\s+id="([^"]+)"([^>]*)>', listed):
+            title, at = re.search(r'title="([^"]*)"', m.group(2)), re.search(r'meeting_at="([^"]{10})', m.group(2))
+            out.setdefault(m.group(1).lower(), (html.unescape(title.group(1)) if title else "", at.group(1) if at else ""))
+        if not out:
+            for mid in dict.fromkeys(u.lower() for u in UUID.findall(listed)):
+                line = next((l for l in listed.splitlines() if mid in l.lower()), "")
+                title = re.search(r'title="([^"]+)"|"title":\s*"([^"]+)"', line)
+                out[mid] = (next(filter(None, title.groups()), "") if title else "", "")
+        if not out and "<meeting " in listed:
+            raise ValueError("Granola listed meetings, but Swim could read no meeting ID in them: its format changed.")
+        return [{"id": i, "title": t, "date": d} for i, (t, d) in out.items() if i not in others]
 
     @staticmethod
     def get(account: str, mid: str) -> dict:
@@ -128,8 +151,9 @@ def _save(data: dict) -> None:
     store.write_json(_path(), data)
 
 
-def key(account: str, cid: str) -> str:
-    return hashlib.sha1(f"{account}\n{cid}".encode()).hexdigest()[:16]
+def key(cid: str) -> str:
+    """A call by its recorder's ID alone: two accounts on one Granola list the same meetings, taken once."""
+    return hashlib.sha1(cid.encode()).hexdigest()[:16]
 
 
 def _sign(call: dict) -> str:
@@ -353,13 +377,18 @@ def look(port: int, now: datetime | None = None) -> list[str]:
     from . import agent
     now = now or datetime.now().astimezone()
     mine, seen = accounts(), _seen()
+    since = now - timedelta(days=BACK)
+    if seen.get("since"):  # a backfill asked for (`backfill`): further back until all it found is taken
+        since = min(since, datetime.fromisoformat(seen["since"]).astimezone())
     opened: list[str] = []
+    done: set[str] = set()  # read by an account in this look: another account listing it waits for the next
     for acc, app in mine.items():
         rec = PROVIDERS[app]
-        for item in health.watch(acc, app, lambda: rec.list(acc, now - timedelta(days=BACK), now)):
-            k = key(acc, item["id"])
-            if k in seen["taken"]:
+        for item in health.watch(acc, app, lambda: rec.list(acc, since, now)):
+            k = key(item["id"])
+            if k in seen["taken"] or k in done:
                 continue
+            done.add(k)
             call = rec.get(acc, item["id"])
             call["title"] = call["title"] or item.get("title", "")
             sign, was = _sign(call), seen["waiting"].get(k)
@@ -399,9 +428,34 @@ def look(port: int, now: datetime | None = None) -> list[str]:
     seen["taken"] = {k: v for k, v in seen["taken"].items() if v["at"] >= old}
     seen["waiting"] = {k: v for k, v in seen["waiting"].items() if v["at"] >= (now - timedelta(days=BACK + 1)).isoformat()}
     seen["accounts"] = {a: v for a, v in seen["accounts"].items() if a in mine}
+    if seen.get("since") and not seen["waiting"]:
+        seen.pop("since")
     seen["error"] = ""
     _save(seen)
     return opened
+
+
+def backfill(day: str) -> dict:
+    """Have the next looks list the calls since `day` (YYYY-MM-DD) too, for calls missed while the recorder could not
+    be read; they settle and open their threads as usual. A call already taken under the key used before (by account,
+    its old ID) is known by its title and day (taken that day or the next) and marked taken, so it does not open twice.
+    Lifted once nothing waits."""
+    now = datetime.now().astimezone()
+    with store.lock:
+        seen = _seen()
+        was = {(html.unescape(v.get("title", "")), v["at"][:10]) for v in seen["taken"].values()}
+        known = 0
+        for acc, app in accounts().items():
+            for item in PROVIDERS[app].list(acc, datetime.fromisoformat(day).astimezone(), now):
+                k, d = key(item["id"]), item.get("date", "")
+                after = (datetime.fromisoformat(d) + timedelta(days=1)).date().isoformat() if d else ""
+                if k not in seen["taken"] and d and ((item["title"], d) in was or (item["title"], after) in was):
+                    seen["taken"][k] = {"thread": "", "at": now.isoformat(timespec="seconds"), "title": item["title"]}
+                    known += 1
+        seen["since"] = day
+        seen["accounts"] = {}  # look at once
+        _save(seen)
+    return {"since": day, "known": known}
 
 
 def status() -> dict:

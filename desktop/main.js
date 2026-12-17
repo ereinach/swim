@@ -36,6 +36,7 @@ const windows = require('./windows');
 const profiles = require('./profiles');
 const panes = require('./panes');
 const rest = require('./rest');
+const capture = require('./capture');
 require('./legacy').move(app);   /* the sign-ins kept under the old name, moved once */
 if (process.env.SWIM_DESKTOP_DATA) app.setPath('userData', process.env.SWIM_DESKTOP_DATA);
 /* One window per profile: a second launch (the launcher in the Dock, `swim app` again) shows the one already open and
@@ -69,6 +70,7 @@ function profile(wid, pid) {
         sameSite: 'lax', expirationDate: Date.now() / 1000 + 400 * 86400 }).catch(() => {});
     }
     share.allow(ses);   /* a meeting in the pane may share a screen or a window (share.js) */
+    capture.watch(ses);   /* each page says when it holds the microphone or the camera (capture.js) */
     ses.swim = name;
   }
   return name;
@@ -110,6 +112,7 @@ const alive = (v) => !!v && !!v.webContents && !v.webContents.isDestroyed();
 /* A pane whose page is gone, out of the lists: the next show makes a new one rather than adding a dead view to a window. */
 function forget(v) {
   for (const [place, x] of views) if (x === v) views.delete(place);
+  if (capturing(v)) { v.capture = null; captured(); }
   if (mini.holds(v)) mini.stop();
   if (view === v) {
     if (shown && v.at && !v.at.isDestroyed()) { try { v.at.contentView.removeChildView(v); } catch { /* already out */ } }
@@ -134,7 +137,7 @@ const TUNE = (() => { try { return JSON.parse(process.env.SWIM_REST || '{}') || 
 const rested = new Map();   /* place -> what its unloaded pane was: { entries, index, url } (rest.remember) */
 const busy = (v) => {
   const wc = v.webContents;
-  return mini.holds(v) || mini.meeting(wc.getURL()) || wc.isCurrentlyAudible() || wc.isDevToolsOpened() || wc.isLoading()
+  return mini.holds(v) || mini.meeting(wc.getURL()) || capturing(v) || wc.isCurrentlyAudible() || wc.isDevToolsOpened() || wc.isLoading()
     || Date.now() - (v.driven || 0) < rest.DRIVEN;
 };
 /* Unloaded: the page is closed and its memory given back. Its history is kept, each page with its scroll and its
@@ -206,6 +209,8 @@ function pane(place = current) {
   v.setBorderRadius(11);
   const wc = v.webContents;
   wc.once('destroyed', () => forget(v));
+  /* another page: what the last one held went with it (the new one says again what it holds) */
+  wc.on('did-navigate', () => { if (capturing(v)) { v.capture = null; captured(); } });
   const push = (error) => {
     if (!host() || wc.isDestroyed() || v !== view) return;
     const o = cookies.offered(wid) || [], p = o.find((x) => x.id === v.pid);
@@ -425,6 +430,26 @@ ipcMain.handle('sessions:look', (e) => { if (holder(e)) sessions.look(); return 
 /* Browser profiles synced (cookies.js): Access lists the owner's browsers and their profiles, and syncs one now. */
 ipcMain.handle('cookies:browsers', (e) => (holder(e) ? cookies.available() : []));
 ipcMain.handle('cookies:sync', (e, id) => (holder(e) ? cookies.sync(typeof id === 'string' ? id : undefined) : false));
+/* The microphone and the camera: each pane's page says when it holds one (capture-preload.js), and Swim's pages are told
+   the workspaces with one in use, for the red dot on the rail (web/capture.js). */
+const capturing = (v) => !!(v && v.capture && (v.capture.mic || v.capture.cam));
+const captures = () => capture.tally([...views].filter(([, v]) => alive(v)).map(([place, v]) => ({ wid: panes.widOf(place), capture: v.capture })));
+let toldCapture = '{}';
+function captured() {
+  const now = captures(), json = JSON.stringify(now);
+  if (json === toldCapture) return;
+  toldCapture = json;
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed() && w.webContents.getURL().startsWith(HOME + '/')) w.webContents.send('browser:capture', now);
+  }
+}
+ipcMain.on('pane:capture', (e, said) => {
+  const v = [...views.values()].find((x) => alive(x) && x.webContents === e.sender);
+  if (!v || (e.senderFrame && e.senderFrame !== e.sender.mainFrame)) return;
+  v.capture = capture.read(said);
+  captured();
+});
+ipcMain.handle('browser:capturing', (e) => (e.senderFrame && e.senderFrame.url.startsWith(HOME + '/') ? captures() : {}));
 /* The meetings open in a pane now, floating or not (rings.js: a meeting joined rings no more). Any of Swim's windows may ask:
    only meeting addresses are given (mini.meeting), never another page. */
 ipcMain.handle('browser:meetings', (e) => (e.senderFrame && e.senderFrame.url.startsWith(HOME + '/')

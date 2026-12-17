@@ -671,6 +671,35 @@ def _why_save(wid: str) -> None:
         print(f"[mail] {wid}: the sort was not kept: {exc}", file=sys.stderr)
 
 
+def _print(m: dict) -> tuple:
+    """What tells one mail from another across mailboxes: its sender, its date to the second and its subject. The same
+    mail sent to two of the owner's addresses (one of them in copy, or forwarded to the other) is two messages, one in
+    each mailbox, with different ids."""
+    return ((m.get("from") or {}).get("address", "").lower(), str(m.get("date") or "")[:19], (m.get("subject") or "").strip())
+
+
+def _twins(every: dict[str, list[dict]]) -> set[str]:
+    """The email conversations of a box that another mailbox of it holds whole: each of their mails is in one
+    conversation of another account, which holds as many or more (of two alike, the first key stays). They are not
+    shown: the owner reads the mail once. A mail that came to one mailbox only shows its conversation again."""
+    prints = {ck: {_print(m) for m in ms if _shown(m)} for ck, ms in every.items()
+              if ms and ms[0].get("app", "gmail") in EMAIL}
+    where: dict[tuple, set[str]] = {}
+    for ck, ps in prints.items():
+        for p in ps:
+            where.setdefault(p, set()).add(ck)
+    out = set()
+    for ck, ps in prints.items():
+        if not ps:
+            continue
+        acc = every[ck][0]["account"]
+        others = set.intersection(*(where[p] for p in ps)) - {ck}
+        if any(every[o][0]["account"] != acc and o not in out
+               and (len(prints[o]), ck) > (len(ps), o) for o in others):
+            out.add(ck)
+    return out
+
+
 def _inbox(wid: str, archived: bool = False) -> list[dict]:
     box = _box(wid)
     ctx = _context(wid, box)
@@ -685,8 +714,10 @@ def _inbox(wid: str, archived: bool = False) -> list[dict]:
     if changed:
         cache = {}
     _WHY[k] = (rules, kept := {})
-    rows = []
+    rows, twins = [], _twins(every)
     for ck, whole in every.items():
+        if ck in twins:
+            continue
         ms = chats.only(wid, [m for m in whole if _shown(m)])  # a chat: the project's span only (chats.py)
         if not ms:
             continue
@@ -1017,6 +1048,23 @@ def file(wid: str, mk: str, n: int) -> tuple[bytes, str]:
             raise KeyError(mk)
         path.write_bytes(svc.file(m["account"], m["id"], f))
     return path.read_bytes(), f["type"] or "application/octet-stream"
+
+
+def attachment(wid: str, mk: str, n: int) -> tuple[Path, str, str]:
+    """A file attached to a message (the `n`th of its `files`): where it is kept once fetched (with its extension, so a
+    spreadsheet can be read for the screen, office.py), its type and its name. Shown in the projector from its preview."""
+    m = store.read_json(_full(wid) / f"{mk}.json")
+    if not m or not chats.allowed(wid, _box(wid)["messages"].get(mk)) or not 0 <= n < len(m.get("files") or []):
+        raise KeyError(mk)
+    f = m["files"][n]
+    name = f.get("name") or "file"
+    path = _full(wid) / f"{mk}-f{n}{Path(name).suffix.lower()[:10]}"
+    if not path.exists():
+        svc = _service(wid, m)
+        if not svc:
+            raise KeyError(mk)
+        path.write_bytes(svc.file(m["account"], m["id"], f))
+    return path, f.get("type") or "application/octet-stream", name
 
 
 def send(wid: str, ck: str, do: str, to: list[str], cc: list[str], text: str, files: dict | None = None, draft: bool = False) -> dict:

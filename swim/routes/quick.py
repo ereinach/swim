@@ -53,6 +53,23 @@ def find(q: str, request: Request):
     return {"found": quick.find(q)}
 
 
+@router.get("/api/ws/zero/quick/recent")
+def recent(request: Request):
+    """The bar's last conversations, listed under its box."""
+    _owner(request)
+    return {"recent": quick.recent()}
+
+
+@router.post("/api/ws/zero/quick/{tid}/resume")
+def resume(tid: str, request: Request):
+    """A past conversation of the bar taken up again in it."""
+    _owner(request)
+    try:
+        return {"thread": full(quick.resume(tid))}
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.post("/api/ws/zero/quick/open")
 def open_bar(request: Request):
     """The bar opens: the conversation closed less than five minutes ago is taken up again."""

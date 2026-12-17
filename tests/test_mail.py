@@ -40,7 +40,8 @@ WHOLE = [{**gm("s1", "Me <me@work.com>", "Re: our call", hours=0.5, thread="tsen
             {"mimeType": "text/html", "headers": [{"name": "Content-Type", "value": 'text/html; charset="UTF-8"'}],
              "body": {"data": b64('<p>Sure, <a href="https://x.org">see you</a> <img src="cid:logo@x"></p>')}}]},
         {"mimeType": "image/png", "filename": "logo.png", "headers": [{"name": "Content-ID", "value": "<logo@x>"}],
-         "body": {"attachmentId": "att1"}}]}}]
+         "body": {"attachmentId": "att1"}},
+        {"mimeType": "application/pdf", "filename": "a.pdf", "body": {"attachmentId": "att2", "size": 2}}]}}]
 
 
 @pytest.fixture
@@ -229,6 +230,11 @@ def test_a_conversation_opens_as_gmail_shows_it(box, monkeypatch):
         got = client.get(src)
         assert got.status_code == 200 and got.content == b"hi" and got.headers["content-type"] == "image/png"
         assert client.get(f"/api/ws/zero/mail/message/{ms[1]['key']}").json()["html"] == html
+        assert [f["name"] for f in ms[1]["files"]] == ["a.pdf"]  # the attachment, previewed and opened in the projector
+        att = client.get(f"/api/ws/zero/mail/attachment/{ms[1]['key']}/0")
+        assert att.status_code == 200 and att.content == b"hi" and att.headers["content-type"] == "application/pdf"
+        assert "inline" in att.headers["content-disposition"] and "content-security-policy" not in att.headers  # a PDF reader needs no sandbox
+        assert client.get(f"/api/ws/zero/mail/attachment/{ms[1]['key']}/1").status_code == 404
     assert mail.conversation("zero", ck)["messages"][-1]["id"] == "2"  # without `whole`, what Swim holds: no call
     def down(*a, **k):
         raise composio.Error("Composio could not be reached")
@@ -659,3 +665,30 @@ def test_a_thread_about_a_mail_says_who_it_is_with(box):
     from swim.routes import threads
     assert threads.full(store.create_thread("zero", "Answer this", mail=ck))["mail_with"] == who
     assert "mail_with" not in threads.full(store.create_thread("zero", "No mail"))
+
+
+def test_the_same_mail_in_two_mailboxes_shows_once(box, monkeypatch):
+    """Sent to two of the owner's addresses (one in copy, forwarded to the other): one row, the fuller conversation."""
+    store.write_json(composio._path(), {"user": "owner", "accounts": [
+        {"id": "ca_work", "app": "gmail", "alias": "work", "name": "me@work.com", "status": "ACTIVE"},
+        {"id": "ca_home", "app": "gmail", "alias": "home", "name": "me@home.com", "status": "ACTIVE"}]})
+    mail.sync("zero")
+    rows = mail.inbox("zero")
+    store.update_workspace("zero", {"accounts": ["ca_work", "ca_home"]})
+    data = mail._load("ca_home")
+    for m in mail._load("ca_work")["messages"].values():  # the home mailbox got the same mails, under other ids
+        twin = {**m, "id": "h" + m["id"], "account": "ca_home", "thread": "h" + (m["thread"] or m["id"])}
+        twin["key"] = mail.key("ca_home", twin["id"])
+        data["messages"][twin["key"]] = twin
+    mail._store("ca_home", data)
+    mail._ROWS.clear()
+    again = mail.inbox("zero")
+    assert sorted(r["subject"] for r in again) == sorted(r["subject"] for r in rows)  # each one once
+    data = mail._load("ca_home")  # a new mail that came to the home mailbox only shows its conversation there
+    one = next(m for m in data["messages"].values() if m["subject"] == "Contract")
+    later = {**one, "id": "hnew", "key": mail.key("ca_home", "hnew"), "date": NOW.isoformat(), "snippet": "And another"}
+    data["messages"][later["key"]] = later
+    mail._store("ca_home", data)
+    mail._ROWS.clear()
+    contract = [r for r in mail.inbox("zero") if r["subject"] == "Contract"]
+    assert [r["count"] for r in contract] == [2]

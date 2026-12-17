@@ -19,7 +19,8 @@ contextBridge.exposeInMainWorld('swimDesktop', {
   quick: {
     hide: () => ipcRenderer.send('quick:hide'),
     pin: (on) => ipcRenderer.send('quick:pin', !!on),          /* while the owner talks, a click elsewhere leaves the bar */
-    size: (h) => ipcRenderer.send('quick:size', h),            /* how tall the bar is now */
+    size: (h, fill) => ipcRenderer.send('quick:size', h, !!fill),   /* how tall the bar's content is; fill: a conversation is shown */
+    resize: (o) => ipcRenderer.send('quick:resize', o),        /* the owner drags its grip: { w, h }, { done }, null: back to fitting */
     go: (hash) => ipcRenderer.send('quick:go', hash),          /* open the main window at a page of Swim (#/w/<wid>/t/<tid>) */
     onOpen: (fn) => ipcRenderer.on('quick:open', () => fn()),
     onHidden: (fn) => ipcRenderer.on('quick:hidden', () => fn()),
@@ -69,6 +70,8 @@ contextBridge.exposeInMainWorld('swimDesktop', {
     choose: () => ipcRenderer.invoke('browser:choose'),
     profiles: (wid) => ipcRenderer.invoke('browser:profiles', wid),   /* the menu of the profiles the workspace's browser may show (profiles.js) */   /* the menu of the owner's browsers and profiles: { browser, profile }, {} for the default, or null */
     meetings: () => ipcRenderer.invoke('browser:meetings'),   /* the addresses of the meetings open in a pane now (rings.js) */
+    capturing: () => ipcRenderer.invoke('browser:capturing'),   /* the workspaces whose browser holds the microphone or the camera now: { <wid>: { mic, cam } } */
+    onCapture: (fn) => ipcRenderer.on('browser:capture', (e, now) => fn(now)),   /* (the same): it changed */
     onState: (fn) => ipcRenderer.on('browser:state', (e, state) => fn(state)),
     onWant: (fn) => ipcRenderer.on('browser:want', (e, url, by) => fn(url, by)),   /* a link was clicked in Swim; by 'pilot': the page an agent opened, to show */
     find: send('find'),           /* (text, { findNext, forward }): find in the page (findInPage); findNext true starts again */

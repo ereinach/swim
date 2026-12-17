@@ -473,6 +473,7 @@ function chrome() {
       return `<button class="ws ${cur ? 'on' : ''}" aria-pressed="${cur}" aria-label="${esc(x.num + ' ' + x.name + (flag ? ', ' + flag : ''))}" data-go="#/w/${x.id}" ${key}>
         <span class="chip num" style="${chip}">${x.asking ? `<span class="blink" style="${blink}">${esc(x.num)}</span>` : esc(x.num)}${x.asking ? Life.icon('asking', { size: 9 }) : cur ? '' : x.working ? Life.icon('working', { size: 9 }) : ''}${count}</span><span class="label">${esc(x.name)}</span></button>`;
     }).join('')}</div>
+    ${typeof muteRail === 'function' ? muteRail() : ''}
     <button class="ws global ${settings ? 'on' : ''}" aria-pressed="${settings}" aria-label="Settings" data-go="#/w/zero/admin" data-layer="cmd" data-key="u" data-label="Settings">
       <span class="chip">${ICON.admin}</span><span class="label">Settings</span></button>`;
   const list = $('#rail .list'), edges = () => {
@@ -481,6 +482,7 @@ function chrome() {
   };
   gitBar();
   list.scrollTop = keep; edges();
+  if (typeof captureDraw === 'function') captureDraw();   /* the microphone or the camera in use: a red dot (capture.js) */
   list.onscroll = edges;
   $('#mode').onclick = () => { S.dark = !S.dark; localStorage.setItem('mode', S.dark ? 'dark' : 'light'); chrome(); };
   document.title = admin ? 'Swim' : `${w.name} · Swim`;

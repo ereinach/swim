@@ -15,7 +15,7 @@ function h2hTell(r) {
   if (H2H.told.has(k) || !('Notification' in window) || Notification.permission !== 'granted') return;   /* not allowed yet: told once it is */
   H2H.told.add(k);
   localStorage.setItem('h2h-told', JSON.stringify([...H2H.told].slice(-200)));
-  const n = new Notification(`Reply ready for ${r.name || 'your correspondent'}`, { body: [r.subject, r.wname].filter(Boolean).join(' · '), tag: k });
+  const n = new Notification(`Reply ready for ${r.name || 'your correspondent'}`, { body: [r.subject, r.wname].filter(Boolean).join(' · '), tag: k, silent: muted() });
   n.onclick = () => { window.focus(); (typeof go === 'function' ? go : (h) => { location.hash = h; })(h2hHash(r)); n.close(); };
 }
 

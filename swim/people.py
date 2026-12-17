@@ -413,9 +413,10 @@ def known_domains() -> set[str]:
 
 
 def at_domain(d: str) -> list[dict]:
-    """The people with an address at a domain."""
+    """The people with an address at a domain, by name."""
     d = d.strip().lstrip("@").lower()
-    return [p for p in everyone() if any(domain(e) == d for e in p.get("emails") or [])]
+    return sorted((p for p in everyone() if any(domain(e) == d for e in p.get("emails") or [])),
+                  key=lambda p: (p.get("name") or "").casefold())
 
 
 def drop_domain(d: str) -> dict:

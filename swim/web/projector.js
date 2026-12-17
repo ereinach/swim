@@ -158,7 +158,7 @@ const SHOWS = [
 ];
 
 const kindOf = (p) => SHOWS.find((k) => k.test(p)).name;
-const projSrc = (c) => c.p.url || `/api/ws/${c.wid}/threads/${c.tid}/projections/${encodeURIComponent(c.p.id)}`;
+const projSrc = (c) => c.p.url || c.p.src || `/api/ws/${c.wid}/threads/${c.tid}/projections/${encodeURIComponent(c.p.id)}`;
 /* The tabs the owner closed, per thread (kept in this browser). A click on its card, or a new projection, opens one again. */
 const closedTabs = () => { try { return JSON.parse(localStorage.getItem('projclosed')) || {}; } catch { return {}; } };
 function setClosed(tid, id, on) {
@@ -186,7 +186,7 @@ function projections() {
   const closed = new Set(closedTabs()[t.id] || []), pins = t.artefacts || [];
   const last = [...(t.projections || [])].reverse().filter((p) => !seen.has(p.title) && seen.add(p.title)).reverse();
   const arts = pins.map((title) => last.find((p) => p.title === title)).filter(Boolean);
-  return [...arts, ...last.filter((p) => !arts.includes(p) && !closed.has(p.id)), ...opened.filter((o) => !arts.some((a) => a.file === o.file))];
+  return [...arts, ...last.filter((p) => !arts.includes(p) && !closed.has(p.id)), ...opened.filter((o) => !o.file || !arts.some((a) => a.file === o.file))];
 }
 /* A thread with an artefact keeps its projector open: the artefact to show there, or null. Not where the projector
    covers the page (a narrow window). */
@@ -443,7 +443,7 @@ function newTab() {
 }
 function openProjection(p, auto) {
   const t = shownThread();
-  if (!p || (!t && !p.file)) return;
+  if (!p || (!t && !p.file && !p.src)) return;
   if (p.url && DESK) {   /* a real browser shows any site; a frame shows only those that allow it. In a tab of its own, as it was left there */
     setClosed(t.id, p.id, false);
     B.fresh.delete(p.id);
@@ -574,7 +574,7 @@ function tabMarked(p) {
   return (b && b.name) || (p && p.saved) || '';
 }
 function tabMark(p) {
-  if (!partOn(ws(), 'knowledge') || (p ? p.none || p.dir || (!projLocal(p) && !shownThread()) : !DESK || !browserAt())) return '';
+  if (!partOn(ws(), 'knowledge') || (p ? p.none || p.dir || p.src || (!projLocal(p) && !shownThread()) : !DESK || !browserAt())) return '';
   const at = tabMarked(p), id = p ? p.id : '';
   return at ? `<span class="x mk on" data-mark="${esc(id)}" data-at="${esc(at)}" role="button" aria-pressed="true" aria-label="Bookmarked" title="Bookmarked in Knowledge as ${esc(at)}. Click to open it there">${PIC.bookmark}</span>`
     : `<span class="x mk" data-mark="${esc(id)}" role="button" aria-pressed="false" aria-label="Bookmark" title="Bookmark">${PIC.bookmark}</span>`;
@@ -625,7 +625,7 @@ function projector() {
   const held = !!projHeld();
   const site = !c && list.find((p) => shows(p));   /* a projected site on screen, in its tab */
   const pinned = c ? isArtefact(c.p, t) : site ? isArtefact(site, t) : !!artWith(t, 'url', browserAt());   /* on the browser: the site on screen */
-  const acts = (!t || (c ? c.p.none : !DESK || !browserAt()) ? '' : `<button id="projpin" class="${pinned ? 'on' : ''}" aria-pressed="${pinned}" aria-label="${pinned ? 'Unpin this artefact' : 'Pin as an artefact'}" title="${pinned ? 'An artefact of this thread. Click to unpin it' : `Pin ${c ? '' : 'this site '}as an artefact: a central piece of this thread, always shown beside it`}">${PIC.pin}</button>`)
+  const acts = (!t || (c ? c.p.none || c.p.src : !DESK || !browserAt()) ? '' : `<button id="projpin" class="${pinned ? 'on' : ''}" aria-pressed="${pinned}" aria-label="${pinned ? 'Unpin this artefact' : 'Pin as an artefact'}" title="${pinned ? 'An artefact of this thread. Click to unpin it' : `Pin ${c ? '' : 'this site '}as an artefact: a central piece of this thread, always shown beside it`}">${PIC.pin}</button>`)
     + (!c && DESK && browserHeld() ? (browserHeld().own ? `<span class="projheld" title="This thread's agent is using this page until its turn ends. What you click or type here changes its page under it">In use by the agent</span>`
       : `<a class="projheld" href="#/w/${esc(encodeURIComponent(S.route.wid || 'zero'))}/t/${esc(encodeURIComponent(browserHeld().tid))}" title="An agent is using this browser until its turn ends. What you click or type here changes its page under it">In use by ${esc(browserHeld().title)}</a>`) : '')
     + (!c || c.p.file || c.p.none ? '' : `<a href="${esc(projSrc(c))}" target="_blank" rel="noopener" title="Open it on its own">Open</a>`)

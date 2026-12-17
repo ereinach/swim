@@ -3,7 +3,10 @@
 /* ------------------------------------------------------------ the quick bar
    A conversation with Zero's Main from anywhere (swim/quick.py, docs/COMMANDK.md). The desktop app shows this page
    in a floating window opened with Option+Space (desktop/quick.js); it works in a browser tab too, at /quick.
-   - The box asks Zero. ⌘N talks instead (voice.js, with the same conversation). Esc closes the bar.
+   - The box asks Zero. ⌘N talks instead (voice.js, with the same conversation), or Space in the empty box. Esc closes the bar.
+   - Under the empty box, the bar's last conversations (quick.recent): one held by itself is taken up again here, one
+     kept opens in the main window.
+   - The window fits what the bar holds, up to most of the screen; the grip at its bottom resizes it (desktop/quick.js).
    - The conversation is a thread of Zero marked `quick`, shown nowhere else. Closed, it waits five minutes to be taken
      up again, then is archived in Zero. "Make it a thread" asks Zero's Main to start it in the workspace it is about.
    It loads the desktop page's renderers, as the phone's page does (m/mobile.js), and defines again what they call. */
@@ -14,7 +17,7 @@ const QD = window.swimDesktop && window.swimDesktop.quick;   /* the floating win
 const QBASE = '/ws/zero/quick';
 const QMAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const QLINES = 7;
-const QHINT = 'Type to go to anything, or ask Zero · ↵ send · ⌘N talk · esc close';
+const QHINT = 'Type to go to anything, or ask Zero · ↵ send · space or ⌘N talk · esc close';
 
 /* What the renderers call and the bar has not loaded (as in m/mobile.js). */
 const modelName = (id) => ((S.models && S.models.sources) || []).flatMap((x) => x.models).find((m) => m.id === id)?.name || id;
@@ -54,18 +57,32 @@ function composerInsert(text, replace = false) {
 
 /* ------------------------------------------------------------------ drawing */
 function route() { S.route = { page: 'thread', wid: 'zero', arg: Q.t ? Q.t.id : '' }; }
-/* The window follows what the bar holds: the box alone, or the box over the conversation. */
+/* The window follows what the bar holds: the box alone, or the box over the conversation. It is told how tall the
+   content is, not how tall the bar is now: the window may hold it shorter (scrolled) or taller (the owner's size). */
+function natural() {
+  const bar = $('#qbar'), body = $('#qbody');
+  let h = bar.getBoundingClientRect().height;
+  if (!body.hidden) {
+    const cs = getComputedStyle(body);
+    h += $('#msgs').offsetHeight + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) - body.clientHeight;
+  }
+  for (const list of [$('#qgo'), $('#qrecent')]) if (!list.hidden) h += list.scrollHeight - list.clientHeight;
+  return Math.ceil(h) + 2;
+}
+let resizing = false;
 function fit() {
-  if (!QD) return;
-  requestAnimationFrame(() => QD.size(Math.ceil($('#qbar').getBoundingClientRect().height) + 2));
+  if (!QD || resizing) return;
+  requestAnimationFrame(() => QD.size(natural(), !$('#qbody').hidden));
 }
 function draw() {
   route();
   const has = !!(Q.t && Q.t.messages.length);
   $('#qbody').hidden = !has;
   $('#qacts').hidden = !has;
-  $('#say').placeholder = has ? 'Reply to Zero' : 'Ask Zero';
+  $('#qbar').classList.toggle('fill', has);
+  $('#say').placeholder = has ? 'Reply to Zero' : 'Ask Zero · space to talk';
   if (!has) { $('#msgs').innerHTML = ''; $('#msgs').pieces = null; S.last = ''; }
+  recentDraw();
   voiceComposer();
   fit();
 }
@@ -102,6 +119,7 @@ async function opened() {
   Q.t = got.thread; S.thread = Q.t; S.last = '';
   await thread(true);
   $('#say').focus();
+  recentLoad();
 }
 /* The bar closes: the conversation is held five minutes, then archived in Zero (quick.py). */
 function closed() {
@@ -142,6 +160,7 @@ $('#qask').onsubmit = (e) => { e.preventDefault(); guard(send); };
 function drawFiles() {
   const box = $('#files');
   box.hidden = !Q.files.length;
+  recentDraw();
   box.innerHTML = Q.files.map((f, i) => `<span class="file ${f.id ? '' : 'busy'}" title="${esc(f.name)}">
     ${f.preview ? `<img src="${f.preview}" alt="">` : ICON.file}<span class="nm">${esc(f.name)}</span><small>${f.id ? fileSize(f.size) : 'Uploading'}</small>
     <button type="button" data-unfile="${i}" aria-label="Remove ${esc(f.name)}">&times;</button></span>`).join('');
@@ -231,6 +250,7 @@ function goStop() { clearTimeout(G.timer); G.seq++; G.again = false; G.items = [
 function goDraw() {
   const q = $('#say').value.trim(), box = $('#qgo');
   box.hidden = !G.items.length;
+  recentDraw();
   if (!G.items.length) { $('#qhint').textContent = QHINT; return fit(); }
   const rows = [...G.items.map((x) => ({ ...x })), { kind: 'ask', label: q }];
   G.sel = Math.max(0, Math.min(G.sel, rows.length - 1));
@@ -258,13 +278,88 @@ $('#say').addEventListener('keydown', (e) => {
     G.chosen = true;
     return goDraw();
   }
+  /* Space first, in the empty box: talk at once */
+  if (e.key === ' ' && !e.isComposing && !e.repeat && !cmd && !e.altKey && !e.ctrlKey && !$('#say').value && !Q.files.length) {
+    e.preventDefault();
+    const s = voiceLive();
+    if (!(s && Q.t && s.tid === Q.t.id)) guard(talk);
+    return;
+  }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     if (goOn() && !cmd && G.chosen) return goPick(G.sel);   /* Enter opens a match only once one was chosen with ↑↓ */
     guard(send);
   }
 });
-$('#say').addEventListener('input', () => { grow($('#say')); goLook(); fit(); });
+$('#say').addEventListener('input', () => { grow($('#say')); goLook(); recentDraw(); fit(); });
+
+/* --------------------------------------------------------------------- recent
+   Under the empty box, the bar's last conversations. Taken up again here when the bar held it (archived by itself
+   since: it comes back); a kept one is a thread of Zero now, opened in the main window. */
+const QR = { items: [] };
+async function recentLoad() {
+  const got = await api(`${QBASE}/recent`).catch(() => ({ recent: [] }));
+  QR.items = got.recent || [];
+  recentDraw();
+}
+function recentDraw() {
+  const box = $('#qrecent');
+  const show = QR.items.length && !(Q.t && Q.t.messages.length) && !$('#say').value.trim() && !G.items.length && !Q.files.length;
+  if (box.hidden && !show) return;
+  box.hidden = !show;
+  box.innerHTML = show ? QR.items.map((x, i) => `<li data-r="${i}" title="${x.kept ? 'Open it in Swim' : 'Take it up again'}">
+    <span class="k">${esc(qago(x.updated))}</span><span class="l">${esc(x.title)}</span>${x.kept ? '<small>Kept in Zero · opens in Swim</small>' : ''}</li>`).join('') : '';
+  fit();
+}
+function qago(when) {
+  const m = Math.round((Date.now() - new Date(when).getTime()) / 60000);
+  if (!(m >= 0)) return '';
+  if (m < 60) return m <= 1 ? 'just now' : `${m} min ago`;
+  if (m < 60 * 24) return `${Math.round(m / 60)} h ago`;
+  return new Date(when).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+$('#qrecent').addEventListener('mousedown', (e) => {
+  const li = e.target.closest('li[data-r]'), x = li && QR.items[+li.dataset.r];
+  if (!x) return;
+  e.preventDefault();
+  if (x.kept) return inSwim(`#/w/zero/t/${x.id}`);
+  guard(async () => {
+    if (voiceLive()) SwimVoice.stop();
+    const got = await api(`${QBASE}/${x.id}/resume`, 'POST');
+    Q.t = S.thread = got.thread; S.last = '';
+    QR.items = QR.items.filter((y) => y.id !== x.id);
+    await thread(true);
+    $('#say').focus();
+  });
+});
+
+/* ----------------------------------------------------------------------- grip
+   The window is see-through, so it has no edge to drag: the grip at the bar's bottom resizes it (its right corner the
+   width too). The size is the desktop app's to keep; a double click lets the bar fit what it holds again. */
+if (QD && QD.resize) {
+  const grip = $('#qgrip');
+  grip.hidden = false;
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    resizing = true;
+    const x0 = e.screenX, y0 = e.screenY, w0 = window.outerWidth, h0 = window.outerHeight;
+    const wide = e.clientX > window.innerWidth - 24;   /* the corner: the width too */
+    const move = (m) => QD.resize({ w: wide ? w0 + m.screenX - x0 : w0, h: h0 + m.screenY - y0 });
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', up);
+      resizing = false;
+      QD.resize({ done: true });
+      fit();
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+  });
+  grip.addEventListener('dblclick', () => { QD.resize(null); fit(); });
+}
 
 /* ---------------------------------------------------------------------- voice */
 /* The mic button, and ⌘N: talk with Zero in this conversation. voice.js calls this as the dock's composer. */
@@ -308,6 +403,7 @@ $('#qnew').onclick = () => guard(async () => {
   Q.t = S.thread = null;
   draw();
   $('#say').focus();
+  recentLoad();
 });
 $('#qkeep').onclick = () => guard(async () => {
   if (!Q.t) return;

@@ -295,7 +295,7 @@ async function dayHour(hour, hold) {
 
 /* ------------------------------------------------------------ the guardian's voice: the system's own */
 function daySay(words) {
-  if (!words || !('speechSynthesis' in window)) return;
+  if (!words || !('speechSynthesis' in window) || muted()) return;   /* the mute switch (chime.js) */
   const u = new SpeechSynthesisUtterance(words);
   if (/[àâçéèêëîïôûùœ]|\b(tu|vous|ton|ta|tes|le|la|les|est|pas)\b/i.test(words)) u.lang = 'fr-FR';
   speechSynthesis.cancel();

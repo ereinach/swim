@@ -49,7 +49,21 @@
 .mailhtml { overflow: hidden; }
 .mailframe { display: block; width: 100%; height: 120px; border: 0; background: transparent; }
 .mailmore { margin: 2px 0 10px; padding: 0 8px; min-height: 0; height: 16px; line-height: 14px; font-size: 11px; letter-spacing: 1px; border-radius: 6px; background: var(--tint); color: var(--soft); border: 0; }
-.mailatts { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0 4px; }
+.mailatts { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 0 6px; }
+/* an attachment: its preview above its name; a click opens it in the projector */
+.mailatt { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 150px; min-height: 0; height: auto; padding: 6px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.mailatt:hover { border-color: var(--ac); }
+.mailatt.off { cursor: default; opacity: .75; }
+.mailatt.off:hover { border-color: var(--line); }
+.mailattpic { position: relative; display: flex; align-items: center; justify-content: center; height: 110px; overflow: hidden;
+  border-radius: 6px; background: var(--tint); }
+.mailattpic img { width: 100%; height: 100%; object-fit: cover; }
+/* a PDF's first page, read by the browser's own reader; the click goes to the tile, never into the frame */
+.mailattpic iframe { position: absolute; top: 0; left: 0; width: 100%; height: 300%; border: 0; pointer-events: none; background: #fff; }
+.mailattpic b { font-size: 13px; letter-spacing: 1px; color: var(--mu); }
+.mailatt .nm { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mailatt small { font-size: 11px; margin-top: -3px; }
 .mailmsg a { font-size: 13px; }
 #mailmodal, #latermodal, dialog.mailmodal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
   background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }

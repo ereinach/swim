@@ -186,3 +186,22 @@ def test_files_go_with_the_first_and_the_next_message(home, started):  # noqa: F
     up2 = c.post("/api/ws/zero/uploads?name=docs_a.md", content=b"# a", headers=H).json()
     t = c.post(f"/api/ws/zero/threads/{t['id']}/messages", json={"text": "and this", "files": [up2["id"]]}, headers=H).json()
     assert t["messages"][-1]["files"][0]["name"] == "docs_a.md"
+
+
+def test_the_last_conversations_are_listed_and_one_is_taken_up_again(home, started):  # noqa: F811
+    c = client()
+    a = quick.start("first")
+    quick.archive(a["id"])
+    b = quick.start("second")
+    quick.stay(b["id"])
+    quick.start("")  # talking first: no message, not listed
+    d = quick.start("now")  # held in the bar: not listed
+    store.create_thread("zero", "a plain thread")
+    got = c.get("/api/ws/zero/quick/recent", headers=H).json()["recent"]
+    assert [x["id"] for x in got] == [b["id"], a["id"]]
+    assert got[0]["kept"] is True and got[1]["kept"] is False and got[1]["archived"] is True
+    # taken up again: no longer archived, open in the bar, and the one held before is put away
+    t = c.post(f"/api/ws/zero/quick/{a['id']}/resume", headers=H).json()["thread"]
+    assert t["id"] == a["id"] and t["archived"] is False and t["quick"]["closed"] is None
+    assert quick.current()["id"] == a["id"] and store.get_thread("zero", d["id"])["quick"]["closed"]
+    assert c.post(f"/api/ws/zero/quick/{b['id']}/resume", headers=H).status_code == 404  # kept: a thread of Zero now

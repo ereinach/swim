@@ -37,6 +37,8 @@
   </form>
   <!-- Go to: what the words typed match across Swim, before anything is asked (quick.js, quick.find) -->
   <ol class="qgo" id="qgo" role="listbox" aria-label="Go to" hidden></ol>
+  <!-- the bar's last conversations, under the empty box (quick.js, quick.recent) -->
+  <ol class="qgo qrecent" id="qrecent" aria-label="Recent conversations" hidden></ol>
   <div class="qbody" id="qbody" hidden>
     <div class="msgs" id="msgs" aria-live="polite"></div>
   </div>
@@ -48,6 +50,8 @@
       <button type="button" class="pill on" id="qkeep" title="Zero starts a thread in the workspace it is about, or keeps it in Zero">Make it a thread</button>
     </span>
   </footer>
+  <!-- drag to resize the bar, double click to let it fit again (desktop app only) -->
+  <div class="qgrip" id="qgrip" title="Drag to resize · double click to fit" hidden></div>
 </div>
 <div id="alerts" role="region" aria-label="Alerts" aria-live="polite"></div>
 <!-- The desktop page's renderers, as the phone's page loads them (m/index.html). quick.js comes last. -->

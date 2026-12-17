@@ -145,7 +145,8 @@ def _delegated(archived: bool) -> list[dict]:
 def full(t: dict) -> dict:
     """A thread with its branch state, its parent and its sub-threads."""
     wid, link = t["workspace"], lambda x: {"id": x["id"], "title": x["title"]}
-    others = store.list_threads(wid) if t.get("parent") or t.get("branch") else []
+    # only ids, titles and parents are read: the heads, not every conversation copied whole (130 ms at 360 threads)
+    others = store.thread_heads(wid, shared=True) if t.get("parent") or t.get("branch") else []
     t = {**t, "messages": [{**m, "who": agent.named(wid, m["who"])} if m.get("who") in (agent.AGENT, "Main in Zero") else m
                            for m in t["messages"]]}
     about = {}
@@ -220,13 +221,14 @@ def new_thread(wid: str, body: NewThread, request: Request):
     if empty:  # the first message comes from the voice session (ask_main), which starts the agent
         return full(t)
     habits.happened(wid, "thread.started", text, t["id"])
-    return full(_send(wid, t, cmds, go=commands.given(text, cmds, getattr(request.state, "agent", None))))
+    return full(_send(wid, t, cmds, go=commands.given(text, cmds, getattr(request.state, "agent", None)), soon=True))
 
 
-def _send(wid: str, t: dict, cmds: list[str], now: bool = False, go: bool = False) -> dict:
+def _send(wid: str, t: dict, cmds: list[str], now: bool = False, go: bool = False, soon: bool = False) -> dict:
     """Start the agent on the message just added, or, with !!later, leave it for the window to have room.
 
     While the agent works, the message waits for the turn to end (the queue), unless it is sent `now`.
+    `soon`: the agent starts in the background (agent.start_soon) and the thread is answered at once.
     """
     with store.lock:
         t = store.get_thread(wid, t["id"])
@@ -239,7 +241,12 @@ def _send(wid: str, t: dict, cmds: list[str], now: bool = False, go: bool = Fals
             t["messages"][-1]["go"] = True
         t["later"] = store.now() if "later" in cmds else None
         store.save_thread(t)
-    return t if t["later"] else agent.start(wid, t["id"], PORT)
+    if t["later"]:
+        return t
+    if soon:  # a new thread: opening its Composio session, its worktree and its prompt took seconds before the page saw it;
+        agent.start_soon(wid, t["id"], PORT)  # the page shows its message now, and the agent at work at the pulse that follows
+        return t
+    return agent.start(wid, t["id"], PORT)
 
 
 @router.get("/api/ws/{wid}/threads/{tid}")

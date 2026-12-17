@@ -222,6 +222,12 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   workspace in its colour, the exposed threads under it. A screen gone: the window closes and the projector is back in the main
   window (never a second window on one screen); the owner closing the window clears every exposure (`win:dismissed`). The
   browser pane is in one window at a time, the one that showed it last.
+- `desktop/capture.js`, `desktop/capture-preload.js`, `web/capture.js`: the microphone and the camera in use, a blinking red dot
+  top left of a workspace's square on the rail (its state icon goes below). Each page of a browser pane runs a session preload
+  that wraps getUserMedia in the page's world and follows its tracks until stopped or ended (`hook`), saying only "audio, video"
+  (`pane:capture`); main.js keeps it on the view (`v.capture`; a capturing pane is busy, never unloaded) and sends the sum per
+  workspace to Swim's pages (`browser:capture`, `capture.tally`). Swim's own page (voice) is counted for the
+  workspace on screen when it asked. A project lights its workspace's square.
 - `desktop/server.js`: the tray's Server entries: which Swim the window shows (kept in `desktop.json`, as `swim app --server`
   keeps it). A switch quits with code 75 and `swim app` (`desktop.main`) starts the window again; `swim app --autostart on` opens it at login.
 - `desktop/`: the desktop window, an Electron shell around the web app, which gives the projector a real browser. Plain
@@ -411,7 +417,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   Mail has its own lock (`mail.lock`), never `store.lock`: a fetch rewrites large files and keeps no thread waiting.
   The Inbox is kept while what it is made from does not change (`_made_from`: the stats of its accounts, the filters,
   People, routing, the workspaces); the rail and focus read it without waiting (`mail.ready`), made again in the background.
-  `web/mail.js` draws the rows, the mail page and the Filter out modal. The Home list asks only the panel on screen, a page of
+  `web/mail.js` draws the rows, the mail page and the Filter out modal. A message's attachments are previews (an image as itself, a PDF's first page, else its kind; `mailAtts`), fetched once from the mailbox (`mail.attachment`, `GET …/mail/attachment/<mk>/<n>`, sandboxed but a PDF) and opened by a click as a projector tab of the place on screen (`mailAttOpen`: a local tab, as a file opened from a link, drawn from its `src`). The Home list asks only the panel on screen, a page of
   it at a time (`GET …/mail?panel=&limit=`, `more`; `limit=0` for the status alone).
 - `swim/mailread.py`: Zero reads each new mail once. Every account a workspace reads, after each fetch (`soon`, from
   `mail.fetch` and `mail.run`) and every 10 minutes (`routine`): each conversation of the last `DAYS` that is new, got a
@@ -666,7 +672,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   The basic catalog draws in the page itself, not in a shadow root: `a2ui.css` styles its parts. Not standard library only.
 - `swim/quick.py`: the quick bar (`docs/COMMANDK.md`), Option+Space from anywhere (`desktop/quick.js`, a floating window
   showing `/quick`, `web/quick/`): a conversation with Zero's Main, a thread of Zero marked `quick`, shown in no list.
-  Text first, ⌘N talks (voice.js). Closed, it is held five minutes, then archived in Zero (`sweep`); "Make it a thread"
+  Text first, ⌘N or Space in the empty box talks (voice.js); under the empty box, its last five conversations
+  (`recent`; one archived by itself taken up again, `resume`). The window fits what it holds up to the screen's bottom, and
+  the grip at its bottom resizes it (kept in the desktop app's `quick.json`). Closed, it is held five minutes, then archived in Zero (`sweep`); "Make it a thread"
   asks Zero's Main to start it in the workspace it is about, or keep it in Zero (`stay`). From it, Zero's Main may add a
   task or an event in any workspace (`may_write`, asked by server._compartment). Routes in `routes/quick.py`.
   Typed before a conversation starts, the bar also lists what matches across Swim (`find`: workspaces, threads, people,

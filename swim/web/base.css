@@ -78,6 +78,12 @@ body.projecting { --bw: clamp(336px, var(--pw, 46vw), 100vw - 470px); --vw: calc
 #rail .chip .blink { animation: railblink 30s step-end infinite; }
 @keyframes railblink { 0%, 1%, 2%, 3% { opacity: .1; } .5%, 1.5%, 2.5%, 3.5% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #rail .chip .blink { animation: none; } }
+/* The microphone or the camera in use in that workspace (capture.js): a red dot blinks top left; its state icon goes below. */
+#rail .chip .rec { position: absolute; top: 4px; left: 4px; width: 7px; height: 7px; border-radius: 50%; background: #e5372b;
+  box-shadow: 0 0 0 1.5px var(--bg); animation: recblink 1.2s ease-in-out infinite; }
+#rail .chip.recording .life { top: auto; bottom: 4px; }
+@keyframes recblink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { #rail .chip .rec { animation: none; } }
 #rail .label { opacity: 0; transition: opacity .12s; }
 #rail:hover .label, #rail:has(:focus-visible) .label { opacity: 1; transition-delay: .18s; }
 

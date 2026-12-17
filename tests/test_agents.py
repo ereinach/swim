@@ -412,3 +412,32 @@ def test_find_searches_repos_and_installs(lambi, monkeypatch):
     assert skillfind.find(lambi, "forms")["skills"][0]["name"] == "pdf"
     assert [r["repo"] for r in skillfind.add_repo("https://github.com/c/d")] == ["a/b", "c/d"]
     assert [r["repo"] for r in skillfind.remove_repo("c/d")] == ["a/b"]
+
+
+def test_a_new_thread_answers_before_its_agent_starts(lambi, fake_claude, monkeypatch):
+    """Starting a thread took seconds (a Composio session, the worktree, the prompt): the route answers at once."""
+    (fake_claude / "signed-in").touch()
+    monkeypatch.setattr(agent, "BACKGROUND", True)
+    started = []
+    slow = agent.start
+
+    def start(wid, tid, port):
+        import time
+        time.sleep(0.5)
+        t = slow(wid, tid, port)
+        started.append(tid)
+        return t
+    monkeypatch.setattr(agent, "start", start)
+    from swim import server
+    import time
+    with TestClient(server.app) as client:
+        t0 = time.time()
+        t = client.post(f"/api/ws/{lambi}/threads", json={"text": "hello"}, headers=H).json()
+        assert time.time() - t0 < 0.5 and not started
+        assert t["messages"][-1]["pending"]
+        end = time.time() + 10
+        while not started and time.time() < end:
+            time.sleep(0.05)
+        assert started == [t["id"]]
+        done = _wait_idle(lambi, t["id"])
+        assert done["messages"][-1]["role"] == "agent"

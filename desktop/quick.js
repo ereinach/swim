@@ -1,14 +1,36 @@
 /* The quick bar: a floating window over whatever is on screen, opened from anywhere with Option+Space (Alt+Space off
    the Mac, or the keys the owner picks in Settings → General: `use`), where the owner asks Zero (swim/quick.py, web/quick/). The same keys, Esc, or a click elsewhere put it
    away; while the owner talks (the page pins it) a click elsewhere leaves it. It shows the page at /quick, which
-   says how tall it is (size). A thread it names opens in the main window (go). */
+   says how tall its content is (size): the window fits it, up to most of the screen below the bar's top. The owner
+   resizes it from the grip at the bottom of the page (resize, the window being see-through has no edge of its own to
+   drag): that width stays, and that height is then the most it grows to, kept in quick.json; a double click on the grip
+   gives it back (resize with nothing). A thread it names opens in the main window (go). */
 const { BrowserWindow, app, globalShortcut, ipcMain, screen } = require('electron');
+const fs = require('fs');
 const path = require('path');
 
 const KEYS = 'Alt+Space';   /* until Settings says otherwise */
 let keys = '';   /* the keys held now, '' when none could be taken */
-const WIDTH = 680, LOW = 64, HIGH = 620;
+const WIDTH = 680, LOW = 64, NARROW = 420, MARGIN = 24;
 let bar = null, pinned = false, ready = false, wanted = false, before = null, opts = null;
+let owned = null;   /* { w, h }: the size the owner dragged the bar to, or null */
+const ownedFile = () => path.join(app.getPath('userData'), 'quick.json');
+function readOwned() {
+  try { const o = JSON.parse(fs.readFileSync(ownedFile(), 'utf8')); if (o && +o.w > 0 && +o.h > 0) return { w: +o.w, h: +o.h }; } catch { /* none yet */ }
+  return null;
+}
+function saveOwned() {
+  try { if (owned) fs.writeFileSync(ownedFile(), JSON.stringify(owned)); else fs.rmSync(ownedFile(), { force: true }); } catch { /* kept for this session only */ }
+}
+/* The room on the bar's screen: from its top to the bottom of the work area, and the work area's width. */
+function room() {
+  if (!bar) return { w: WIDTH, h: 620 };
+  const [x, y] = bar.getPosition();
+  const { workArea: a } = screen.getDisplayNearestPoint({ x, y });
+  return { w: a.width - 2 * MARGIN, h: Math.max(LOW, a.y + a.height - y - MARGIN) };
+}
+const width = () => Math.max(NARROW, Math.min(room().w, owned ? owned.w : WIDTH));
+const most = () => Math.max(LOW, Math.min(room().h, owned ? owned.h : room().h));
 
 function make() {
   bar = new BrowserWindow({
@@ -36,9 +58,9 @@ function told() { if (bar && !bar.isDestroyed()) bar.webContents.send('quick:ope
 function show() {
   if (!bar) make();
   const { workArea: a } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const [, h] = bar.getSize();
-  bar.setPosition(Math.round(a.x + (a.width - WIDTH) / 2), Math.round(a.y + a.height / 5));
-  bar.setSize(WIDTH, h);
+  const [, h] = bar.getSize(), w = Math.min(owned ? owned.w : WIDTH, a.width - 2 * MARGIN);
+  bar.setPosition(Math.round(a.x + (a.width - w) / 2), Math.round(a.y + a.height / 5));
+  bar.setSize(Math.max(NARROW, w), Math.min(h, most()));
   before = BrowserWindow.getFocusedWindow();
   if (process.platform === 'darwin') app.focus({ steal: true });   /* from another app: Swim comes forward with its bar */
   bar.show(); bar.focus();
@@ -67,12 +89,25 @@ function on(name, fn) {
    Takes the keys Settings names (else KEYS) and answers them, or '' when another app holds them. */
 async function start(o) {
   opts = o;
+  owned = readOwned();
   on('hide', hide);
   on('pin', (yes) => { pinned = !!yes; });
-  on('size', (h) => {
+  /* h: how tall the content is; fill: a conversation is shown, so the bar takes the height the owner gave it */
+  on('size', (h, fill) => {
     if (!bar || typeof h !== 'number' || !isFinite(h)) return;
-    const [w, now] = bar.getSize(), next = Math.max(LOW, Math.min(HIGH, Math.round(h)));
-    if (next !== now) bar.setSize(w, next);
+    const [w, now] = bar.getSize(), next = fill && owned ? most() : Math.max(LOW, Math.min(most(), Math.round(h)));
+    if (next !== now || w !== width()) bar.setSize(width(), next);
+  });
+  /* the owner drags the grip: { w, h } the size wanted, { done: true } once let go (then kept), null to give it back */
+  on('resize', (o) => {
+    if (!bar) return;
+    if (o === null) { owned = null; saveOwned(); return; }
+    if (!o || typeof o !== 'object') return;
+    if (o.done) { if (owned) saveOwned(); return; }
+    const r = room(), w = Math.round(+o.w), h = Math.round(+o.h);
+    if (!isFinite(w) || !isFinite(h)) return;
+    owned = { w: Math.max(NARROW, Math.min(r.w, w)), h: Math.max(LOW, Math.min(r.h, h)) };
+    bar.setSize(owned.w, owned.h);
   });
   on('go', (hash) => {
     if (typeof hash !== 'string' || !/^#\/[\w/%.~-]*$/.test(hash)) return;
