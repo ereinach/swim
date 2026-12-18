@@ -30,7 +30,8 @@ body[data-home="1"] #saytalk { display: none; }
 /* In a thread the keyboard needs the room: the tabs step aside. */
 .mqueue { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .mqueue li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mcompose { padding: 8px 10px; }
+.mcompose { padding: 8px 10px; position: relative; }
+.mcompose .cmdmenu { left: 10px; right: 10px; width: auto; max-width: none; max-height: 40vh; overflow-y: auto; }
 .mcompose .files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 4px 8px; }
 .mcompose .mrow { display: flex; align-items: flex-end; gap: 4px; padding: 3px; border-radius: 22px; background: var(--tint); }
 .mcompose textarea { flex: 1 1 0; min-width: 0; min-height: 40px; max-height: 40vh; padding: 9px 4px; border: 0; background: transparent;

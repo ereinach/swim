@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, guardian, h2h, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
+from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -175,7 +175,7 @@ def system_prompt(ws: dict, port: int, t: dict | None = None, cwd: Path | None =
 {listing}
 Read a file when it is relevant. The owner also drops documents here (PDFs, images, notes).
 Swim keeps no copy of what a source says, only that it says something about a subject, and where. A source is dated and never changes: a call, a thread's messages, a mail, a document the owner wrote or dropped, a page on the web. A copy goes stale; a pointer does not.
-- A pointer is a markdown link to a passage: `[call with Jane Park](swim:call/<thread id of Zero>#12-18)` (turns 12 to 18 of a recorded call), `swim:thread/{wid}/<thread id>#4-6` (messages 4 to 6 of a thread, this one included), `swim:mail/{wid}/<conversation key>#2`, `swim:doc/{wid}/<a path in the knowledge base, or uploads/<id>>`, or a web address.
+- A pointer is a markdown link to a passage: `[call with Jane Park](swim:call/<thread id of Zero>#12-18)` (turns 12 to 18 of a recorded call), `swim:thread/{wid}/<thread id>#4-6` (messages 4 to 6 of a thread, this one included), `swim:mail/{wid}/<conversation key>#2` (a mail: always this, never its address in Gmail or Outlook, so the owner opens it in Swim; the key from `GET $SWIM_URL/api/ws/{wid}/mail?q=<words>`, or a Gmail thread id in its place), `swim:doc/{wid}/<a path in the knowledge base, or uploads/<id>>`, or a web address.
 - Read a passage: `curl -s -G -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/source" --data-urlencode "ref=<the reference>"`. Its text numbers the parts as a pointer counts them; leave out `#…` for the whole source. A summary (what is known about a person, an entry of history) is a cache that tells you where to look: before you cite a fact or decide on it, read the passage it comes from. When two sources disagree, the newer one wins: say so.
 - The index is `index/<subject>.md`, one page per subject someone would look for (pricing, a client, an open question): a title, a line on what it covers, then one line per passage, newest first, with its date, the kind of source and who is in it, the subjects it holds in a few words, and the pointer: `- 2026-11-11 · call with Jane Park · free cap or paid tier; where it fits the roadmap → [turns 40-52](swim:call/<id>#40-52)`. Subjects, never claims: "pricing: free cap or paid tier", not "we will charge beyond 10 a month". Add pointers yourself as soon as a source touches a subject (a call sent here, a decision in a thread, a document); nobody approves them. One passage may go on several pages.
 - Every Swim thing has an address of the same form: `swim:person/<id>`, `swim:task/{wid}/<id>` (any record type: event, invoice…), beside the pointers above; a web page by its URL. Find a thing with search first, then follow its links one hop at a time: `curl -s -G -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/links" --data-urlencode "of=<address>"` gives what it links to (`out`) and what links to it (`in`), as addresses with a title and a date, never content (a task → the call it came from → the person on it → their latest mail). Add `rel=` or `dir=in|out` to narrow it.
@@ -586,11 +586,12 @@ def start(wid: str, tid: str, port: int) -> dict:
         late = guardian.for_agent(wid)  # the owner is past their time here: what they said must be done before they leave
         goals = day.for_agent(wid)  # Zero's Main: the owner's goals for today and where they stood on the hour
         edits = compose.told(t)  # the emails of its replies the owner changed since: the agent builds on their text
+        saved = files.told(t)  # the files the owner edited in the thread's copy since: the agent reads them again
         squeeze = any(m.get("compact") for m in pending)  # a manual compaction: Claude Code's /compact, alone in the prompt
         moved = [SWITCHED.format(runner=runner.NAME, ref=f"swim:thread/{wid}/{tid}")] if switched else []
         (runs / f"{stem}.in").write_text(
             "\n".join(m["text"] for m in pending if m.get("compact")) if squeeze else
-            "\n\n".join([*moved, *([edits] if edits else []), *(_said(wid, m, cwd) for m in pending), *([kept] if kept else []),
+            "\n\n".join([*moved, *([edits] if edits else []), *([saved] if saved else []), *(_said(wid, m, cwd) for m in pending), *([kept] if kept else []),
                           *([again.get("note") or AGAIN] if again else []), *([late] if late else []), *([goals] if goals else [])]), encoding="utf-8")
         add_dirs = []
         if t.get("branch"):  # the knowledge base and the history are outside the worktree

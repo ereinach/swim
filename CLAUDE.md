@@ -89,9 +89,10 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/files.py`: files a conversation names, opened in the projector to read and edit. md() marks text that reads as a
   path (`isPath` in `core.js`); `web/files.js` asks the server which lead somewhere (the thread's copy, then the folder, then
   the knowledge base; only under the folder or the owner's home; a `.env` the folder's first, its thread copy being one; a bare name
-  not found there, the one file of that name a few folders down, `_below`), makes those links, and draws a folder as an explorer beside
+  not found there, the one file of that name a few folders down, `_below`; a file git ignores, the folder's, `_folders`), makes those links, and draws a folder as an explorer beside
   an editor, a file in the editor with the explorer folded (a text area over its highlighted copy, no dependency). A save is
-  refused when the file changed on disk since it was read. Its routes (`routes/files.py`) are the owner's only.
+  refused when the file changed on disk since it was read. A save in a thread's copy is committed on its branch at once, that
+  file alone (its Merge button shows), and the agent is told at its next turn (`owner_saved` on the thread, `files.told`). Its routes (`routes/files.py`) are the owner's only.
 - `web/mdview.js`: the Markdown viewer and editor of the projector (one entry of `SHOWS`, `markdown`): every .md text, a file a
   conversation names or a projection, edited and saved with `stamp` (for a projection, the file it was made from, its `source`, while it is there; else its copy). The text is edited as it reads, never as code:
   the drawn text is the editor (contenteditable). The source is cut into blocks (`mdBlocks`), each drawn by `md()` as one element
@@ -219,7 +220,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   projector goes to the `projector` window on the screen it was last on (`layouts.exposeAt`; moved, resized or closed, it is
   remembered as `last` in the layout, `layouts.remember`). Exposure is per place (`projexposed` in the browser's storage): the
   window follows the main window only to a place that is exposed, else it stays as it was; its left rail has a tab per
-  workspace in its colour, the exposed threads under it. A screen gone: the window closes and the projector is back in the main
+  workspace in its colour, the exposed threads under it, each with a button that opens it in the main window (`data-main`, `go` with `focus`); its width is dragged at its edge (`#projrailgrip`, `projrailw` in the browser's storage). A screen gone: the window closes and the projector is back in the main
   window (never a second window on one screen); the owner closing the window clears every exposure (`win:dismissed`). The
   browser pane is in one window at a time, the one that showed it last.
 - `desktop/capture.js`, `desktop/capture-preload.js`, `web/capture.js`: the microphone and the camera in use, a blinking red dot
@@ -228,6 +229,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   (`pane:capture`); main.js keeps it on the view (`v.capture`; a capturing pane is busy, never unloaded) and sends the sum per
   workspace to Swim's pages (`browser:capture`, `capture.tally`). Swim's own page (voice) is counted for the
   workspace on screen when it asked. A project lights its workspace's square.
+- `desktop/dialogs-preload.js`: a site's alert, confirm or prompt in a pane shows as the system's dialog with Swim's icon; a
+  session preload (registered as capture's, `capture.watch(ses, name)`) starts its text with "<site> says:", as Chrome does, and first brings that tab on screen (`pane:dialog`, `back`).
 - `desktop/server.js`: the tray's Server entries: which Swim the window shows (kept in `desktop.json`, as `swim app --server`
   keeps it). A switch quits with code 75 and `swim app` (`desktop.main`) starts the window again; `swim app --autostart on` opens it at login.
 - `desktop/`: the desktop window, an Electron shell around the web app, which gives the projector a real browser. Plain

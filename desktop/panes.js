@@ -24,4 +24,8 @@ function placeOf(url) {
   return key(wid, p[2] === 't' ? p[3] : '');
 }
 
-module.exports = { key, widOf, tidOf, tabOf, placeOfKey, placeOf };
+/* The pane a command of the bar is for (reload, back, the console…): the one it names, when it names one (none there:
+   nothing, never another's); else the one on screen, never one put away. `views`: key -> pane. */
+const aim = (views, named, onScreen) => (named ? views.get(named) : onScreen) || null;
+
+module.exports = { key, widOf, tidOf, tabOf, placeOfKey, placeOf, aim };

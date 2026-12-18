@@ -28,3 +28,14 @@ test('the place a window is at, from its address', () => {
   assert.equal(panes.placeOf(home + '#/w/zero/t/kestrel/123'), 'kestrel/t/123');   /* a project's thread read from Zero */
   assert.equal(panes.placeOf(home + '#/w/my%20ws/t/1'), 'my ws/t/1');
 });
+
+test('a command of the bar is for the pane it names, else the one on screen, never one put away', () => {
+  const meeting = { name: 'meeting' }, page = { name: 'page' };
+  const views = new Map([['zero', meeting], ['kestrel/t/123', page]]);
+  /* the meeting left the screen (it floats): nothing is on screen, so an unnamed reload reaches nothing */
+  assert.equal(panes.aim(views, '', null), null);
+  assert.equal(panes.aim(views, '', page), page);
+  /* named: that pane, on screen or not; a tab with no pane yet (the browser's home) reaches nothing, not the meeting */
+  assert.equal(panes.aim(views, 'kestrel/t/123', null), page);
+  assert.equal(panes.aim(views, 'kestrel/t/123#b:x1', meeting), null);
+});

@@ -59,7 +59,7 @@ contextBridge.exposeInMainWorld('swimDesktop', {
     bounds: send('bounds'),    /* (rect): the rectangle moved or changed size */
     hide: send('hide'),        /* the page stays loaded, out of sight */
     go: send('go'),            /* (text): an address, or words to search for */
-    back: send('back'),
+    back: send('back'),        /* these three and devtools: (wid, tid, tab) names the pane; without, the one on screen */
     forward: send('forward'),
     reload: send('reload'),
     external: send('external'),

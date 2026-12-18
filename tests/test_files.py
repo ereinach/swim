@@ -100,3 +100,38 @@ def test_an_env_file_is_the_folders_not_the_threads_copy(home):
     (wt / ".env").write_text("KEY=1\n")
     got = files.which("shop", "t1", [".env"])
     assert got[".env"]["path"] == str((home / "shop" / ".env").resolve())
+
+
+def _git_shop(home):
+    import subprocess
+    root = home / "shop"
+    (root / ".gitignore").write_text(".env\nlocal.cfg\n")
+    (root / "local.cfg").write_text("folder\n")
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "First"]):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True, capture_output=True)
+    t = store.create_thread("shop", "Edit the app")
+    return t, store.thread_dir("shop", t)
+
+
+def test_a_save_in_a_threads_copy_is_committed_and_told_to_its_agent(home):
+    t, wt = _git_shop(home)
+    (wt / "notes.txt").write_text("the agent's work in progress\n")
+    p = str(wt / "src" / "app.py")
+    files.write("shop", p, "x = 3\n", files.read("shop", p)["stamp"])
+    work = store.work("shop", store.get_thread("shop", t["id"]))
+    assert work["ahead"] == 1  # its Merge button shows
+    show = store._hgit(wt, "show", "--name-only", "--format=", "HEAD").stdout.split()
+    assert show == ["src/app.py"]  # the owner's file alone: the agent's work stays its own
+    t = store.get_thread("shop", t["id"])
+    note = files.told(t)
+    assert "`src/app.py`" in note and "owner_saved" not in t
+    assert files.told(t) == ""
+
+
+def test_a_file_git_ignores_opens_in_the_folder_not_the_threads_copy(home):
+    t, wt = _git_shop(home)
+    (wt / "local.cfg").write_text("thread copy\n")
+    got = files.which("shop", t["id"], ["local.cfg", "src/app.py"])
+    assert got["local.cfg"]["path"] == str((home / "shop" / "local.cfg").resolve())
+    assert got["src/app.py"]["path"] == str((wt / "src" / "app.py").resolve())
+    assert files.read("shop", str(wt / "local.cfg"))["path"] == str((home / "shop" / "local.cfg").resolve())

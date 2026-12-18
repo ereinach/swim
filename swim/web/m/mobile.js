@@ -605,6 +605,9 @@ function composerInsert(text, replace = false) {
   el.dispatchEvent(new Event('input'));
   el.focus();
 }
+/* `/skill` and `!!command` complete as they are typed, for the workspace the box writes to (commands.js). */
+CMD.ws = () => (S.route.page === 'new' ? M.into : S.route.wid) || 'zero';
+cmdAttach($('#say'), $('#cmdmenu'));
 $('#say').addEventListener('input', () => {
   const el = $('#say');
   grow(el);

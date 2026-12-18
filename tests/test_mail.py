@@ -692,3 +692,18 @@ def test_the_same_mail_in_two_mailboxes_shows_once(box, monkeypatch):
     mail._ROWS.clear()
     contract = [r for r in mail.inbox("zero") if r["subject"] == "Contract"]
     assert [r["count"] for r in contract] == [2]
+
+
+def test_a_link_to_gmail_finds_its_conversation_in_swim(box, tmp_path):
+    """An agent wrote Gmail's address of a mail: the page asks which conversation it is, and opens it in Swim."""
+    from swim import server, sources
+    mail.sync("zero")
+    ck = next(r["key"] for r in mail.inbox("zero") if r["subject"] == "Contract")
+    assert mail.find("zero", "t1") == ck and mail.find("zero", "1") == ck and mail.find("zero", "nope") == ""
+    assert sources.read("zero", "swim:mail/zero/t1")["open"] == {"workspace": "zero", "mail": ck}  # a Gmail id as the key
+    acme = store.add_workspace(tmp_path / "acme", "Acme")["id"]
+    with TestClient(server.app) as client:
+        assert client.get(f"/api/ws/{acme}/mail/find?id=t1", headers=H).json() == {"workspace": "zero", "key": ck}
+        agent = {**H, "X-Swim-Agent": permissions.badge(acme, "t1")}
+        assert client.get(f"/api/ws/{acme}/mail/find?id=t1", headers=agent).status_code == 404  # an agent: its own mail only
+        assert client.get("/api/ws/zero/mail/find?id=nope", headers=H).status_code == 404

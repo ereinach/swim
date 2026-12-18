@@ -7,8 +7,16 @@ html.role-projector.desk #app { padding-top: 30px; }
 
 /* The exposed projector's left side: a tab per workspace, in its colour, the threads exposed from it under it. */
 #projrail { display: none; }
-html.role-projector #projrail:not([hidden]) { display: flex; flex-direction: column; gap: 10px; position: absolute; left: 0; top: 0; bottom: 0; width: 150px; padding: 10px 6px; overflow-y: auto; border-right: .5px solid var(--frame); }
-html.role-projector #projector:has(#projrail:not([hidden])) { padding-left: 150px; }
+html.role-projector #projrail:not([hidden]) { display: flex; flex-direction: column; gap: 10px; position: absolute; left: 0; top: 0; bottom: 0; width: var(--rw, 150px); padding: 10px 6px; overflow-y: auto; border-right: .5px solid var(--frame); }
+html.role-projector #projector:has(#projrail:not([hidden])) { padding-left: var(--rw, 150px); }
+/* its right edge, dragged, sets its width (kept in this browser, `projrailw`) */
+#projrailgrip { display: none; }
+html.role-projector #projrail:not([hidden]) + #projrailgrip { display: block; position: absolute; z-index: 2; top: 0; bottom: 0; left: calc(var(--rw, 150px) - 4px); width: 8px; cursor: col-resize; touch-action: none; }
+html.role-projector #projrailgrip:hover, html.role-projector #projrailgrip:focus-visible { background: linear-gradient(90deg, transparent 3px, var(--ac) 3px, var(--ac) 5px, transparent 5px); outline: none; }
+#projrail .rr { display: flex; align-items: center; min-width: 0; }
+#projrail .rr .rt { flex: 1; min-width: 0; }
+#projrail .ro { flex: none; display: grid; place-items: center; padding: 5px; opacity: 0; }
+#projrail .rr:hover .ro, #projrail .ro:focus-visible { opacity: 1; }
 #projrail .rg { display: flex; flex-direction: column; gap: 1px; }
 #projrail button { text-align: left; padding: 5px 8px; border-radius: 7px; color: var(--mu); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #projrail button:hover { background: var(--tint); color: var(--fg); }

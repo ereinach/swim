@@ -120,13 +120,13 @@ def _mail(wid: str, path: list[str], span) -> dict:
     other, ck = path
     _own(wid, other)
     try:
-        c = mail.conversation(other, ck, read=False)
+        c = mail.conversation(other, mail.find(other, ck) or ck, read=False)  # a mailbox's own id (a Gmail address's end) too
     except KeyError:
         raise Unknown("there is no such mail conversation") from None
     items = [f"{m['from'].get('name') or m['from'].get('address')} ({m['date'][:16].replace('T', ' ')}): {m.get('body') or m.get('snippet') or ''}"
              for m in c["messages"]]
     return {"title": f"Mail: {c['subject']}", "date": c["messages"][0]["date"][:10], "text": _cut(items, span),
-            "parts": len(items), "open": {"workspace": other, "mail": ck}}
+            "parts": len(items), "open": {"workspace": other, "mail": c["key"]}}
 
 
 def _doc(wid: str, path: list[str], span) -> dict:

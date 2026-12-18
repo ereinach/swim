@@ -4,7 +4,7 @@
 /* Knowledge is two panes: a narrow tree of every markdown file on the left, the open file on the right.
    The tree holds the knowledge base (`clients/acme.md`) and the workspace folder's own files, routed with
    a leading slash (`/docs/VISION.md`). Folders remember being closed while the page is open. */
-const KB = { closed: new Set() };
+const KB = { closed: new Set(), q: '', find: '', asked: 0, scroll: 0 };
 function mdTree(files, href, open, depth, key) {
   const root = { dirs: {}, files: [] };
   files.forEach((f) => {
@@ -27,7 +27,10 @@ async function knowledge() {
   const [kb, docs] = await Promise.all([api(`/ws/${wid}/knowledge`), api(`/ws/${wid}/docs`).catch(() => null)]);
   const folder = ws().path.split('/').filter(Boolean).pop() || ws().path;
   const empty = (t) => `<div class="trow mu" style="--depth:1"><span class="nm">${t}</span></div>`;
-  const tree = `<nav class="ktree" aria-label="Files">
+  const tree = `<nav class="ktree ${KB.q ? 'searching' : ''}" aria-label="Files">
+      <input class="field ksearch" type="search" placeholder="Search the text of every file" aria-label="Search in Knowledge" spellcheck="false" autocomplete="off" value="${esc(KB.q)}">
+      <div class="kresults" aria-live="polite"></div>
+      <div class="kfiles">
       <div class="label">Knowledge base</div>
       ${kb.length ? mdTree(kb.map((f) => ({ ...f, path: f.name })), (p) => p, name, 0, 'kb:') : ''}
       ${kb.some((f) => f.name.startsWith('bookmarks/')) ? '' : folderRow('kb:bookmarks/', 'bookmarks', 0, empty('Bookmark a tab of the projector.'))}
@@ -36,13 +39,19 @@ async function knowledge() {
       <div class="label" style="padding-top:18px" title="${esc(ws().path)}">${esc(folder)}/</div>
       ${!docs ? `<div class="trow mu"><span class="nm" style="white-space:normal">Could not list the folder's files. If Swim was just updated, restart it in <a href="#/admin">Settings</a>.</span></div>`
         : docs.length ? mdTree(docs, (p) => '/' + p, name, 0, 'ws:') : empty('No markdown files.')}
+      </div>
     </nav>`;
   const frame = (right) => {
+    const was = $('.ktree');   /* the tree is drawn again with each file: it keeps where it was scrolled to */
+    if (was) KB.scroll = was.scrollTop;
     $('#main').innerHTML = `<div class="kpage ${name === undefined ? '' : 'open'}">${tree}<div class="page stack">${right}</div></div>`;
+    $('.ktree').scrollTop = KB.scroll;
+    $('.ktree').onscroll = (e) => { KB.scroll = e.target.scrollTop; };
     $('#main').querySelectorAll('.ktree details').forEach((d) => {
       d.ontoggle = () => { KB.closed[d.open ? 'delete' : 'add'](d.dataset.key); };
     });
     dropInto($('.kpage'), wid, name);
+    kbSearchBind(wid, name);
     /* a bookmark picked in the tree opens its address in the projector too */
     $('.ktree').addEventListener('click', (e) => { const r = e.target.closest('.trow[data-go]'); if (r) KB.go = decodeURIComponent(r.dataset.go.split('/knowledge/')[1] || ''); });
   };
@@ -95,6 +104,11 @@ async function knowledge() {
       });
       return;
     }
+    if (KB.find) {   /* opened from a search: the find bar looks for its words in the file */
+      const q = KB.find;
+      KB.find = '';
+      if (!viewer) requestAnimationFrame(() => { FIND.q = q; findOpen('.kpage > .page'); });
+    }
     if (viewer) {
       const box = $('#kshow');
       Promise.resolve(viewer.draw(box, { name: shown, title: shown }, raw))
@@ -113,6 +127,50 @@ async function knowledge() {
     });
   };
   show(isNew);
+}
+/* Search: the box at the top of the tree looks for the words typed in the text of every file (kbsearch.py) and
+   shows the files that hold them all in the tree's place, best first, each with its title and the lines that say them.
+   A pick opens the file with the find bar on its words. The search stays while the page is open; Esc clears it. */
+function kbSearchBind(wid, open) {
+  const input = $('.ksearch'), nav = $('.ktree');
+  let wait;
+  const run = async () => {
+    const q = KB.q.trim(), asked = ++KB.asked;
+    nav.classList.toggle('searching', !!q);
+    if (!q) return void ($('.kresults').innerHTML = '');
+    const hits = await api(`/ws/${wid}/knowledge-search?q=${encodeURIComponent(q)}`).catch((e) => ({ error: e.message }));
+    if (asked !== KB.asked || !$('.kresults')) return;   /* a newer search, or the owner left */
+    $('.kresults').innerHTML = hits.error ? `<div class="trow mu"><span class="nm">${esc(hits.error)}</span></div>` : kbHits(hits, open);
+  };
+  input.oninput = () => { KB.q = input.value; clearTimeout(wait); wait = setTimeout(run, 120); };
+  input.onkeydown = (e) => {
+    if (e.key === 'Escape' && input.value) { e.preventDefault(); e.stopPropagation(); input.value = KB.q = ''; run(); }
+    else if (e.key === 'Enter') { e.preventDefault(); $('.kresults .khit')?.click(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); $('.kresults .khit')?.focus(); }
+  };
+  $('.kresults').onclick = (e) => { const h = e.target.closest('.khit'); if (h) KB.find = h.dataset.find || ''; };
+  $('.kresults').onkeydown = (e) => {
+    const all = [...document.querySelectorAll('.kresults .khit')], i = all.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); (all[i + (e.key === 'ArrowDown' ? 1 : -1)] || (e.key === 'ArrowUp' ? input : null))?.focus(); }
+  };
+  if (KB.q) run();
+}
+const kbMarked = (l) => {
+  let out = '', at = 0;
+  for (const [a, b] of l.marks || []) { out += esc(l.text.slice(at, a)) + `<mark>${esc(l.text.slice(a, b))}</mark>`; at = b; }
+  return out + esc(l.text.slice(at));
+};
+function kbHits(hits, open) {
+  if (!hits.length) return '<div class="trow mu"><span class="nm">No file holds all these words.</span></div>';
+  return `<div class="label">${hits.length === 40 ? 'The 40 best files' : hits.length === 1 ? '1 file' : hits.length + ' files'}</div>` + hits.map((h) => {
+    const file = h.path.split('/').pop(), dir = h.path.slice(0, -file.length);
+    return `<button class="khit" data-go="${base()}/knowledge/${encodeURIComponent(h.name)}" data-find="${esc(h.find)}" ${h.name === open ? 'aria-current="page"' : ''} title="${esc((h.name.startsWith('/') ? 'In the workspace folder: ' : '') + h.path)}">
+      <span class="kh-name">${esc(file)}${h.name.startsWith('/') ? ' <span class="mu">· folder</span>' : ''}</span>
+      ${dir ? `<span class="kh-dir mu">${esc(dir)}</span>` : ''}
+      ${h.title && h.title !== file ? `<span class="kh-title">${esc(h.title)}</span>` : ''}
+      ${h.lines.map((l) => `<span class="kh-line mu">${kbMarked(l)}</span>`).join('')}
+    </button>`;
+  }).join('');
 }
 /* Files dropped on the Knowledge page go into the knowledge base: into the folder they are dropped
    on, else at its top. The chat in the bottom panel still takes drops as attachments. */

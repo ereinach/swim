@@ -5,6 +5,7 @@
    Loaded before core.js, whose helpers ($, esc, api) it uses once the page is up. */
 'use strict';
 
+/* `CMD.ws`: a page that has no workspace in its route (the phone's) says which one the box is for. */
 const CMD = { lists: {}, skills: {}, el: null, at: -1, hits: [], pick: 0, mark: '!!' };
 
 /* The `!!word` or `/word` the caret is in, or null. A path (`/usr/bin`) is not one: a second slash ends it. */
@@ -36,7 +37,7 @@ async function cmdUpdate(el) {
   const w = cmdWord(el);
   if (!w) return cmdClose();
   /* per workspace: a command switched off there (People unticked for !!people) shows crossed out, with why */
-  const wid = S.route.wid || '';
+  const wid = CMD.ws ? CMD.ws() : (S.route.wid || '');
   let list;
   if (w.mark === '/') list = (await cmdSkills(wid)).map((s) => ({ name: s.id, about: s.description || s.name }));
   else list = CMD.lists[wid] || (CMD.lists[wid] = await api('/commands?ws=' + encodeURIComponent(wid)).catch(() => []));

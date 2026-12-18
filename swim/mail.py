@@ -887,6 +887,18 @@ def correspondent(wid: str, ck: str) -> str:
     return next((p.get("name") or p.get("address") or "" for m in reversed(ms) for p in m.get("to") or []), "")
 
 
+def find(wid: str, sid: str) -> str:
+    """The key of the conversation a mailbox's own id names in this workspace's mail (a Gmail address ends on its
+    conversation's id, or on one message's), or "". So a link to Gmail an agent wrote opens the conversation in Swim."""
+    sid = sid.strip()
+    if not sid:
+        return ""
+    for m in _box(wid)["messages"].values():
+        if sid in (m.get("thread"), m.get("id")) and chats.only(wid, [m]):
+            return _conv(m)
+    return ""
+
+
 def conversation(wid: str, ck: str, read: bool = True, whole: bool = False) -> dict:
     """A conversation's messages, oldest first. Opening it (`read`, the owner's) marks it read, here at once and on
     its mailbox in the background. `whole` gives it as the mailbox shows it (whole()): the owner's replies among the

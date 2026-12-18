@@ -4,8 +4,10 @@ A path in a reply (`swim/web/core.js:115`, `.env`, `~/notes/plan.md`) becomes a 
 relative one is looked for in the thread's copy of the folder, then in the workspace folder (where `.env` and what git
 does not track live), then in its knowledge base. Only what is under the workspace folder or the owner's home is
 reached. A bare name not found there (`.env` that lives in `server/`) is looked for a few folders down, and leads
-to the one file of that name when there is only one. A `.env` file is the folder's before the thread's: the thread's
-is only a copy (deps.py). The projector shows a folder as an explorer beside an editor, and a file in the editor with its folder's
+to the one file of that name when there is only one. A file git ignores (`.env`, a local setting) is the folder's
+before the thread's: the thread's is only a copy (deps.py), or one the merge would never carry, so the owner edits the
+folder's. A save in a thread's copy is committed on its branch at once, which shows its Merge button, and the thread's
+agent is told at its next turn which files the owner changed (`told`). The projector shows a folder as an explorer beside an editor, and a file in the editor with its folder's
 explorer folded away (`web/files.js`). The routes are the owner's only: an agent edits files itself.
 Standard library only.
 """
@@ -14,9 +16,10 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
-from . import store
+from . import pulse, store
 
 TEXT_MAX = 2 * 1024 * 1024  # a larger file is not opened in the editor
 LIST_MAX = 2000  # entries listed in one folder
@@ -32,6 +35,40 @@ def _roots(wid: str, tid: str = "") -> list[Path]:
     folder = Path(store.workspace(wid)["path"])
     wt = store.state_dir(wid) / "worktrees" / tid if tid and re.fullmatch(r"[\w-]+", tid) else None
     return [p for p in (wt, folder, store.state_dir(wid) / "knowledge") if p and p.is_dir()]
+
+
+IGNORED_FOR = 5  # seconds a worktree's list of ignored files is kept
+_IGNORED: dict[str, tuple[float, set[str]]] = {}
+
+
+def _ignored(wt: Path, rel: str) -> bool:
+    """Whether git ignores `rel` in the worktree `wt`: one git call per worktree every few seconds, not one per path."""
+    at, names = _IGNORED.get(str(wt), (0.0, set()))
+    if time.monotonic() - at > IGNORED_FOR:
+        out = store._hgit(wt, "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z")
+        names = {n.rstrip("/") for n in out.stdout.split("\0") if n} if out.returncode == 0 else set()
+        _IGNORED[str(wt)] = (time.monotonic(), names)
+    parts = Path(rel).parts
+    return any("/".join(parts[:i]) in names for i in range(1, len(parts) + 1))
+
+
+def _thread_of(wid: str, p: Path) -> tuple[str, Path] | None:
+    """The thread whose worktree holds `p`, and that worktree; None when it is elsewhere."""
+    trees = (store.state_dir(wid) / "worktrees").resolve()
+    if trees not in p.parents:
+        return None
+    tid = p.relative_to(trees).parts[0]
+    return tid, trees / tid
+
+
+def _folders(wid: str, p: Path) -> Path:
+    """The folder's own file for a file git ignores in a thread's copy, when the folder has it; else `p`."""
+    at = _thread_of(wid, p)
+    if not at or not p.is_file():
+        return p
+    rel = p.relative_to(at[1])
+    mine = Path(store.workspace(wid)["path"]).resolve() / rel
+    return mine if mine.is_file() and _ignored(at[1], str(rel)) else p
 
 
 def _below(root: Path, name: str) -> Path | None:
@@ -85,7 +122,7 @@ def resolve(wid: str, tid: str, ref: str) -> tuple[Path, int | None]:
         except (OSError, RuntimeError):
             continue
         if f.exists() and _allowed(wid, f):
-            return f, line
+            return _folders(wid, f), line
     raise KeyError(ref)
 
 
@@ -168,4 +205,40 @@ def write(wid: str, path: str, text: str, stamp: int | None = None) -> dict:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+    _commit(wid, p)
     return {"path": str(p), "stamp": _stamp(p), "size": p.stat().st_size}
+
+
+def _commit(wid: str, p: Path) -> None:
+    """A file the owner saved in a thread's copy: committed on its branch, that file alone (the agent's work in progress
+    stays its own), and noted on the thread for its agent's next turn. Never fails the save."""
+    at = _thread_of(wid, p)
+    if not at:
+        return
+    tid, wt = at
+    rel = str(p.relative_to(wt))
+    try:
+        t = store.get_thread(wid, tid)
+    except Exception:
+        return
+    if t.get("branch") and (wt / ".git").exists() and not _ignored(wt, rel):
+        store._hgit(wt, "add", "--", rel)
+        store._hgit(wt, *store._ident(wt), "commit", "-q", "--no-verify", "-m", f"The owner edited {rel}", "--", rel)
+    with store.lock:
+        t = store.get_thread(wid, tid)
+        saved = t.get("owner_saved") or []
+        if rel not in saved:
+            t["owner_saved"] = [*saved, rel]
+            store.save_thread(t)
+    pulse.changed(wid, tid)  # the thread's Merge button shows now
+
+
+def told(t: dict) -> str:
+    """The files the owner saved in this thread's copy since its agent last heard, for its next turn; taken off the
+    thread (call it under the store's lock, and save the thread)."""
+    saved = t.pop("owner_saved", None)
+    if not saved:
+        return ""
+    names = ", ".join(f"`{r}`" for r in saved)
+    return (f"(From Swim: since your last reply the owner edited {names} themselves, in this thread's copy, and the change"
+            " is committed on its branch. Read them again before you change them, and keep what the owner wrote.)")

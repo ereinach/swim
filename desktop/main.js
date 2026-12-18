@@ -71,6 +71,7 @@ function profile(wid, pid) {
     }
     share.allow(ses);   /* a meeting in the pane may share a screen or a window (share.js) */
     capture.watch(ses);   /* each page says when it holds the microphone or the camera (capture.js) */
+    capture.watch(ses, 'dialogs-preload.js');   /* a site's alert names the site: not Swim talking (dialogs-preload.js) */
     ses.swim = name;
   }
   return name;
@@ -416,13 +417,20 @@ on('close', (wid, tid, tab) => {
 on('bounds', (rect) => { if (shown) place(rect); });
 on('hide', detach);
 on('go', go);
-on('back', () => view && view.webContents.navigationHistory.goBack());
-on('forward', () => view && view.webContents.navigationHistory.goForward());
-on('reload', () => view && view.webContents.reload());
-on('devtools', () => view && annotate.devtools(view.webContents));
-on('unpick', () => view && annotate.stop(view.webContents));
-on('find', (text, o) => { if (view && typeof text === 'string' && text) view.webContents.findInPage(text, { findNext: !!(o && o.findNext), forward: !(o && o.forward === false) }); });
-on('unfind', () => view && view.webContents.stopFindInPage('clearSelection'));
+/* What the bar asks is for the pane on screen, or the one it names (wid, tid, tab), never "the one shown last": that one
+   may be a meeting that left the screen and floats (mini.js), and a reload would leave the call. */
+const aimed = (wid, tid, tab) => {
+  const v = panes.aim(views, typeof wid === 'string' && wid ? panes.key(wid, typeof tid === 'string' ? tid : '', typeof tab === 'string' ? tab : '') : '', shown ? view : null);
+  return alive(v) ? v.webContents : null;
+};
+const onPane = (fn) => (...place) => { const wc = aimed(...place); if (wc) fn(wc); };
+on('back', onPane((wc) => wc.navigationHistory.goBack()));
+on('forward', onPane((wc) => wc.navigationHistory.goForward()));
+on('reload', onPane((wc) => wc.reload()));
+on('devtools', onPane((wc) => annotate.devtools(wc)));
+on('unpick', () => { const wc = aimed(); if (wc) annotate.stop(wc); });
+on('find', (text, o) => { const wc = aimed(); if (wc && typeof text === 'string' && text) wc.findInPage(text, { findNext: !!(o && o.findNext), forward: !(o && o.forward === false) }); });
+on('unfind', () => { const wc = aimed(); if (wc) wc.stopFindInPage('clearSelection'); });
 /* The lock's Sync now (web/lock.js): the shared sign-ins are looked at now. Answers whether the server was reached. */
 ipcMain.handle('signins:sync', (e) => (holder(e) ? signins.sync() : false));
 /* A reply the owner just confirmed (web/mail.js): the outbox is looked at now, not at the next minute. */
@@ -448,6 +456,13 @@ ipcMain.on('pane:capture', (e, said) => {
   if (!v || (e.senderFrame && e.senderFrame !== e.sender.mainFrame)) return;
   v.capture = capture.read(said);
   captured();
+});
+/* A site's alert, confirm or prompt is about to show (dialogs-preload.js): its tab comes on screen first, in its workspace
+   and thread, so the owner sees which page asks. */
+ipcMain.on('pane:dialog', (e) => {
+  const at = [...views].find(([, x]) => alive(x) && x.webContents === e.sender);
+  if (!at || (at[1] === view && shown && win && win.isVisible())) return;
+  back(at[0]);
 });
 ipcMain.handle('browser:capturing', (e) => (e.senderFrame && e.senderFrame.url.startsWith(HOME + '/') ? captures() : {}));
 /* The meetings open in a pane now, floating or not (rings.js: a meeting joined rings no more). Any of Swim's windows may ask:

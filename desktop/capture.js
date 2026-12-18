@@ -24,13 +24,14 @@ function tally(list) {
   return out;
 }
 
-/* Called once per browser profile (main.js, profile()): every page of it, at its start, runs the preload. */
-function watch(ses) {
-  const file = path.join(__dirname, 'capture-preload.js');
+/* Called once per browser profile (main.js, profile()): every page of it, at its start, runs the preload (this one,
+   or another of this folder: dialogs-preload.js). */
+function watch(ses, name = 'capture-preload.js') {
+  const file = path.join(__dirname, name);
   try {
     if (typeof ses.registerPreloadScript === 'function') ses.registerPreloadScript({ type: 'frame', filePath: file });
     else ses.setPreloads([...ses.getPreloads(), file]);
-  } catch (err) { console.error('Capture:', err); }
+  } catch (err) { console.error('Preload:', name, err); }
 }
 
 module.exports = { read, tally, watch };

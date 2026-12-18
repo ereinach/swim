@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from .. import office, store
+from .. import kbsearch, office, store
 from .common import Text
 
 router = APIRouter()
@@ -12,6 +12,13 @@ router = APIRouter()
 @router.get("/api/ws/{wid}/knowledge")
 def knowledge(wid: str):
     return store.list_knowledge(wid)
+
+
+@router.get("/api/ws/{wid}/knowledge-search")
+def knowledge_search(wid: str, q: str = ""):
+    """The files of the knowledge base and of the workspace folder that hold every word of `q` (kbsearch.py)."""
+    store.workspace(wid)
+    return kbsearch.search(wid, q)
 
 
 @router.post("/api/ws/{wid}/knowledge")

@@ -37,3 +37,19 @@ a.pill { display: inline-flex; align-items: center; text-decoration: none; }
   .kback { display: inline-flex; }
 }
 .body.doc { color: var(--fg); }
+/* Search (kbSearchBind): the box tops the tree; while it holds words, the results take the files' place */
+.ktree .ksearch { margin: 4px 0 6px; font-size: 13px; }
+.ktree .kresults { display: none; flex-direction: column; gap: 2px; }
+.ktree.searching .kresults { display: flex; }
+.ktree.searching .kfiles { display: none; }
+.ktree .kfiles { display: flex; flex-direction: column; gap: 2px; }
+.ktree .kfiles > * { flex-shrink: 0; }
+.khit { display: flex; flex-direction: column; align-items: stretch; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 8px;
+  background: none; border: 0; color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.khit:hover, .khit:focus-visible, .khit[aria-current] { background: var(--tint); }
+.khit > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.khit .kh-name { font-size: 13px; white-space: nowrap; }
+.khit .kh-dir { font-size: 11px; white-space: nowrap; }
+.khit .kh-title { font-size: 12px; white-space: nowrap; }
+.khit .kh-line { font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.khit mark { background: color-mix(in srgb, var(--ac) 28%, transparent); color: var(--fg); border-radius: 2px; }

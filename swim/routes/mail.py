@@ -6,7 +6,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import focus, h2h, mail, mailprio, office
+from .. import focus, h2h, mail, mailprio, office, store
 from .common import fast
 
 router = APIRouter()
@@ -74,6 +74,19 @@ class Lessons(BaseModel):
 def mail_lessons(wid: str, body: Lessons, request: Request):
     _owner(request)
     return mail.set_lessons(wid, body.lessons)
+
+
+@router.get("/api/ws/{wid}/mail/find")
+def mail_find(wid: str, id: str, request: Request):
+    """The conversation a mailbox's own id names (the end of a Gmail address): in this workspace's mail first, then,
+    for the owner, in another workspace's. 404 when Swim does not hold it, and the link goes to the mailbox."""
+    order = [wid] + ([] if getattr(request.state, "agent", None) else
+                     [w["id"] for w in store.workspaces() if w["id"] != wid])
+    for w in order:
+        ck = mail.find(w, id)
+        if ck:
+            return {"workspace": w, "key": ck}
+    raise HTTPException(404, "Swim does not hold that conversation")
 
 
 @router.get("/api/ws/{wid}/mail/message/{mk}")

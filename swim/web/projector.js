@@ -464,7 +464,7 @@ function projRefresh(id) {
   const site = !isBTab(id) && DESK ? projFind(shownThread(), id) : null, btab = isBTab(id) ? id : site && site.url ? 'p:' + id : null;
   if (btab !== null) {   /* a tab of the browser: its page loads again */
     if (B.cur || B.tab !== btab) { if (site) openProjection(site); else openBrowser(undefined, false, btab); }
-    if (DESK) DESK.browser.reload();
+    if (DESK) DESK.browser.reload(S.route.wid || 'zero', browserTid(), btab);   /* named: a tab whose page is not on screen (the home over it) must not reload the pane shown before, a meeting floating */
     return;
   }
   if (!B.cur || B.cur.p.id !== id) { const p = projFind(shownThread(), id); return p && openProjection(p); }
@@ -492,7 +492,8 @@ async function projBack(place) {
   location.hash = hashOfPlace(go);
   projRail();
 }
-/* The exposed window's left side: a tab per workspace, in its colour, and under it the threads exposed from it. */
+/* The exposed window's left side: a tab per workspace, in its colour, and under it the threads exposed from it, each with
+   a button that opens it in the main window (brought forward). Its width is the owner's, dragged at its edge (`projrailw`). */
 function projRail() {
   const box = $('#projrail');
   if (PROJ_ROLE !== 'projector' || !box) return;
@@ -504,7 +505,8 @@ function projRail() {
   const html = [...groups].map(([wid, items]) => {
     const w = (S.workspaces || []).find((x) => x.id === wid), on = items.some((x) => x.place === here);
     return `<div class="rg${on ? ' on' : ''}" style="--wc:${w ? pureOf(w.colour) : 'var(--mu)'}"><button class="rw" data-place="${esc((items.find((x) => x.place === here) || items[0]).place)}">${esc(w ? w.name : wid)}</button>`
-      + items.map((x) => `<button class="rt${x.place === here ? ' on' : ''}" data-place="${esc(x.place)}" title="${esc(x.title || '')}">${esc(x.title || 'Workspace')}</button>`).join('') + '</div>';
+      + items.map((x) => `<div class="rr"><button class="rt${x.place === here ? ' on' : ''}" data-place="${esc(x.place)}" title="${esc(x.title || '')}">${esc(x.title || 'Workspace')}</button>`
+        + `<button class="ro" data-main="${esc(x.place)}" aria-label="Open in the main window" title="Open ${x.tid ? 'this thread' : 'this workspace'} in the main window">${ICON.msgs}</button></div>`).join('') + '</div>';
   }).join('');
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
   box.hidden = !html;
@@ -742,7 +744,26 @@ function initProjector() {
     const step = { ArrowLeft: 40, ArrowRight: -40 }[e.key];
     if (step) { e.preventDefault(); width(Math.round(Math.max(336, Math.min(window.innerWidth - 470, $('#projector').getBoundingClientRect().width + 16 + step)))); }
   };
-  $('#projrail').onclick = (e) => { const b = e.target.closest('[data-place]'); if (b && b.dataset.place !== projPlace()) location.hash = hashOfPlace(b.dataset.place); };
+  $('#projrail').onclick = (e) => {
+    const m = e.target.closest('[data-main]');
+    if (m) return DESK && DESK.windows.send('main', { go: hashOfPlace(m.dataset.main), focus: true });
+    const b = e.target.closest('[data-place]');
+    if (b && b.dataset.place !== projPlace()) location.hash = hashOfPlace(b.dataset.place);
+  };
+  const rgrip = $('#projrailgrip'), rwidth = (w) => {
+    if (w) { root.style.setProperty('--rw', w + 'px'); localStorage.setItem('projrailw', w); }
+    else { root.style.removeProperty('--rw'); localStorage.removeItem('projrailw'); }
+  };
+  rwidth(+localStorage.getItem('projrailw') || 0);
+  const rclamp = (w) => Math.round(Math.max(90, Math.min(window.innerWidth / 2, w)));
+  rgrip.onpointerdown = (e) => { e.preventDefault(); rgrip.setPointerCapture(e.pointerId); document.body.classList.add('resizing'); };
+  rgrip.onpointermove = (e) => { if (rgrip.hasPointerCapture(e.pointerId)) rwidth(rclamp(e.clientX - $('#projector').getBoundingClientRect().left)); };
+  rgrip.onpointerup = rgrip.onpointercancel = () => document.body.classList.remove('resizing');
+  rgrip.ondblclick = () => rwidth(0);
+  rgrip.onkeydown = (e) => {
+    const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
+    if (step) { e.preventDefault(); rwidth(rclamp($('#projrail').getBoundingClientRect().width + step)); }
+  };
   window.addEventListener('storage', (e) => { if (e.key === 'projexposed') { projRail(); if (B.open) projector(); } });
   screensWatch();
   if (!DESK) return;

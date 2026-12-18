@@ -36,6 +36,19 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   guard(() => a.dataset.skill ? showSkill(a.dataset.skill) : showSource(a.dataset.cite));
 });
+/* A link to a conversation in Gmail in a thread's message (an agent copied its address from the mailbox) opens it in Swim when Swim holds it,
+   in the workspace on screen first (mail/find), else goes to Gmail as before. Not on the phone, which has no mail page. */
+const GMAIL_ID = /^https:\/\/mail\.google\.com\/mail\/[^#]*#.+\/([0-9a-f]{12,20})$/i;
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('.msg .body a[href^="https://mail.google.com/"]');   /* in what an agent wrote, never the mail page's own button */
+  const id = a && !location.pathname.startsWith('/m') && !e.metaKey && !e.ctrlKey && !e.shiftKey && GMAIL_ID.exec(a.href)?.[1];
+  if (!id || !S.route?.wid) return;
+  e.preventDefault();
+  e.stopPropagation();
+  fetch(`/api/ws/${encodeURIComponent(S.route.wid)}/mail/find?id=${encodeURIComponent(id)}`, { headers: { 'X-Swim': '1' } })
+    .then((r) => r.ok ? r.json() : null).catch(() => null)
+    .then((c) => c ? go(`#/w/${c.workspace}/m/${encodeURIComponent(c.key)}`) : window.open(a.href, '_blank', 'noopener'));
+}, true);
 /* An interaction's pointers, under its line in a timeline. */
 const citeLinks = (cite) => (cite || []).map((c, n) => /^https?:/.test(c)
   ? `<a href="${esc(c)}" target="_blank" rel="noopener">web</a>`

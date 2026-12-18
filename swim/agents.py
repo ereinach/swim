@@ -306,20 +306,22 @@ def seed_agents() -> list[str]:
 
 
 PLUGIN = "swim"  # the library's skills reach Claude Code as a plugin of this name: `/swim:<id>`, or `/<id>`
-STANDARD = Path(".agents") / "skills"  # where a project keeps its skills for every agent (Codex, Antigravity, VS Code, `npx skills`)
+STANDARDS = (Path(".agents") / "skills", Path(".agent") / "skills")  # where a project keeps its skills for every agent (Codex, Antigravity, VS Code, `npx skills`; `.agent/` is where a package's `init`, Avalanche's, copies them)
+STANDARD = STANDARDS[0]
 
 
 def project_skills(cwd: Path | str | None) -> dict[str, Path]:
-    """The skills a project keeps in the standard place, `.agents/skills/`, in the folder an agent works in and each one
+    """The skills a project keeps in the standard places, `.agents/skills/` and `.agent/skills/`, in the folder an agent works in and each one
     above it up to the repository's root (the nearest wins), by id. Claude Code reads only `.claude/skills/`, so Swim gives
     it these through its plugin; Codex reads them itself. A skill `.claude/skills/` holds too is left to Claude Code."""
     if not cwd:
         return {}
     here, out = Path(cwd), {}
     for d in [here, *here.parents]:
-        for p in sorted((d / STANDARD).glob("*/SKILL.md")) if (d / STANDARD).is_dir() else []:
-            if p.parent.name not in out and not (here / ".claude" / "skills" / p.parent.name / "SKILL.md").is_file():
-                out[p.parent.name] = p.parent
+        for std in STANDARDS:
+            for p in sorted((d / std).glob("*/SKILL.md")) if (d / std).is_dir() else []:
+                if p.parent.name not in out and not (here / ".claude" / "skills" / p.parent.name / "SKILL.md").is_file():
+                    out[p.parent.name] = p.parent
         if (d / ".git").exists():  # the repository's root (a worktree's is a file)
             break
     return out
@@ -411,7 +413,7 @@ def skill_text(wid: str, path: str) -> str:
     """A SKILL.md a reply used, for the owner to read; only one under where skills are kept."""
     p = Path(path).resolve()
     folder = Path(store.workspace(wid)["path"]).resolve()  # or a project's own, in .agents/skills/ (a thread's copy too)
-    mine = folder in p.parents and p.parent.parent.name == STANDARD.name and p.parent.parent.parent.name == STANDARD.parent.name
+    mine = folder in p.parents and any(p.parent.parent.name == std.name and p.parent.parent.parent.name == std.parent.name for std in STANDARDS)
     if p.name != "SKILL.md" or not p.is_file() or not (mine or any(r.resolve() in p.parents for r in _skill_roots(wid) if r.exists())):
         raise KeyError(path)
     return _text(p)
@@ -1061,11 +1063,13 @@ def roster(wid: str, specialists: bool = True) -> str:
     hire = f"""
 - Zero's specialists not hired here yet: {more}. When the owner wants one here: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/agents/<id>/hire" -d '{{"adapt": false}}'`, or `true` to have it rewrite its brief for this project in a first thread.""" if more else ""
     scope = "" if wid == "zero" else ', "scope": "workspace" for this workspace only or "global" for every workspace'
+    how = f"""To add a skill to the library (the owner says "install this skill", gives a link to a SKILL.md, a zip or a GitHub folder): `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/skills" -d '{{"url": "<address>"}}'`; it is then there for every agent of the workspace and called with `/<id>`. A package that ships skills (Avalanche's `init` copies them to `.agent/skills/`) needs nothing more: the skills a project keeps in `.agents/skills/` or `.agent/skills/` are read from its folder."""
     library = f"""
 ### Skills library
 Skills within your reach. Read one when the work calls for it.
 {shelf}
-""" if shelf else ""
+{how}
+"""
     if not specialists:
         return library.replace("### Skills library", "## Skills library", 1)
     return f"""

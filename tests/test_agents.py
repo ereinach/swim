@@ -441,3 +441,12 @@ def test_a_new_thread_answers_before_its_agent_starts(lambi, fake_claude, monkey
         assert started == [t["id"]]
         done = _wait_idle(lambi, t["id"])
         assert done["messages"][-1]["role"] == "agent"
+
+
+def test_project_skills_in_agent_folder(tmp_path):
+    """A package's `init` (Avalanche's) copies its skill to `.agent/skills/`: a run in the project finds it."""
+    (tmp_path / ".git").mkdir()
+    d = tmp_path / ".agent" / "skills" / "avalanche"
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text("---\nname: avalanche\ndescription: workflows\n---\nbody\n")
+    assert agents.project_skills(tmp_path) == {"avalanche": d}
