@@ -14,7 +14,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   threads at each refresh (the rail, the thread list, the phone) reads `thread_heads`: each thread without its conversation,
   the last message cut short and `count`; `list_threads` gives them whole. `thread_heads` and `records.find` read a folder
   through `kept_folder`: kept while the folder keeps its stat (every write replaces a file whole, which dates its folder),
-  each file looked at again every `FOLDER_GLANCE` seconds; the server reads them all once as it starts (`server._warm`).
+  each file looked at again every `FOLDER_GLANCE` seconds, one read of a folder at a time (the pages that ask meanwhile take what it made, `_FLIGHTS`); the server reads them all once as it starts (`server._warm`).
   What a turn says many times a second (`draft`, `activity`) is never written to the thread's file each time: `store.live`
   keeps it in memory, laid over the file by every read of the thread (`_lay`), and saved at the first word, at the thread's
   next save and every `LIVE_SAVE` seconds.

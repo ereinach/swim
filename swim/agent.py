@@ -816,7 +816,9 @@ def context_from_log(log: Path) -> dict | None:
 
 
 def resume_all(port: int) -> None:
-    """After a restart: re-attach to agents still working, and send anything left pending."""
+    """After a restart: re-attach to agents still working, and send anything left pending. Run before the server
+    listens: a pending turn starts in the background (`start_soon`), as making its worktree again (git) may take minutes
+    on a loaded machine, and the pages must not wait for it."""
     for ws in store.workspaces():
         for t in store.list_threads(ws["id"]):
             if "context" not in t and not running(t) and t.get("session_id"):  # threads from before context was kept
@@ -829,7 +831,7 @@ def resume_all(port: int) -> None:
             if running(t):
                 _watch(ws["id"], t["id"], port, None)
             elif any(m.get("pending") for m in t["messages"]):
-                start(ws["id"], t["id"], port)
+                start_soon(ws["id"], t["id"], port)
 
 
 def _watch(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:

@@ -107,6 +107,9 @@ def read_json(path: Path, default=None):
 
 _FOLDERS: dict[str, tuple] = {}  # a folder -> (its stat, when it was last looked at, what was made of its files, pickled)
 FOLDER_GLANCE = 10.0  # seconds a folder that kept its stat is trusted without a look at each of its files
+_FLIGHTS: dict[str, dict] = {}  # a folder -> the read of it under way (kept_folder): its stat, done, what it made
+_FLIGHTS_LOCK = threading.Lock()
+FLIGHT_WAIT = 30.0  # seconds a page waits for another's read of the same folder before it reads it itself
 
 
 def kept_folder(folder: Path, make, shared: bool = False):
@@ -124,13 +127,34 @@ def kept_folder(folder: Path, make, shared: bool = False):
     hit = _FOLDERS.get(key)
     if hit and stamp and hit[0] == stamp and time.monotonic() - hit[1] < FOLDER_GLANCE:
         return hit[3] if shared else pickle.loads(hit[2])
-    data = make()
-    if stamp and time.time_ns() - stamp[0] > RACY:  # as read_json: not kept when just changed
+    # One read at a time per folder and stat: the pages that ask meanwhile wait for it and take what it made, rather
+    # than reading the same hundreds of files each (a loaded machine then answered every page in minutes).
+    with _FLIGHTS_LOCK:
+        flight = _FLIGHTS.get(key)
+        mine = flight is None or flight["stamp"] != stamp
+        if mine:
+            flight = _FLIGHTS[key] = {"stamp": stamp, "done": threading.Event(), "blob": None, "error": None}
+    if not mine:
+        if flight["done"].wait(FLIGHT_WAIT) and flight["error"] is None and flight["blob"] is not None:
+            return pickle.loads(flight["blob"])
+        return make()  # the read it waited on failed or drags: its own
+    try:
+        data = make()
         blob = pickle.dumps(data, pickle.HIGHEST_PROTOCOL)
-        _FOLDERS[key] = (stamp, time.monotonic(), blob, pickle.loads(blob) if not shared else data)
-    else:
-        _FOLDERS.pop(key, None)
-    return data
+        flight["blob"] = blob
+        if stamp and time.time_ns() - stamp[0] > RACY:  # as read_json: not kept when just changed
+            _FOLDERS[key] = (stamp, time.monotonic(), blob, pickle.loads(blob) if not shared else data)
+        else:
+            _FOLDERS.pop(key, None)
+        return data
+    except BaseException as exc:
+        flight["error"] = exc
+        raise
+    finally:
+        flight["done"].set()
+        with _FLIGHTS_LOCK:
+            if _FLIGHTS.get(key) is flight:
+                del _FLIGHTS[key]
 
 
 WRITES = [0]  # how many files Swim wrote: what is kept a glance (GLANCE) is kept only while nothing was
