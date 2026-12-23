@@ -188,9 +188,10 @@ function mailAttOpen(m, n) {
 }
 
 /* A draft in the mailbox, not sent: never drawn as a mail that went. Its text in italics, lighter, and one click on it
-   edits it in place (to, cc, the text): Save draft writes it back to the mailbox's drafts, Send sends it from there
-   (mail.redraft). The quote and the signature are left out of the text, and the mailbox adds its signature again. A
-   draft with files is edited in the mailbox, so they stay on it. */
+   edits it in place (to, cc, the text), kept in the mailbox's drafts as it is typed (`mailKeeper`); Send sends it from
+   there (mail.redraft), Discard deletes it. The last message of the conversation, it opens straight in its form: the
+   reply the owner was writing. The quote and the signature are left out of the text, and the mailbox adds its signature
+   again. A draft with files is edited in the mailbox, so they stay on it. */
 function mailDraftMsg(m) {
   const text = (m.draft.text || '').trim(), files = (m.files || []).length || (m.attachments || []).length;
   const addrs = (xs) => (xs || []).map((x) => x.address).join(', ');
@@ -200,30 +201,105 @@ function mailDraftMsg(m) {
     ${files ? '' : `<form class="mailform maildraftform" hidden><input name="to" placeholder="To" aria-label="To" value="${esc(addrs(m.to))}">
       <input name="cc" placeholder="Cc" aria-label="Cc" value="${esc(addrs(m.cc))}">
       <textarea name="text" rows="6" placeholder="Write here" aria-label="Draft">${esc(text)}</textarea>
-      <div class="inline"><button class="pill" type="submit">Send</button><button type="button" data-save>Save draft</button>
-        <button type="button" data-cancel>Cancel</button><span class="mu mailerr"></span></div></form>`}`;
+      <div class="inline"><button class="pill" type="submit">Send</button><button type="button" data-cancel>Close</button>
+        <button type="button" data-discard>Discard</button><span class="mu mailerr"></span></div></form>`}`;
 }
 function mailDraftEdit(c) {
-  document.querySelectorAll('#main .mailmsg.isdraft').forEach((el) => {
+  const els = [...document.querySelectorAll('#main .mailmsg.isdraft')];
+  els.forEach((el) => {
     const view = el.querySelector('.maildraftview'), form = el.querySelector('.maildraftform');
     if (!form) return;
-    const open = () => { view.hidden = true; form.hidden = false; form.text.focus(); };
-    view.onclick = open;
+    const keep = mailKeeper(c, form, { mk: el.dataset.mk });
+    const open = (focus = true) => { view.hidden = true; form.hidden = false; if (focus) form.text.focus(); };
+    view.onclick = () => open();
     view.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
-    form.querySelector('[data-cancel]').onclick = () => { form.hidden = true; view.hidden = false; };
-    const split = (v) => v.split(/[,;]/).map((a) => a.trim()).filter(Boolean);
-    const put = (send) => guard(async () => {
-      const err = form.querySelector('.mailerr'), btns = form.querySelectorAll('button');
-      btns.forEach((b) => { b.disabled = true; }); err.textContent = send ? 'Sending…' : 'Saving…';
-      try {
-        await api(`/ws/${S.route.wid}/mail/${encodeURIComponent(c.key)}/redraft`, 'POST',
-          { mk: el.dataset.mk, to: split(form.to.value), cc: split(form.cc.value), text: form.text.value, send });
-        await mail(true);
-      } catch (x) { err.textContent = x.message; } finally { btns.forEach((b) => { b.disabled = false; }); }
-    });
-    form.onsubmit = (e) => { e.preventDefault(); put(true); };
-    form.querySelector('[data-save]').onclick = () => put(false);
+    form.querySelector('[data-cancel]').onclick = () => {
+      keep.flush();
+      view.querySelector('.body').innerHTML = form.text.value.trim() ? esc(form.text.value.trim()) : '<span class="mu">Empty draft</span>';
+      form.hidden = true; view.hidden = false;
+    };
+    form.querySelector('[data-discard]').onclick = () => keep.discard();
+    form.onsubmit = (e) => { e.preventDefault(); keep.send(); };
+    if (el.classList.contains('last')) open(false);
   });
+}
+
+/* A reply kept in the mailbox's drafts as the owner writes it, so it is there when they come back, here or in the
+   mailbox: a save a moment after they stop typing, and at once when they leave the page (mail.redraft). The first save
+   makes the draft (or names the one already there, `mk`); each answers its id, by which the next writes it again.
+   Saves go one after the other, so one draft is made. A copy waits in this browser too (`mailLocal`), for a save
+   that did not go through; it goes once the conversation shows the draft, or the reply is sent or discarded. A forward
+   is not kept in the mailbox (its text alone would lose the mail it forwards): its copy here only. */
+const MAIL_KEEP_MS = 1500;
+function mailLocal(ck, v) {
+  const k = `maildraft:${S.route.wid}:${ck}`;
+  if (v === undefined) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
+  if (v) localStorage.setItem(k, JSON.stringify(v)); else localStorage.removeItem(k);
+}
+function mailKeeper(c, form, { mk = '', did = '', how = () => 'reply' } = {}) {
+  const url = `/ws/${S.route.wid}/mail/${encodeURIComponent(c.key)}/redraft`, note = form.querySelector('.mailerr');
+  const split = (v) => v.split(/[,;]/).map((a) => a.trim()).filter(Boolean);
+  let timer = 0, chain = Promise.resolve();
+  const now = () => ({ do: how(), to: form.to.value, cc: form.cc.value, text: form.text.value });
+  const said = () => JSON.stringify(now());
+  let saved = said();   /* as the mailbox has it: nothing to save until it changes */
+  const save = () => {
+    clearTimeout(timer); timer = 0;
+    if (how() === 'forward') return chain;
+    chain = chain.then(async () => {
+      const v = said();
+      if (v === saved || (!did && !mk && !form.text.value.trim())) return;
+      note.textContent = 'Saving…';
+      try {
+        const got = await api(url, 'POST', { mk: did ? '' : mk, did, to: split(form.to.value), cc: split(form.cc.value), text: form.text.value });
+        did = got.draft || did; saved = v;
+        mailLocal(c.key, { ...now(), did, at: Date.now() });
+        note.textContent = form.isConnected ? 'Saved in drafts' : '';
+      } catch (x) { note.textContent = `Not saved in the mailbox: ${x.message}`; }
+    });
+    return chain;
+  };
+  const typed = () => {
+    mailLocal(c.key, { ...now(), did, at: Date.now() });
+    clearTimeout(timer); timer = setTimeout(save, MAIL_KEEP_MS);
+  };
+  form.addEventListener('input', typed);
+  /* leaving the page, or the window: what waits is saved at once */
+  const leave = () => { if (timer) save(); };
+  const hide = () => { if (document.hidden) leave(); };
+  const gone = () => { leave(); removeEventListener('pagehide', leave); document.removeEventListener('visibilitychange', hide); };
+  addEventListener('hashchange', gone, { once: true });
+  addEventListener('pagehide', leave);
+  document.addEventListener('visibilitychange', hide);
+  const busy = (on, word = '') => { form.querySelectorAll('button').forEach((b) => { b.disabled = on; }); if (word) note.textContent = word; };
+  return {
+    flush: save,
+    did: () => did,
+    reset() { did = ''; mk = ''; saved = ''; },
+    send: () => guard(async () => {
+      if (!split(form.to.value).length) { note.textContent = 'Say who it goes to.'; return; }
+      clearTimeout(timer); timer = 0;
+      busy(true, 'Sending…');
+      try {
+        await chain;
+        if (did || mk) await api(url, 'POST', { mk: did ? '' : mk, did, to: split(form.to.value), cc: split(form.cc.value), text: form.text.value, send: true });
+        else await api(`/ws/${S.route.wid}/mail/${encodeURIComponent(c.key)}/send`, 'POST', { do: how(), to: split(form.to.value), cc: split(form.cc.value), text: form.text.value });
+        mailLocal(c.key, null); did = ''; saved = ''; form.text.value = '';
+        await mail(true);
+      } catch (x) { note.textContent = x.message; } finally { busy(false); }
+    }),
+    discard: () => guard(async () => {
+      clearTimeout(timer); timer = 0;
+      busy(true, 'Discarding…');
+      try {
+        await chain;
+        if (!did && mk) did = (await api(url, 'POST', { mk, to: split(form.to.value), cc: split(form.cc.value), text: form.text.value })).draft;
+        if (did) await api(`${url}/drop`, 'POST', { did });
+        mailLocal(c.key, null); did = ''; mk = ''; saved = ''; form.text.value = '';
+        await mail(true);
+      } catch (x) { note.textContent = x.message; } finally { busy(false); }
+    }),
+  };
 }
 
 /* A conversation as Gmail shows it: oldest at the top, the last at the bottom, open; the others folded to one line.
@@ -292,36 +368,47 @@ function mailActions(c, archive = true) {
 }
 
 /* At the end of a conversation, as in Gmail: Reply, Reply all and Forward. Each opens a small form (to, cc, text) that
-   sends from the mailbox; it is the owner's click, so an agent never sends. Outlook's is not tried on a live account yet. */
+   sends from the mailbox; it is the owner's click, so an agent never sends. A reply is kept in the mailbox's drafts as
+   it is typed (`mailKeeper`): leave and come back, it is the conversation's draft, open where it was. Close keeps it,
+   Discard deletes it. Outlook's is not tried on a live account yet. */
 function mailReplyBar(c) {
   return `<div class="mailreply"><div class="mailreplybtns">
     <button data-reply="reply" class="pill">${ICON.reply} Reply</button><button data-reply="all" class="pill">${ICON.replyall} Reply all</button><button data-reply="forward" class="pill">${ICON.fwd} Forward</button></div>
     <form class="mailform" hidden><input name="to" placeholder="To" aria-label="To"><input name="cc" placeholder="Cc" aria-label="Cc">
       <textarea name="text" rows="6" placeholder="Write here" aria-label="Message"></textarea>
-      <div class="inline"><button class="pill" type="submit">Send</button><button type="button" data-cancel>Cancel</button><span class="mu mailerr"></span></div></form></div>`;
+      <div class="inline"><button class="pill" type="submit">Send</button><button type="button" data-cancel>Close</button>
+        <button type="button" data-discard>Discard</button><span class="mu mailerr"></span></div></form></div>`;
 }
 function mailReplyWire(c) {
   const box = $('#main .mailreply'), form = box.querySelector('form'), last = c.messages[c.messages.length - 1];
   const mine = new Set([c.me, ...c.messages.filter((m) => m.me).map((m) => m.from.address)].filter(Boolean));
   const heard = [...c.messages].reverse().find((m) => !m.me) || last;
   const list = (xs) => [...new Set(xs.filter((a) => a && !mine.has(a)))].join(', ');
-  box.querySelectorAll('[data-reply]').forEach((b) => { b.onclick = () => {
+  const drafted = c.messages.some((m) => m.draft);
+  let local = mailLocal(c.key);
+  if (local && drafted && local.do !== 'forward') { mailLocal(c.key, null); local = null; }   /* the mailbox has it: its draft card */
+  const keep = mailKeeper(c, form, { did: local?.did || '', how: () => form.dataset.do || 'reply' });
+  box.querySelectorAll('[data-reply]').forEach((b) => { b.onclick = async () => {
     const how = b.dataset.reply;
+    if (!form.hidden && form.text.value.trim() && !confirm('Start over? What you wrote stays in the drafts.')) return;
+    await keep.flush(); keep.reset();
     form.hidden = false; form.dataset.do = how;
     form.to.value = how === 'forward' ? '' : list(how === 'all' ? [(heard.reply_to || [])[0] || heard.from.address, ...heard.to.map((x) => x.address)] : [(heard.reply_to || [])[0] || heard.from.address]);
     form.cc.value = how === 'all' ? list(heard.cc.map((x) => x.address)) : '';
+    form.text.value = '';
+    form.querySelector('.mailerr').textContent = '';
     form.text.placeholder = how === 'forward' ? 'Add a note (optional)' : 'Write here';
     (how === 'forward' ? form.to : form.text).focus();
   }; });
-  form.querySelector('[data-cancel]').onclick = () => { form.hidden = true; };
-  form.onsubmit = (e) => { e.preventDefault(); guard(async () => {
-    const err = form.querySelector('.mailerr'), go = form.querySelector('[type=submit]'), split = (v) => v.split(/[,;]/).map((a) => a.trim()).filter(Boolean);
-    go.disabled = true; err.textContent = '';
-    try {
-      await api(`/ws/${S.route.wid}/mail/${encodeURIComponent(c.key)}/send`, 'POST', { do: form.dataset.do, to: split(form.to.value), cc: split(form.cc.value), text: form.text.value });
-      form.hidden = true; form.text.value = ''; await mail(true);
-    } catch (x) { err.textContent = x.message; } finally { go.disabled = false; }
-  }); };
+  form.querySelector('[data-cancel]').onclick = () => { keep.flush(); form.hidden = true; };
+  form.querySelector('[data-discard]').onclick = () => keep.discard();
+  form.onsubmit = (e) => { e.preventDefault(); keep.send(); };
+  if (local && (local.text || '').trim()) {   /* came back before the mailbox showed the draft, or a forward: as it was */
+    form.hidden = false; form.dataset.do = local.do || 'reply';
+    form.to.value = local.to || ''; form.cc.value = local.cc || ''; form.text.value = local.text;
+    form.querySelector('.mailerr').textContent = local.did ? 'Saved in drafts' : 'Not saved yet';
+    if (!local.did && local.do !== 'forward') keep.flush();
+  }
 }
 
 /* A reply in a LinkedIn or WhatsApp conversation: a draft first (the owner's, or one an agent wrote), kept as it is typed;

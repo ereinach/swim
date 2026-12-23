@@ -419,7 +419,7 @@ def test_a_draft_is_drawn_as_a_draft_and_edited_from_its_conversation(box, monke
         agent = {**H, "X-Swim-Agent": permissions.badge("zero", "t1")}
         body = {"mk": d["key"], "to": ["bob@x.org"], "cc": [], "text": "Parfait, jeudi."}
         assert client.post(f"/api/ws/zero/mail/{ck}/redraft", json=body, headers=agent).status_code == 403
-        assert client.post(f"/api/ws/zero/mail/{ck}/redraft", json=body, headers=H).json() == {"sent": False, "saved": True}
+        assert client.post(f"/api/ws/zero/mail/{ck}/redraft", json=body, headers=H).json() == {"sent": False, "saved": True, "draft": "r9"}
         method, url, raw = went[-1]
         assert method == "PUT" and url.endswith("/drafts/r9?uploadType=multipart")
         assert b'"threadId": "tsent"' in raw and b"Parfait, jeudi." in raw and b"Subject: Re: our call" in raw
@@ -427,6 +427,33 @@ def test_a_draft_is_drawn_as_a_draft_and_edited_from_its_conversation(box, monke
         assert went[-1] == ("POST", f"{mailboxes.GMAIL}/drafts/send", {"id": "r9"})
         r = client.post(f"/api/ws/zero/mail/{ck}/redraft", json={**body, "mk": ms[0]["key"]}, headers=H)  # not a draft
         assert r.status_code == 400
+
+
+def test_a_reply_is_kept_in_the_drafts_as_it_is_written(box, monkeypatch):
+    """The reply form saves to the mailbox's drafts as the owner types: made once, written again by its id, sent from
+    there, or discarded."""
+    from swim import permissions, server
+    mail.sync("zero")
+    ck = next(c["key"] for c in mail.inbox("zero") if c["subject"] == "Re: our call")
+    went = []
+    monkeypatch.setattr(mailboxes, "_get", lambda acc, url: {})
+    monkeypatch.setattr(mailboxes, "_proxy", lambda acc, method, url, raw, kind: went.append((method, url, raw)) or {"id": "r7", "message": {"id": "m7"}})
+    monkeypatch.setattr(mailboxes, "_json", lambda acc, method, url, body=None: went.append((method, url, body)) or {})
+    with TestClient(server.app) as client:
+        body = {"to": ["bob@x.org"], "cc": [], "text": "Thursday works."}
+        agent = {**H, "X-Swim-Agent": permissions.badge("zero", "t1")}
+        assert client.post(f"/api/ws/zero/mail/{ck}/redraft", json=body, headers=agent).status_code == 403
+        assert client.post(f"/api/ws/zero/mail/{ck}/redraft", json=body, headers=H).json()["draft"] == "r7"
+        method, url, raw = went[-1]
+        assert method == "POST" and url.endswith("/drafts?uploadType=multipart") and b"Thursday works." in raw and b'"threadId"' in raw
+        client.post(f"/api/ws/zero/mail/{ck}/redraft", json={**body, "did": "r7", "text": "Thursday at 10."}, headers=H)
+        method, url, raw = went[-1]
+        assert method == "PUT" and url.endswith("/drafts/r7?uploadType=multipart") and b"Thursday at 10." in raw
+        client.post(f"/api/ws/zero/mail/{ck}/redraft", json={**body, "did": "r7", "send": True}, headers=H)
+        assert went[-1] == ("POST", f"{mailboxes.GMAIL}/drafts/send", {"id": "r7"})
+        assert client.post(f"/api/ws/zero/mail/{ck}/redraft/drop", json={"did": "r7"}, headers=agent).status_code == 403
+        assert client.post(f"/api/ws/zero/mail/{ck}/redraft/drop", json={"did": "r7"}, headers=H).json() == {"dropped": True}
+        assert went[-1] == ("DELETE", f"{mailboxes.GMAIL}/drafts/r7", None)
 
 
 def test_gmail_tabs_make_the_panels(box, monkeypatch):

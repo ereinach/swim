@@ -533,13 +533,32 @@ def modes(ws: dict) -> dict:
     return {a: dict(c) for a, c in (ws.get("calendars") or {}).items() if isinstance(c, dict)}
 
 
+_PRIMARY: dict[str, tuple] = {}  # an account -> (its file's stat, the ids of its primary calendars)
+
+
+def _primary(acc: str) -> set[str]:
+    """The account's own calendars, kept until its file changes: `mode` is asked once per event, and reading the
+    whole file each time (its events copied out) cost the calendar routine seconds of the server's every minute."""
+    try:
+        st = os.stat(_path(acc))
+        stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        stamp = None
+    hit = _PRIMARY.get(acc)
+    if hit and stamp and hit[0] == stamp:
+        return hit[1]
+    ids = {c["id"] for c in held(acc)["calendars"] if c.get("primary")}
+    _PRIMARY[acc] = (stamp, ids)
+    return ids
+
+
 def mode(ws: dict, acc: str, cal: str) -> str:
     said = modes(ws).get(acc, {}).get(cal)
     if said:
         return said
     if ws["id"] == "zero":
         return "all"
-    return "all" if any(c["id"] == cal and c.get("primary") for c in held(acc)["calendars"]) else "off"
+    return "all" if cal in _primary(acc) else "off"
 
 
 def set_mode(wid: str, acc: str, cal: str, m: str) -> dict:
@@ -790,8 +809,15 @@ def _save(wid: str, data: dict) -> None:
 
 
 def _ruled(ws: dict) -> list[dict]:
-    """The events of the calendars a workspace takes by rule."""
-    return [e for a in accounts(ws) for e in held(a)["events"] if mode(ws, a, e["calendar"]) == "rules"]
+    """The events of the calendars a workspace takes by rule. Only a calendar the workspace said is taken by rule (a
+    calendar not said is never "rules"), so an account with none is not read: the routine asks every minute."""
+    said = modes(ws)
+    out = []
+    for a in accounts(ws):
+        ruled = {c for c, m in said.get(a, {}).items() if m == "rules"}
+        if ruled:
+            out += [e for e in held(a)["events"] if e["calendar"] in ruled]
+    return out
 
 
 def candidates(wid: str) -> list[dict]:

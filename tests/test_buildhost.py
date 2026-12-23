@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from swim import buildhost, gate
+from test_swim import home  # noqa: F401  (fixture)
 
 SSHD = shutil.which("sshd") or ("/usr/sbin/sshd" if Path("/usr/sbin/sshd").exists() else None)
 
@@ -132,3 +133,20 @@ def test_routes_are_the_owners_and_an_unset_machine_says_so(tmp_path, monkeypatc
         assert buildhost.prompt("zero") == ""
         tid = store.create_thread("zero", "x")["id"]  # not posted: the route would start a real agent, left running after the test
         assert c.post("/api/ws/zero/build", headers=h, json={"command": "cargo build", "thread": tid}).status_code == 503
+
+
+def test_a_command_off_the_list_is_put_to_the_owner(home, monkeypatch):  # noqa: F811
+    from swim import permissions, store
+    store.update_workspace("zero", {"buildhost": {"host": "mac", "user": "me", "allow": ["cargo build"]}})
+    t = store.create_thread("zero", "build it")
+    real = permissions.owner_says
+    monkeypatch.setattr(permissions, "owner_says", lambda *a, **k: real(*a, **{**k, "patience": 0}))
+    ran = []
+    monkeypatch.setattr(buildhost, "copy", lambda *a: ran.append("copy"))
+    monkeypatch.setattr(buildhost, "_ssh", lambda cfg, remote, timeout: ran.append(remote) or subprocess.CompletedProcess([], 0, "ok", ""))
+    got = buildhost.run("zero", t["id"], "cargo fmt --all --check")
+    assert got["refused"] and "not answered yet" in got["error"] and not ran  # it waits for the owner, never "bad tool name"
+    asked = permissions.pending(store.get_thread("zero", t["id"]))
+    assert len(asked) == 1 and asked[0]["what"].startswith("cargo fmt --all --check") and asked[0]["risk"]
+    store.update_thread("zero", t["id"], go=True, approvals=[])  # a turn sent with !!go: it goes through
+    assert buildhost.run("zero", t["id"], "cargo fmt --all --check")["ok"] and ran[0] == "copy"

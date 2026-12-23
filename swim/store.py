@@ -27,6 +27,8 @@ import shutil
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -825,7 +827,32 @@ def _hgit(cwd: Path, *args: str) -> subprocess.CompletedProcess:
 _ASKED: dict[str, tuple] = {}  # a repo's folder -> (its refs' dates, {a question: git's answer})
 
 
+_LOOK: ContextVar[dict | None] = ContextVar("_LOOK", default=None)  # within one_look: what git and the refs said, this request
+
+
+@contextmanager
+def one_look():
+    """Within it, the repos' branches are looked at once and each git question asked once: a request that lists
+    every project's threads (Zero's) asked the same ones dozens of times, each walking .git/refs again. What changes
+    meanwhile shows at the next request."""
+    token = _LOOK.set({})
+    try:
+        yield
+    finally:
+        _LOOK.reset(token)
+
+
 def _refs(root: Path, *more: str) -> tuple | None:
+    look = _LOOK.get()
+    if look is not None:
+        k = ("refs", str(root), more)
+        if k not in look:
+            look[k] = _refs_now(root, *more)
+        return look[k]
+    return _refs_now(root, *more)
+
+
+def _refs_now(root: Path, *more: str) -> tuple | None:
     """The dates of what holds a repo's branches: any commit, branch made or switch changes one. None when it cannot be
     told (the folder's .git is a file, as in a worktree) or when one changed too recently to tell the next change apart.
     `more` are other folders of refs/ to watch too ("remotes": a fetch)."""
@@ -848,7 +875,13 @@ def _asked(root: Path, *args: str) -> str:
     asks the same ones each time, and each costs a process."""
     stamp = _refs(root)
     if stamp is None:
-        return _hgit(root, *args).stdout
+        look = _LOOK.get()
+        if look is None:
+            return _hgit(root, *args).stdout
+        k = ("git", str(root), args)
+        if k not in look:
+            look[k] = _hgit(root, *args).stdout
+        return look[k]
     kept = _ASKED.get(str(root))
     if not kept or kept[0] != stamp:
         kept = _ASKED[str(root)] = (stamp, {})

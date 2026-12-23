@@ -2,7 +2,8 @@
 
 Each command is one entry of COMMANDS. Most tell the agent what to do with the message (`ask`);
 `fast` and `go` change how its turn runs (`go`: no approvals for that turn, see `given`), and `later` holds the message until the subscription has room to
-spare (see `due`). The web app completes a command as it is typed, from `GET /api/commands`.
+spare (see `due`). `local` marks the thread (`local` on it, until `server`): each of its turns is told to run what is heavy on the
+workspace's build machine (buildhost.py), not on this computer. The web app completes a command as it is typed, from `GET /api/commands`.
 """
 
 import re
@@ -36,6 +37,10 @@ COMMANDS = [
             "\"$SWIM_URL/api/ws/$SWIM_WS/doctrine\"`, change or add the rule this message calls for, keep the rest as it "
             "is and the rules short, and save the whole text with `-X PUT` on the same address, with `-H 'X-Swim: 1' "
             "-H 'Content-Type: application/json'` and `-d '{\"text\": \"…\"}'`. Show the rule you wrote in your reply."},
+    {"name": "local", "aliases": ["mac"], "about": "From now on, this thread's heavy work runs on your build machine, not here",
+     "ask": ""},
+    {"name": "server", "about": "Back to running all of this thread's work here (undoes !!local)",
+     "ask": ""},
     {"name": "agent", "about": "Hand this to the right specialist",
      "ask": "Do not answer this yourself: hand it to the specialist agent best suited to it, in a sub-thread with its id, "
             "the text saying all it needs. If no specialist fits, say so and say which one the owner could hire."},
@@ -73,8 +78,12 @@ def given(text: str, cmds: list[str], agent: str | None) -> bool:
 def off(wid: str) -> dict[str, str]:
     """The commands switched off in a workspace, each with why. One the owner still writes is kept on the
     message, shown crossed out, and does nothing."""
-    from . import store
-    return {} if store.people_on(wid) else {"people": "People is off in this workspace's Preferences"}
+    from . import buildhost, store
+    off = {} if store.people_on(wid) else {"people": "People is off in this workspace's Preferences"}
+    cfg = buildhost.config(store.workspace(wid))
+    if not cfg["host"] or not cfg["user"]:
+        off["local"] = "No build machine is set: Preferences → Access, Build machine"
+    return off
 
 
 def asks(names: list[str]) -> list[str]:

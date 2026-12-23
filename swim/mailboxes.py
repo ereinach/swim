@@ -368,28 +368,44 @@ class Gmail:
                       else {"threadId": reply["thread"]}, raw)
 
     @staticmethod
-    def _upload(account: str, method: str, url: str, meta: dict, raw: bytes) -> None:
+    def _upload(account: str, method: str, url: str, meta: dict, raw: bytes) -> dict:
         """Gmail's multipart upload: its JSON (the thread named) beside the whole message."""
         cut = "swim" + secrets.token_hex(12)
         body = (f"--{cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
                 f"{json.dumps(meta)}\r\n--{cut}\r\nContent-Type: message/rfc822\r\n\r\n").encode() \
             + raw + f"\r\n--{cut}--".encode()
-        _proxy(account, method, url, body, f"multipart/related; boundary={cut}")
+        return _proxy(account, method, url, body, f"multipart/related; boundary={cut}")
 
     @staticmethod
-    def redraft(account: str, d: dict, m: dict, send: bool, reply: dict | None = None) -> None:
-        """The owner's draft `d` (a message of the conversation Gmail labels DRAFT) written again with `m` (to, cc,
-        body): left in the drafts, or sent. Its quote is left out and the mailbox's signature added again, as Gmail's
-        own tools write a reply."""
+    def draft_id(account: str, d: dict) -> str:
+        """The id in Gmail's drafts of `d`, a message of the conversation labelled DRAFT (Gmail names a draft apart
+        from its message, whose id changes at each save)."""
         drafts = _get(account, f"{GMAIL}/drafts?maxResults=500").get("drafts") or []
         did = next((str(x.get("id")) for x in drafts if str((x.get("message") or {}).get("id")) == d["id"]), "")
         if not did:
             raise Error("This draft is no longer in Gmail's drafts: it was sent or deleted there.")
-        raw = Gmail._raw(account, {"bcc": [], "images": {}, "attached": [], "subject": d.get("subject", ""), **m}, reply)
-        Gmail._upload(account, "PUT", f"{GMAIL_UP}/drafts/{did}?uploadType=multipart",
-                      {"id": did, "message": {"threadId": d["thread"]}}, raw)
+        return did
+
+    @staticmethod
+    def keep_draft(account: str, did: str, m: dict, reply: dict, send: bool = False) -> str:
+        """A reply in the conversation of `reply` kept in the drafts as the owner writes it (`m`: to, cc, body, subject):
+        made the first time (no `did`), written again after, and sent from there with `send`. Its quote is left out and
+        the mailbox's signature added, as Gmail's own tools write a reply. Returns the draft's id."""
+        raw = Gmail._raw(account, {"bcc": [], "images": {}, "attached": [], "subject": reply.get("subject", ""), **m}, reply)
+        meta = {"message": {"threadId": reply["thread"]}}
+        got = Gmail._upload(account, "PUT", f"{GMAIL_UP}/drafts/{did}?uploadType=multipart", {"id": did, **meta}, raw) if did \
+            else Gmail._upload(account, "POST", f"{GMAIL_UP}/drafts?uploadType=multipart", meta, raw)
+        did = str((got or {}).get("id") or did)
+        if not did:
+            raise Error("Gmail kept the draft but gave no id for it: look in its drafts.")
         if send:
             _json(account, "POST", f"{GMAIL}/drafts/send", {"id": did})
+        return did
+
+    @staticmethod
+    def drop_draft(account: str, did: str) -> None:
+        """The owner's Discard: the draft Swim kept for them, deleted from the drafts."""
+        _json(account, "DELETE", f"{GMAIL}/drafts/{did}")
 
     @staticmethod
     def _raw(account: str, m: dict, reply: dict | None) -> bytes:
@@ -633,14 +649,30 @@ class Outlook:
                 start = end + 1
 
     @staticmethod
-    def redraft(account: str, d: dict, m: dict, send: bool, reply: dict | None = None) -> None:
-        """The owner's draft `d` written again with `m` (to, cc, body, as plain text), left in the drafts or sent.
-        Not tried on a live account yet."""
+    def draft_id(account: str, d: dict) -> str:
+        """Outlook names a draft by its message."""
+        return d["id"]
+
+    @staticmethod
+    def keep_draft(account: str, did: str, m: dict, reply: dict, send: bool = False) -> str:
+        """A reply to `reply` kept in the drafts as the owner writes it (`m`: to, cc, body, as plain text): made the
+        first time as Graph's reply draft (`createReply`, `createReplyAll` when `m` names more than one), written again
+        after, sent from there with `send`. Returns the draft's id. Not tried on a live account yet."""
         who = lambda xs: [{"emailAddress": {"address": a}} for a in xs]
-        _json(account, "PATCH", f"{GRAPH}/messages/{d['id']}", {"toRecipients": who(m["to"]), "ccRecipients": who(m["cc"]),
-                                                                 "body": {"contentType": "Text", "content": m["body"]}})
+        if not did:
+            how = "createReplyAll" if len(m["to"]) + len(m["cc"]) > 1 else "createReply"
+            did = str(_json(account, "POST", f"{GRAPH}/messages/{reply['id']}/{how}", {}).get("id") or "")
+            if not did:
+                raise Error("Outlook gave no id for the draft: look in its drafts.")
+        _json(account, "PATCH", f"{GRAPH}/messages/{did}", {"toRecipients": who(m["to"]), "ccRecipients": who(m["cc"]),
+                                                             "body": {"contentType": "Text", "content": m["body"]}})
         if send:
-            _json(account, "POST", f"{GRAPH}/messages/{d['id']}/send")
+            _json(account, "POST", f"{GRAPH}/messages/{did}/send")
+        return did
+
+    @staticmethod
+    def drop_draft(account: str, did: str) -> None:
+        _json(account, "DELETE", f"{GRAPH}/messages/{did}")
 
     @staticmethod
     def forward(account: str, m: dict, to: list[str], cc: list[str], text: str) -> None:

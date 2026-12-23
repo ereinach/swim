@@ -18,6 +18,7 @@ class Machine(BaseModel):
 class Run(BaseModel):
     command: str
     thread: str = ""  # the owner's call names its thread; an agent's is its own
+    wait: int = 0  # seconds to wait for it, up to buildhost.LONGEST; 0: half an hour
 
 
 def _owner(request: Request) -> None:
@@ -53,6 +54,6 @@ def build(wid: str, body: Run, request: Request):
     if not tid:
         raise HTTPException(400, "thread: whose folder to build")
     try:
-        return buildhost.run(wid, tid, body.command)
+        return buildhost.run(wid, tid, body.command, body.wait or 1800)
     except buildhost.Unset as why:
         raise HTTPException(503, str(why)) from None

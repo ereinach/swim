@@ -957,31 +957,51 @@ def draft_text(m: dict) -> str:
     return (text[:found.start()] if found else text).strip()
 
 
-def redraft(wid: str, ck: str, mk: str, to: list[str], cc: list[str], text: str, send: bool = False) -> dict:
-    """A draft of the conversation (`mk`) written again from its card, left in the mailbox's drafts or sent: the
-    owner's click only (the route refuses an agent). The quote under it goes; the signature is the mailbox's."""
-    to, cc = [a.strip() for a in to if a.strip()], [a.strip() for a in cc if a.strip()]
+def _drafting(wid: str, ck: str) -> tuple[list[dict], type]:
+    """A mail conversation whose reply the owner drafts here: its messages and its mailbox's service."""
     ms = sorted((m for m in _box(wid)["messages"].values() if _conv(m) == ck), key=lambda m: m["date"])
     if not ms:
         raise KeyError(ck)
-    if send and not to:
-        raise Error("Say who it goes to.")
     mine = boxes(store.workspace(wid))
     if ms[-1]["account"] not in mine:
         raise Error("This mailbox is no longer ticked in the workspace's Preferences.")
+    svc = SERVICES[mine[ms[-1]["account"]]]
+    if not hasattr(svc, "keep_draft"):
+        raise Error("Drafts are kept here for Gmail and Outlook only.")
+    return ms, svc
+
+
+def redraft(wid: str, ck: str, mk: str, to: list[str], cc: list[str], text: str, send: bool = False, did: str = "") -> dict:
+    """A reply kept in the mailbox's drafts as the owner writes it, or sent from there: the owner's only (the route
+    refuses an agent). A draft already in the conversation is named by its message (`mk`), the first time; after,
+    by the draft's id (`did`), which every save answers (Gmail's message changes at each). With neither, a new draft
+    answers the conversation's last message. The quote under it goes; the signature is the mailbox's."""
+    to, cc = [a.strip() for a in to if a.strip()], [a.strip() for a in cc if a.strip()]
+    if send and not to:
+        raise Error("Say who it goes to.")
+    ms, svc = _drafting(wid, ck)
     got = whole_conversation(wid, ms)
-    d = next((m for m in got if m.get("key") == mk and is_draft(m)), None)
-    if not d:
-        raise Error("This draft is no longer in the conversation: it was sent or deleted in the mailbox.")
-    if d.get("files") or d.get("attachments"):
-        raise Error("This draft has files: edit it in the mailbox, so they stay on it.")
-    svc = SERVICES[mine[d["account"]]]
-    if not hasattr(svc, "redraft"):
-        raise Error("Drafts are edited here for Gmail and Outlook only.")
-    before = [m for m in got if m["date"] <= d["date"] and m is not d and not is_draft(m)]
-    svc.redraft(d["account"], d, {"to": to, "cc": cc, "body": text}, send, reply=before[-1] if before else None)
+    sent = [m for m in got if not is_draft(m)] or ms
+    reply = sent[-1]
+    if mk and not did:
+        d = next((m for m in got if m.get("key") == mk and is_draft(m)), None)
+        if not d:
+            raise Error("This draft is no longer in the conversation: it was sent or deleted in the mailbox.")
+        if d.get("files") or d.get("attachments"):
+            raise Error("This draft has files: edit it in the mailbox, so they stay on it.")
+        did = svc.draft_id(d["account"], d)
+        reply = ([m for m in sent if m["date"] <= d["date"]] or sent)[-1]
+    did = svc.keep_draft(reply["account"], did, {"to": to, "cc": cc, "body": text}, reply, send)
     (_dir(wid) / "threads" / f"{ck}.json").unlink(missing_ok=True)  # fetched again: the draft as saved, or sent
-    return {"sent": send, "saved": True}
+    return {"sent": send, "saved": True, "draft": did}
+
+
+def drop_draft(wid: str, ck: str, did: str) -> dict:
+    """The owner's Discard: the draft kept for them deleted from the mailbox's drafts."""
+    ms, svc = _drafting(wid, ck)
+    svc.drop_draft(ms[-1]["account"], did)
+    (_dir(wid) / "threads" / f"{ck}.json").unlink(missing_ok=True)
+    return {"dropped": True}
 
 
 def _full(wid: str):

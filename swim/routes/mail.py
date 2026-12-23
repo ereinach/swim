@@ -29,6 +29,32 @@ def _owner(request: Request) -> None:
         raise HTTPException(403, "only the owner sorts mail")
 
 
+_PLACED: dict[tuple, tuple] = {}  # (workspace, archived) -> (what it was made from, the rows placed, the panels' counts)
+
+
+def _placed(wid: str, archived: bool, focused: dict) -> tuple[list[dict], dict]:
+    """Every row of the Inbox given its panel and whether someone waits, with each panel's count and unread. Zero's
+    Inbox is thousands of conversations: placing them took most of a second at every visit and refresh, so the result
+    is kept while the rows (the same list while the Inbox is not made again), the sort, the focus and the owner's
+    addresses stay the same. Shared: the caller copies a row before changing it."""
+    made, items, own = mail._made(wid, archived)[2], mailprio.sorted_(wid), mail.mine()
+    hit = _PLACED.get((wid, archived))
+    if hit and hit[0][0] is made and hit[0][1:] == (items, focused, own):
+        return hit[1], hit[2]
+    panels: dict[str, dict] = {c: {"count": 0, "unread": 0} for c in mailprio.CATS}  # each panel's count and unread, for its tab
+    rows = []
+    for r in made:  # the panel Zero sorted it in (mailprio.py); not sorted yet, or too old to be: Other
+        r = dict(r)
+        r["panel"], r["prio"] = mailprio.panel_of(r, items)
+        r["attn"] = "" if archived else mailprio.attention(r, r["key"] in focused, own)  # someone waiting, or an alert
+        p = panels.setdefault(r["panel"], {"count": 0, "unread": 0})
+        p["count"] += 1
+        p["unread"] += r["unread"]
+        rows.append(r)
+    _PLACED[(wid, archived)] = ((made, items, focused, own), rows, panels)
+    return rows, panels
+
+
 @router.get("/api/ws/{wid}/mail")
 def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -1, q: str = ""):
     """The Inbox's conversations, newest first, with each panel's counts and the mail's status. Its panels are Zero's
@@ -36,15 +62,8 @@ def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -
     too; one that is gone gives the first), `limit` only that many of
     them (0: the status alone), and `more` says how many are left out: Zero's mail is thousands of conversations,
     megabytes the page asked for and drew at each refresh. `q` searches every panel instead."""
-    focused, rows, items = focus.picked(wid), mail.inbox(wid, archived), mailprio.sorted_(wid)
-    panels: dict[str, dict] = {c: {"count": 0, "unread": 0} for c in mailprio.CATS}  # each panel's count and unread, for its tab
-    own = mail.mine()
-    for r in rows:  # the panel Zero sorted it in (mailprio.py); not sorted yet, or too old to be: Other
-        r["panel"], r["prio"] = mailprio.panel_of(r, items)
-        r["attn"] = "" if archived else mailprio.attention(r, r["key"] in focused, own)  # someone waiting, or an alert
-        p = panels.setdefault(r["panel"], {"count": 0, "unread": 0})
-        p["count"] += 1
-        p["unread"] += r["unread"]
+    focused = focus.picked(wid)
+    rows, panels = _placed(wid, archived, focused)
     if q.strip():  # a search looks in every panel: the sender, the subject and the start of the text
         words = q.lower().split()
         rows = [r for r in rows if all(w in f"{r['from']} {r['subject']} {r['snippet']}".lower() for w in words)]
@@ -55,7 +74,7 @@ def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -
         rows = [r for r in rows if r["panel"] == panel or (panel == first and (r["key"] in focused or r["attn"]))]
     shown = rows if limit < 0 else rows[:limit]
     drafts = {x["conv"]: x["thread"] for x in h2h.ready(wid)}  # the replies prepared and waiting, each in its thread
-    return fast({"conversations": [{**r, "focus": focused.get(r["key"], ""), "draft": drafts.get(r["key"], "")} for r in shown], "panels": panels,
+    return fast({"conversations": [{**r, "focus": focused.get(r["key"], ""), "draft": drafts.get(r["key"], "")} for r in shown], "panels": {k: dict(v) for k, v in panels.items()},
                  "panel": panel, "more": len(rows) - len(shown), **mail.status(wid)})
 
 
@@ -155,7 +174,8 @@ def mail_send(wid: str, ck: str, body: Send, request: Request):
 
 
 class Redraft(BaseModel):
-    mk: str  # the draft's message
+    mk: str = ""  # the draft's message, when it is one of the conversation
+    did: str = ""  # the draft's id, once a save answered it
     to: list[str] = []
     cc: list[str] = []
     text: str = ""
@@ -164,10 +184,25 @@ class Redraft(BaseModel):
 
 @router.post("/api/ws/{wid}/mail/{ck}/redraft")
 def mail_redraft(wid: str, ck: str, body: Redraft, request: Request):
-    """A draft of the mailbox edited in the conversation, saved there or sent: the owner's click, never an agent's."""
+    """A reply kept in the mailbox's drafts as the owner writes it (new, or one already there), or sent from there:
+    the owner's, never an agent's."""
     _owner(request)
     try:
-        return mail.redraft(wid, ck, body.mk, body.to, body.cc, body.text, body.send)
+        return mail.redraft(wid, ck, body.mk, body.to, body.cc, body.text, body.send, body.did)
+    except KeyError:
+        raise HTTPException(404, "no such conversation") from None
+
+
+class Drop(BaseModel):
+    did: str
+
+
+@router.post("/api/ws/{wid}/mail/{ck}/redraft/drop")
+def mail_drop_draft(wid: str, ck: str, body: Drop, request: Request):
+    """Discard: the draft kept for the owner deleted from the mailbox's drafts, on their click only."""
+    _owner(request)
+    try:
+        return mail.drop_draft(wid, ck, body.did)
     except KeyError:
         raise HTTPException(404, "no such conversation") from None
 

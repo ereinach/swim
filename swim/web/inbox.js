@@ -190,12 +190,17 @@ function historyRows(nodes) {
   if (!nodes.length) return `<div class="empty">${Life.icon('done', { size: 36, board: true })}<span>No history yet. Archiving a thread writes here what it decided and what it did.</span></div>`;
   return nodes.map(historyNode).join('');
 }
-async function inbox(fresh) {
+async function inbox(fresh, given) {   /* given: the answers as last seen, drawn before asking again */
   const view = ['dashboard', 'archived', 'history'].includes(S.route.arg) ? S.route.arg : 'home';
   const wid = S.route.wid, arg = S.route.arg, dash = view === 'dashboard';
-  const [got, mailbox] = await Promise.all([
-    dash ? null : api(view === 'history' ? `/ws/${wid}/history/overview` : `/ws/${wid}/threads${view === 'archived' ? '?archived=true' : ''}`),
-    view === 'home' || view === 'archived' ? api(`/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel: localStorage.getItem(panelKey(wid)) || PANEL_FIRST, limit: mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}`).catch(() => null) : null]);   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
+  const lists = dash ? null : view === 'history' ? `/ws/${wid}/history/overview` : `/ws/${wid}/threads${view === 'archived' ? '?archived=true' : ''}`;
+  const box = view === 'home' || view === 'archived' ? `/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel: localStorage.getItem(panelKey(wid)) || PANEL_FIRST, limit: mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}` : null;   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
+  if (fresh && !given && (lists || box) && [lists, box].every((u) => !u || keptAnswer(u))) {   /* been here: drawn at once as it was, then as it is */
+    await inbox(true, [lists && keptAnswer(lists), box && keptAnswer(box)]);
+    inbox(false).catch(() => {});
+    return;
+  }
+  const [got, mailbox] = given || await Promise.all([lists && api(lists), box && api(box).catch(() => null)]);
   if (S.route.page !== 'inbox' || S.route.wid !== wid || S.route.arg !== arg) return;   /* the owner moved on while it loaded */
   if (wid === 'zero' && Array.isArray(got)) PULSE.far = [...new Set(got.filter((t) => t.across).map((t) => t.across.workspace))];   /* the projects whose changes move Zero's list (pulse.js) */
   if (fresh) {

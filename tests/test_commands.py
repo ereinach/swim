@@ -78,6 +78,8 @@ def test_a_command_off_in_its_workspace_is_kept_crossed_out_and_does_nothing(hom
     said = agent._said(wid, t["messages"][-1])
     assert "address book" not in said and "knowledge base" in said
     store.update_workspace(wid, {"people": True})
+    assert list(commands.off(wid)) == ["local"]  # no build machine there
+    store.update_workspace(wid, {"buildhost": {"host": "my-mac", "user": "me", "allow": []}})
     assert commands.off(wid) == {}
 
 
@@ -139,3 +141,27 @@ def test_go_and_broad_ask_payments_and_deletions_only(monkeypatch):
     assert gate._why(archive, {}, []) and bash("curl -X POST https://api.stripe.com/v1/refunds -d a=1")
     assert pilot.MONEY.search('Click "Pay now"') and pilot.MONEY.search('Click "Passer commande"')
     assert not pilot.MONEY.search('Click "Unsubscribe"') and not pilot.MONEY.search('Click "Se désabonner"')
+
+
+def test_local_sends_the_thread_s_heavy_work_to_the_build_machine(home, fake_claude):  # noqa: F811
+    from swim import buildhost, server
+    (fake_claude / "signed-in").touch()
+    with TestClient(server.app) as client:
+        t = client.post("/api/ws/zero/threads", json={"text": "!!local run the evals"}, headers=H).json()
+        _wait_idle("zero", t["id"])
+        assert not store.get_thread("zero", t["id"]).get("local")  # no build machine: off, and said so
+        assert t["messages"][0]["off"] == ["local"]
+        store.update_workspace("zero", {"buildhost": {"host": "my-mac", "user": "me", "allow": []}})
+        client.post(f"/api/ws/zero/threads/{t['id']}/messages", json={"text": "!!mac again"}, headers=H)
+        _wait_idle("zero", t["id"])
+        t = store.get_thread("zero", t["id"])
+        assert t["local"]
+        said = agent.system_prompt(store.workspace("zero"), 4747, t)
+        assert "!!local" in said and "my-mac" in said
+        client.post(f"/api/ws/zero/threads/{t['id']}/messages", json={"text": "and the docs"}, headers=H)
+        _wait_idle("zero", t["id"])
+        assert store.get_thread("zero", t["id"])["local"]  # it stays
+        client.post(f"/api/ws/zero/threads/{t['id']}/messages", json={"text": "!!server done"}, headers=H)
+        _wait_idle("zero", t["id"])
+        t = store.get_thread("zero", t["id"])
+        assert not t.get("local") and "!!local" not in buildhost.prompt("zero", t)

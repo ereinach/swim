@@ -103,12 +103,14 @@ def _there(link: dict, known: dict, heads: dict) -> dict | None:
     if not ws:
         return None
     if ws["id"] not in heads:
-        heads[ws["id"]] = {h["id"]: h for h in store.thread_heads(ws["id"])}
+        heads[ws["id"]] = {h["id"]: h for h in store.thread_heads(ws["id"], shared=True)}  # only read
         heads["plans", ws["id"]] = records.plans(ws["id"])  # once per project, not per thread: it reads every task there
+        heads["waiting", ws["id"]] = store.unmerged(ws["id"], [h for h in heads[ws["id"]].values() if h.get("origin")])  # the same
     head = heads[ws["id"]].get(link["id"])
     if not head:
         return None
-    return {**summary(head, heads["plans", ws["id"]], store.unmerged(ws["id"], [head])), "created": head["created"], "workspace": ws["id"], "num": ws["num"], "name": ws["name"], "colour": ws.get("colour")}
+    waiting = heads["waiting", ws["id"]] if head.get("origin") else store.unmerged(ws["id"], [head])
+    return {**summary(head, heads["plans", ws["id"]], waiting), "created": head["created"], "workspace": ws["id"], "num": ws["num"], "name": ws["name"], "colour": ws.get("colour")}
 
 
 def _across(t: dict) -> dict:
@@ -135,7 +137,7 @@ def _delegated(archived: bool) -> list[dict]:
     for wid in known:
         if wid == "zero":
             continue
-        for h in store.thread_heads(wid):
+        for h in store.thread_heads(wid, shared=True):  # only read
             if h.get("origin") and h["archived"] == archived:
                 row = _there({"workspace": wid, "id": h["id"]}, known, heads)
                 out.append({**row, "parent": h["origin"], "across": {k: row[k] for k in ("workspace", "num", "name", "colour")}})
@@ -184,6 +186,11 @@ def _hit(t: dict, words: list[str]) -> str | None:
 def threads(wid: str, archived: bool = False, q: str = ""):
     """The workspace's threads, newest first. A search (`q`) looks through every thread, archived or not, by its title
     and its messages; each row then says where it matched (`hit`)."""
+    with store.one_look():  # each repo's branches looked at once for the whole list
+        return _threads(wid, archived, q)
+
+
+def _threads(wid: str, archived: bool, q: str):
     words = q.lower().split()
     plans, every = records.plans(wid), store.list_threads(wid) if words else store.thread_heads(wid)  # a search reads the messages
     waiting, focused = store.unmerged(wid, every), focus.picked(wid)
@@ -240,6 +247,10 @@ def _send(wid: str, t: dict, cmds: list[str], now: bool = False, go: bool = Fals
         if go:  # the owner lifted the approvals of the turn this message starts (commands.given)
             t["messages"][-1]["go"] = True
         t["later"] = store.now() if "later" in cmds else None
+        if "local" in cmds and "local" not in (t["messages"][-1].get("off") or []):  # until !!server (commands.py)
+            t["local"] = store.now()
+        if "server" in cmds:
+            t.pop("local", None)
         store.save_thread(t)
     if t["later"]:
         return t

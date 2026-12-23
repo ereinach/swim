@@ -46,6 +46,10 @@ function overlay(id, { cls = '', modal = true } = {}) {
 const S = { workspaces: [], modes: [], auth: {}, dark: localStorage.getItem('mode') !== 'light', tlist: localStorage.getItem('tlist') === '1',
   tall: localStorage.getItem('tlistall') === '1', route: {}, last: '' };   /* tall: the thread list shows the 20 most recent, not only the active ones */
 
+/* What each GET last answered, so a page can draw at once from it and then ask again (stale, then fresh): going back
+   to a workspace's Home or a thread shows it as it was left, with no wait on the server. The newest few dozen kept. */
+const ANSWERS = new Map();
+const keptAnswer = (path) => ANSWERS.get(path);
 async function api(path, method = 'GET', body) {
   if (typeof acrossVia === 'function') body = acrossVia(path, method, body, acrossSeat(S.thread));   /* sent from Zero's view of a project's thread (across.js) */
   const res = await fetch('/api' + path, {
@@ -58,6 +62,7 @@ async function api(path, method = 'GET', body) {
   const why = Array.isArray(data.detail) ? data.detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ')
     : data.detail && typeof data.detail === 'object' ? JSON.stringify(data.detail) : data.detail;
   if (!res.ok) throw Object.assign(new Error(why || res.statusText), { status: res.status, data });
+  if (method === 'GET') { ANSWERS.delete(path); ANSWERS.set(path, data); if (ANSWERS.size > 40) ANSWERS.delete(ANSWERS.keys().next().value); }
   return data;
 }
 

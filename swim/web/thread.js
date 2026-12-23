@@ -247,6 +247,11 @@ function workLine(t) {
 async function thread(fresh, given) {   /* given: the thread as the page holds it, changed by what its turn said (pulse.js) */
   const path = `/ws/${S.route.wid}/threads/${S.route.arg}`;
   if (given && given.id !== S.route.arg) return;
+  if (fresh && !given && keptAnswer(path)?.id === S.route.arg && PROJ_ROLE !== 'projector') {   /* been here: drawn at once as it was, then as it is */
+    await thread(true, keptAnswer(path));
+    thread(false).catch(() => {});
+    return;
+  }
   const t = given || await api(path);
   S.thread = t; sendLabel();   /* "Add to queue" while the agent works */
   /* The projector's own window (windows.js) shows no conversation: it takes the thread's projections and draws nothing

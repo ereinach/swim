@@ -295,7 +295,7 @@ History is the index: search it (grep the entries and digests) before anything e
 
 ## Resources attached to this workspace
 {resources}
-{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}{agents.workflows()}
+{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid, t)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}{agents.workflows()}
 ## How to reply
 - Write short, plain markdown for the owner. Lead with the outcome.
 - When the work has several steps, track it with a plan block. Resend the whole block every time it changes:
@@ -1576,7 +1576,7 @@ def fresh(wid: str, tid: str, port: int) -> dict:
 
 def waiting(awake: bool = False) -> list[tuple[str, str]]:
     """The threads that will carry on by themselves after a limit (only those to keep the computer awake for)."""
-    return [(ws["id"], t["id"]) for ws in store.workspaces() for t in store.list_threads(ws["id"])
+    return [(ws["id"], t["id"]) for ws in store.workspaces() for t in store.thread_heads(ws["id"], shared=True)
             if (t.get("limit") or {}).get("resume") and (not awake or t["limit"].get("awake"))]
 
 
@@ -1587,8 +1587,8 @@ def resume_limited(port: int, now: float | None = None) -> None:
         resets = store.get_thread(wid, tid)["limit"].get("resets")
         if resets and resets + LIMIT_MARGIN <= now:
             carry_on(wid, tid, port)
-    for ws in store.workspaces():  # and every thread whose error is due to be tried again
-        for t in store.list_threads(ws["id"]):
+    for ws in store.workspaces():  # and every thread whose error is due to be tried again (the heads: every thread
+        for t in store.thread_heads(ws["id"], shared=True):  # whole, each half minute, was seconds of the server's a minute)
             f = t.get("failed") or {}
             if f.get("auto") and f.get("next") and f["next"] <= now:
                 retry(ws["id"], t["id"], port)

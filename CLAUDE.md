@@ -193,7 +193,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/buildhost.py`: the build machine, another computer of the owner's where a workspace's agents build and run what the
   server cannot (a macOS app), off until set in Preferences → Access (`buildhost` in workspace.json; `web/buildhost.js`). An agent
   calls `POST …/build` (`routes/buildhost.py`): its thread's folder is copied there (rsync, less what git ignores: its .gitignore rules passed one by one, `excludes`, since the Mac's openrsync reads none; to
-  `~/swim-builds/<workspace>/<thread>/`) and one command runs in it over SSH. A command starting with one of the owner's `allow`
+  `~/swim-builds/<workspace>/<thread>/`) and one command runs in it over SSH. A run is waited on half an hour, or `wait` seconds (up to `LONGEST`, six hours). A command starting with one of the owner's `allow`
   lines runs at once; any other is put to the owner first (`permissions.owner_says`). Swim's own key (`$SWIM_HOME/buildhost_ed25519`)
   may only call the gate there (`GATE`, installed by the line the owner pastes, `install`): copies into `swim-builds/`, runs from a
   thread's folder, a log. gate.py asks before an agent's own ssh there. Standard library only.
@@ -408,6 +408,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   comments on Filter out are read by every OUT proposal and compacted into lessons by a step when they grow (`runs/mail/lessons.json`).
   What was read on the service shows as read, and what the owner opens here is marked read there (Mark as unread too);
   archiving a conversation archives it there too.
+  A reply written in a conversation (Reply, Reply all, a draft of the mailbox opened there) is kept in the mailbox's drafts as
+  it is typed (`mailKeeper` in `web/mail.js`, `mail.redraft`: each service's `keep_draft`, made once and written again by its id),
+  saved at once when the owner leaves the page, a copy in the browser meanwhile; Send sends that draft, Discard deletes it.
   The Home list's panels are Zero's sort by priority (mailprio.py, from mailread.py's read): the first shows the threads, the rest only their mail,
   and the rail's unread count is the pressing panels'. `mail.panel` still reads Gmail's tabs (category labels; Outlook's
   Other; the owner's own labels), which the router reads.
@@ -745,7 +748,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/commands.py`: `!!` commands in a message (`!!later`, `!!fast`, `!!go` (aliases autopilot, yolo, epic: the turn it
   starts asks only what is critical, `gate.critical`: `SWIM_RISKY=go`, `bypassPermissions`, `go` on the thread for
   `permissions.owner_says`; the owner's alone, `commands.given`; a confirm card's Go ahead does the same), `!!plan`/`!!backlog`, `!!note`, `!!people`,
-  `!!principles`, `!!agent`), one entry of `COMMANDS` each. Most add an instruction to what the agent reads; `!!fast`
+  `!!principles`, `!!agent`, `!!local` (alias mac): the thread's heavy work, evaluations, builds and test suites, runs on the workspace's build machine from then on, `local` on the thread until `!!server`, told each turn by `buildhost.prompt`; off with why where no build machine is set), one entry of `COMMANDS` each. Most add an instruction to what the agent reads; `!!fast`
   turns on Claude Code's fast mode for the turn; `!!later` holds the thread until the five-hour window is underpaced
   by half, checked every 30 minutes. `web/commands.js` completes them as they are typed.
 - `swim/voice.py`: voice, talking with a thread out loud (`docs/VOICE.md`). Gemini Live is the ears and the mouth: the page

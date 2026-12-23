@@ -26,6 +26,8 @@ from . import permissions, store
 KEY = "buildhost_ed25519"
 ROOT = "swim-builds"
 MOST = 20_000  # characters of output given back: its end, where a build says what failed
+# How an approval names it: a tool name, one word (permissions._name takes no space).
+TOOL = "BuildMachine"
 RISK = "It runs on your other computer, and is not one of the commands you allowed there."
 DEFAULT_ALLOW = ["cargo build", "cargo check", "cargo test", "cargo clippy", "swift build", "swift test", "xcodebuild", "open "]
 SSH = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-o", "IdentitiesOnly=yes"]
@@ -196,6 +198,7 @@ def copy(cfg: dict, src: Path, place: str) -> None:
 
 
 def run(wid: str, tid: str, command: str, timeout: float = 1800) -> dict:
+    timeout = min(max(float(timeout or 1800), 60), LONGEST)
     """Copy the thread's folder to the build machine and run one command in it. An agent's command the owner did
     not allow waits for their answer in the thread. Gives {ok, code, output, where}, or {error} when refused."""
     command = str(command or "").strip()
@@ -206,7 +209,7 @@ def run(wid: str, tid: str, command: str, timeout: float = 1800) -> dict:
     t = store.get_thread(wid, tid)
     if not allowed(cfg, command):
         from . import gate
-        why = permissions.owner_says(wid, tid, "Build machine", f"{command}\non {cfg['host']}", RISK,
+        why = permissions.owner_says(wid, tid, TOOL, f"{command}\non {cfg['host']}", RISK,
                                      critical=bool(gate.critical("Bash", {"command": command})))
         if why:
             return {"error": why, "refused": True}
@@ -222,11 +225,30 @@ def run(wid: str, tid: str, command: str, timeout: float = 1800) -> dict:
             "where": f"~/{ROOT}/{place} on {cfg['host']}"}
 
 
-def prompt(wid: str) -> str:
-    """What an agent is told, in a workspace that has a build machine."""
+LONGEST = 6 * 3600  # seconds a run may be waited on (`wait`): an evaluation takes hours
+
+
+def prompt(wid: str, t: dict | None = None) -> str:
+    """What an agent is told, in a workspace that has a build machine; in a thread sent with !!local (`local` on it,
+    commands.py), that its heavy work goes there."""
     cfg = config(store.workspace(wid))
     if not cfg["host"] or not cfg["user"]:
         return ""
+    return _machine(wid, cfg) + (_local(wid, cfg) if (t or {}).get("local") else "")
+
+
+def _local(wid: str, cfg: dict) -> str:
+    return f"""
+## This thread's heavy work runs on the build machine (the owner's !!local)
+This server is small: a heavy run here (an evaluation, a test suite, a build, a linter or type check of a large project, a script that loads models or much data) fills its memory, and Swim itself stops answering. In this thread, every such run goes to `{cfg['host']}` through the build call above, never here; here only read, edit, use git and run short commands.
+- One run at a time: wait for one to end before the next; never several at once, nor a loop of runs in the background.
+- A run longer than a few minutes: give `"wait"` in seconds (up to {LONGEST}) with the command, and make the call in your shell's background so your turn goes on; read its answer when it ends.
+- What a run writes stays there: make the command print what you need (a summary, the end of a log), since you only get its output.
+- A command the owner has not allowed there waits for their answer; refused, do not run it here instead. Should the build machine not answer, say so and stop: do not fall back on this server.
+"""
+
+
+def _machine(wid: str, cfg: dict) -> str:
     allow = ", ".join(f"`{a.strip()}`" for a in cfg["allow"]) or "none"
     return f"""
 ## The build machine
