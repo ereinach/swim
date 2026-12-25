@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
+from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, leftover, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -295,7 +295,7 @@ History is the index: search it (grep the entries and digests) before anything e
 
 ## Resources attached to this workspace
 {resources}
-{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid, t)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}{agents.workflows()}
+{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{leftover.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid, t)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}{agents.workflows()}
 ## How to reply
 - Write short, plain markdown for the owner. Lead with the outcome.
 - When the work has several steps, track it with a plan block. Resend the whole block every time it changes:

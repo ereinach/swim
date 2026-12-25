@@ -53,3 +53,22 @@ def wrap(cmd: list, name: str = "") -> list:
     say = [f"--description=Swim: {name}"] if name else []
     return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--slice={SLICE}", *say, "--",
             "env", "-u", "SWIM_SLICE", *cmd]
+
+
+ARENAS = 2  # glibc's malloc arenas the server may keep: one per thread by default, up to 8 per core
+
+
+def lean() -> bool:
+    """Few memory arenas for the server, on Linux with glibc (elsewhere, nothing). Swim runs dozens of threads, and glibc
+    gives each its own arena, which keeps what it once took: a routine that read large files in a loop left the server at
+    1.4 GB after a day, for some 260 MB it needs. Two arenas is the usual cure for a threaded Python server; called first,
+    before any thread starts. Whether it was set."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None)
+        return bool(libc.mallopt(-8, ARENAS))  # M_ARENA_MAX
+    except (OSError, AttributeError):  # not glibc (musl has no mallopt)
+        return False
+

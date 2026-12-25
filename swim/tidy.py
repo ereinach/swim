@@ -41,7 +41,7 @@ def due(last: str, now: datetime) -> bool:
 def resting(t: dict, now: datetime) -> bool:
     """Whether a thread is one to look at: at rest, its last word the agent's, untouched since IDLE."""
     last = t["messages"][-1] if t["messages"] else None
-    return bool(last and last["role"] == "agent" and not t["archived"] and not t.get("quick") and not agent.running(t)
+    return bool(last and last["role"] == "agent" and not t["archived"] and not t.get("quick") and not t.get("hidden") and not agent.running(t)
                 and not t["needs_you"] and not t.get("later") and not t.get("suggest_archive")
                 and not permissions.pending(t) and t.get("tidy") != len(t["messages"])
                 and (now - datetime.fromisoformat(t["updated"])).total_seconds() >= IDLE)

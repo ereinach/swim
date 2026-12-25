@@ -251,12 +251,14 @@ ${zero ? `      <div class="line"><span class="on">Runs on</span><span style="ov
     ${zero ? `<section class="stack"><h2>Your share of the subscription</h2><div>
       <div class="line"><span class="on">Kept for you</span><span style="overflow:visible;flex-grow:2"><input class="field" id="greserve" type="number" min="0" max="90" step="5" value="${p.agent_reserve ?? 30}" aria-label="Share of each window kept for you, in %" style="width:90px"> % of each window</span></div></div>
       <div class="note">The specialists work on their own clock, on the subscription you use too. While less than this is left of the five-hour or the weekly window, the turns you did not ask for wait, and start by themselves once there is room. What you send them always runs, and a turn that started always finishes. Each one's page shows what it spent.</div></section>` : generalPrefs(w)}
+    ${leftoverSection()}
     ${partOn(w, 'agents') ? `<section class="stack"><div class="head" style="padding-bottom:0"><h2>Specialists</h2>
       <div class="inline"><button data-go="${base()}/agents/import">Import</button><button class="pill" data-go="${base()}/agents/new">New agent</button></div></div><div id="specialists"></div></section>
     <section class="stack"><h2>Skills catalogue</h2><div id="library"></div></section>` : ''}`;
 }
 function bindAgents(w, zero, c) {
   slidersWire(w, zero, c);
+  leftoverDraw().catch(() => { if ($('#leftrows')) $('#leftrows').innerHTML = '<div class="mu">Could not be read.</div>'; });   /* leftover.js */
   if (partOn(w, 'agents')) agentsPart().catch(() => {});   /* agents.js */
   if (zero) {
     const prefs = () => guard(async () => { await api('/preferences', 'PUT', modelValue($('#gmodel'))); await c.again(); });

@@ -7,7 +7,7 @@ on an old machine. In the server, every thread shares one interpreter (the GIL):
 Here it runs in worker processes, started with `spawn` (the same on macOS, Linux and Windows) at a lower priority.
 
 How many: the cores this process may use (os.process_cpu_count, which follows the limits a system or a container
-sets), less one for the server. Each workspace always goes to the same worker (its place in the list, modulo that
+sets), less one for the server, and two at most (MOST). Each workspace always goes to the same worker (its place in the list, modulo that
 number), which keeps its accounts and why each conversation shows in memory from one sort to the next; workspaces on
 different workers sort at the same time, each on its own core. Measured on an 8-core machine of 2011 with 9 workspaces:
 a full sort again (the rules changed) took 7.7 s instead of 14.7 s, for some 900 MB of memory across 7 workers instead
@@ -35,10 +35,15 @@ _guard = threading.Lock()  # guards _state; each worker has its own lock, so tha
 _turns: dict[int, threading.Lock] = {}
 
 
+MOST = 2  # workers at most: each holds its workspaces' mail in memory for good, ~100 MB and more
+
+
 def cores() -> int:
-    """How many workers at most: the cores this process may use, less one for the server, at least one."""
+    """How many workers at most: the cores this process may use, less one for the server, at least one, and never more
+    than MOST. Seven workers on an 8-core server held some 750 MB between them, idle but for a few seconds now and
+    then, and pushed the server into swap; two keep the sort out of the server's interpreter, which is what matters."""
     count = getattr(os, "process_cpu_count", os.cpu_count)() or 1
-    return max(1, count - 1)
+    return max(1, min(MOST, count - 1))
 
 
 def _settle() -> None:
@@ -78,12 +83,15 @@ def _worker(wid: str) -> tuple[int, ProcessPoolExecutor]:
         return slot, pool
 
 
-def _drop(slot: int) -> None:
+def _drop(slot: int, wait: float = 0) -> None:
     with _guard:
         pool = _state["workers"].pop(slot, None)
     if pool:
-        for proc in list((getattr(pool, "_processes", None) or {}).values()):  # at once, even in the middle of a sort
+        procs = list((getattr(pool, "_processes", None) or {}).values())
+        for proc in procs:  # at once, even in the middle of a sort
             proc.terminate()
+        for proc in procs if wait else []:  # waited for: a restart (execv) would never collect them, dead ones left for good
+            proc.join(wait)
         pool.shutdown(wait=False, cancel_futures=True)
 
 
@@ -93,9 +101,15 @@ def start() -> None:
 
 
 def stop() -> None:
+    """No more workers: each ended and waited for, and multiprocessing's helper that watched them too."""
     _state["on"] = False
     for slot in list(_state["workers"]):
-        _drop(slot)
+        _drop(slot, wait=2)
+    try:
+        from multiprocessing import resource_tracker
+        resource_tracker._resource_tracker._stop()  # private, but the only way: left alone it stays behind a restart
+    except Exception:
+        pass
 
 
 def sort(wid: str, archived: bool = False) -> list[dict]:

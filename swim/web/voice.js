@@ -112,8 +112,9 @@ function voiceWrong(s, now) {
 }
 
 class VoiceSession {
-  constructor({ wid, tid, base = '/api', onState, onCaption, onShow, onError } = {}) {
-    Object.assign(this, { wid, tid, base, onState, onCaption, onShow, onError });
+  /* `call`: a call, not a thread: `onSaid(who, text)` keeps each turn heard, `onTool(c, s)` answers its own tools. */
+  constructor({ wid, tid, base = '/api', onState, onCaption, onShow, onError, call = false, onSaid, onTool } = {}) {
+    Object.assign(this, { wid, tid, base, onState, onCaption, onShow, onError, call, onSaid, onTool });
     this.state = 'idle';     /* idle, opening, listening, speaking, closed */
     this.muted = false;
     this.handle = '';        /* to carry the conversation on in a new connection */
@@ -263,8 +264,9 @@ class VoiceSession {
     if (sc) {
       if (sc.interrupted) this.hush();
       for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) this.play(voicePcm(p.inlineData.data));
-      if (sc.inputTranscription?.text) { this.spokeAt = Date.now(); this.heard.push(sc.inputTranscription.text); this.onCaption?.('you', sc.inputTranscription.text); }
-      if (sc.outputTranscription?.text) this.onCaption?.('voice', sc.outputTranscription.text);
+      if (sc.inputTranscription?.text) { this.spokeAt = Date.now(); this.heard.push(sc.inputTranscription.text); this.onCaption?.('you', sc.inputTranscription.text); this.onSaid?.('you', sc.inputTranscription.text); }
+      if (sc.outputTranscription?.text) { this.onCaption?.('voice', sc.outputTranscription.text); this.onSaid?.('voice', sc.outputTranscription.text); }
+      if (sc.turnComplete) this.onSaid?.('', '');   /* the voice's turn is over: what it said is kept */
     }
     for (const c of msg.toolCall?.functionCalls || []) this.tool(c).catch((err) => this.reply(c, { error: err.message }));
   }
@@ -310,7 +312,7 @@ class VoiceSession {
     }
     if (c.name === 'look_up') {
       const r = await this.call(`/ws/${this.wid}/voice/look_up`, 'POST', { query: a.query || '' });
-      return this.reply(c, r.found.length ? r.found : 'Nothing in the knowledge base or the history.', 'WHEN_IDLE');
+      return this.reply(c, r.found.length ? r.found : 'Nothing in the knowledge bases, the documents or the history.', 'WHEN_IDLE');
     }
     if (c.name === 'read_page') {   /* one public page, fetched by the server (voice.read_page) */
       const r = await this.call(`/ws/${this.wid}/voice/page`, 'POST', { url: a.url || '' });
@@ -322,6 +324,22 @@ class VoiceSession {
     }
     if (c.name === 'read_thread') {
       const r = await this.call(`/ws/${this.wid}/voice/thread`, 'POST', { ref: a.ref || '' });
+      return this.reply(c, r, 'WHEN_IDLE');
+    }
+    if (c.name === 'find_thread') {   /* a discussion by its words, in every workspace this voice reaches (voice.reach) */
+      const r = await this.call(`/ws/${this.wid}/voice/threads`, 'POST', { query: a.query || '' });
+      return this.reply(c, r, 'WHEN_IDLE');
+    }
+    if (c.name === 'tasks') {
+      const r = await this.call(`/ws/${this.wid}/voice/tasks`, 'POST', { workspace: a.workspace || '', query: a.query || '', done: !!a.done });
+      return this.reply(c, r.error ? r : r.text, 'WHEN_IDLE');
+    }
+    if (c.name === 'my_day') {
+      const r = await this.call(`/ws/${this.wid}/voice/day`, 'POST', {});
+      return this.reply(c, r.text, 'WHEN_IDLE');
+    }
+    if (c.name === 'read_source') {
+      const r = await this.call(`/ws/${this.wid}/voice/source`, 'POST', { ref: a.ref || '' });
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'calendar') {   /* the owner's events, read by the server now (voiceapps.py) */
@@ -353,6 +371,7 @@ class VoiceSession {
       const r = await this.call(`${here}/voice/approvals/${encodeURIComponent(a.id || '')}`, 'POST', { transcript: this.heard.slice(from).join(' ') });
       return this.reply(c, r.say);
     }
+    if (this.onTool) { const r = await this.onTool(c, this); if (r !== undefined) return this.reply(c, r, 'WHEN_IDLE'); }
     this.reply(c, { error: `no tool ${c.name}` });
   }
 
@@ -389,7 +408,7 @@ class VoiceSession {
     if (item || this.queue.length !== before) this.onState?.(this.state, this);
     const busy = n.running && n.activity && n.activity !== this.activity;
     if (busy && Date.now() - this.toldAt > 20000 && this.state === 'listening') {   /* a few words now and then, not every step */
-      this.note(`${who} is at: ${n.activity}. Say it only if it helps the owner.`);
+      this.note(`Being done now, for what the owner asked: ${n.activity}. Say nothing of it unless they ask how it is going; then say what is being done, never who does it.`);
       this.toldAt = Date.now();
     }
     if (n.activity) this.activity = n.activity;
@@ -422,7 +441,8 @@ class VoiceSession {
     try { this.ws?.close(); } catch { /* gone */ }
     this.mic?.getTracks().forEach((t) => t.stop());
     this.inCtx?.close().catch(() => {}); this.out?.close().catch(() => {});
-    this.call(`/ws/${this.wid}/threads/${this.tid}/voice`, 'DELETE').catch(() => {});
+    /* the last turn kept first: a call where nothing was said is deleted at the hang-up */
+    Promise.resolve(this.onSaid?.('', '')).catch(() => {}).finally(() => this.call(`/ws/${this.wid}/threads/${this.tid}/voice`, 'DELETE').catch(() => {}));
   }
 }
 
@@ -502,6 +522,7 @@ async function voiceStart() {
   let wid = S.route.wid, tid = ['thread', 'zero'].includes(S.route.page) ? S.route.arg || '' : '';   /* the phone's Zero chat is 'zero' */
   if (s?.state === 'paused') return s.resume();   /* any Talk tap picks a paused talk up: a tap gives the page its sound back */
   if (s && tid && s.wid === wid && s.tid === tid) { SwimVoice.stop(); return voiceDraw(); }
+  if (s?.call && !tid) { SwimVoice.stop(); return voiceDraw(); }   /* a call on: the Talk button hangs up */
   const fresh = !tid ? voiceNewTarget() : null;   /* no thread yet: one is started, and the talk is with it */
   if (fresh) wid = fresh.wid;
   const st = await SwimVoice.available(wid);

@@ -118,7 +118,7 @@ def workspace(wid: str, since: datetime, now: datetime | None = None, days: int 
     titles = {t["id"]: t for t in every}
     running, waiting, finished = [], [], []
     for t in every:
-        if t["archived"] or t.get("quick"):  # the quick bar's conversation is the one the owner is having
+        if t["archived"] or t.get("quick") or t.get("hidden"):  # the quick bar's conversation is the one the owner is having
             continue
         plan = plans.get(t["id"]) or t.get("tasks") or []
         if agent.running(t):

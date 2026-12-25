@@ -24,6 +24,15 @@ class Tick(BaseModel):
     on: str = ""  # the day of the sheet, when it is not today's
 
 
+class Kind(BaseModel):
+    kind: str  # "action" or "waiting"
+    on: str = ""
+
+
+class Free(BaseModel):
+    on: bool = True
+
+
 class Week(BaseModel):
     lines: list[str]
 
@@ -61,6 +70,13 @@ def today(on: str = ""):
     return day.view(on=on)
 
 
+@router.get("/api/day/stats")
+def stats(request: Request):
+    """How the days went: rates, the 30-day strip, the averages, and what served each goal of the week."""
+    _owner(request)
+    return day.stats()
+
+
 @router.get("/api/day/look")
 def look(request: Request, calling: bool = False):
     """What the page shows now: the morning box, the take-over of the hour, words to say out loud."""
@@ -78,6 +94,25 @@ def goals(body: Goals, request: Request):
 def tick(gid: str, body: Tick, request: Request):
     _owner(request)
     return day.tick(gid, body.done, on=body.on)
+
+
+@router.post("/api/day/goals/{gid}/kind")
+def kind(gid: str, body: Kind, request: Request):
+    """A goal switched between an action and a waiting item."""
+    _owner(request)
+    try:
+        return day.set_kind(gid, body.kind, on=body.on)
+    except KeyError:
+        raise HTTPException(404, "no such goal that day") from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@router.post("/api/day/freestyle")
+def freestyle(body: Free, request: Request):
+    """Today freestyle (nothing takes over the screen), or back to the usual."""
+    _owner(request)
+    return day.freestyle(body.on)
 
 
 @router.get("/api/day/week")

@@ -78,6 +78,7 @@ suggests archiving. Meanwhile another thread in the same project is rewriting th
 
 Code: `swim/store.py`, `swim/agent.py`, `swim/branchoff.py`.
 
+
 ## Agent
 
 **An AI agent, run on your own subscription.** Claude Code or Codex, running headless, picked per workspace (its
@@ -240,6 +241,25 @@ Three ways something happens without you asking at that moment:
 | **Habit** | you, often on an agent's proposal | "Whenever a thread is merged, run the tests" |
 
 Code: `swim/clock.py`, `swim/noctambulist.py`, `swim/habits.py`.
+
+## Your day
+
+**What you set out to do today, and where you stand.** Switched on in Settings, a morning box asks for the day's
+goals, one a line, each tied to a task of a backlog and grouped under the week's goals. Every day starts fresh: what is
+still open from earlier days is a list to pick from, one click each, never filled in for you. At :55 of each hour a
+take-over shows only the goals, those that moved first, each with the threads that work on it, the agents' turns in them
+today and what Swim found (task done, subtasks, mail sent), and asks where you are; in the evening a review reads the day
+back and sends what is open on to the next day. A goal is an **action** (yours to do)
+or a **waiting** item (on someone else: a line starting with `waiting` or `attente`, or one click on My day): a waiting
+item leaves the day's count, goes on by itself from day to day, and after three days comes back once as a nudge in the
+morning box ("Nudge Paul about the minutes"). **Freestyle today**, on the morning box or My day, keeps the screen to
+you for the day. A Stats button opens how the days went: days complete, the share of goals done, goals done a day,
+threads and agent turns a goal, what served each goal of the week, and a strip of the last 30 days. No streak.
+
+*Example: "attente @Gabriel sign the minutes" leaves your list for a "Waiting on" section; three days later the morning
+box offers "Relancer @Gabriel : sign the minutes", a two-minute action you tick.*
+
+Code: `swim/day.py`, `web/day.js`, `web/daypeek.js`.
 
 ## Access
 

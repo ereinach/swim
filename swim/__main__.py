@@ -10,6 +10,8 @@ from pathlib import Path
 
 
 def main() -> None:
+    from . import confine
+    confine.lean()  # before any thread starts
     parser = argparse.ArgumentParser(prog="swim", description=__doc__)
     sub = parser.add_subparsers(dest="command")
     serve = sub.add_parser("serve", help="start the app (default)")

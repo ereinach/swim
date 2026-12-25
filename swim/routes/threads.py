@@ -195,11 +195,11 @@ def _threads(wid: str, archived: bool, q: str):
     plans, every = records.plans(wid), store.list_threads(wid) if words else store.thread_heads(wid)  # a search reads the messages
     waiting, focused = store.unmerged(wid, every), focus.picked(wid)
     if not words:
-        rows = [summary(t, plans, waiting, focused) for t in every if t["archived"] == archived and not (t.get("quick") and not archived)]
+        rows = [summary(t, plans, waiting, focused) for t in every if t["archived"] == archived and not (t.get("quick") and not archived) and not t.get("hidden")]
         if wid == "zero":  # what Zero started in the projects shows here too
             rows = sorted(rows + _delegated(archived), key=lambda r: r["updated"], reverse=True)
         return fast(rows)
-    return fast([{**summary(t, plans, waiting, focused), "hit": hit} for t in every if (hit := _hit(t, words)) is not None])
+    return fast([{**summary(t, plans, waiting, focused), "hit": hit} for t in every if not t.get("hidden") and (hit := _hit(t, words)) is not None])
 
 
 def _files(wid: str, ids: list[str]) -> list[dict]:

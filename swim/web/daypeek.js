@@ -33,11 +33,13 @@ function peekBody(d, w) {
   const mine = (x) => !w || x.workspace === w.id || (w.under && x.workspace === w.under);
   const week = (d.week?.goals || []).filter(mine), today = d.goals.filter(mine);
   const left = today.filter((g) => !g.done).length;
+  const waits = (d.waiting || []).filter((g) => !g.done && mine(g));
   const todayRows = today.length ? `<ul class="daypeekday">${today.map((g) => `<li class="${g.done ? 'done' : ''}"><span class="ring" aria-hidden="true">${g.done ? '✓' : ''}</span><span class="txt">${esc(g.text)}${w ? '' : ` <span class="mu small">${esc(g.name)}</span>`}</span></li>`).join('')}</ul>`
     : `<div class="mu small">${w ? 'Nothing for this workspace today.' : 'Nothing on today\'s list yet.'}</div>`;
   return `${w ? `<div class="mu cond">Goals for ${esc(w.name)}</div>` : ''}
     <section><div class="daypeekhead"><b>This week</b></div>${week.length ? dayWeekRows(week, d) : `<div class="mu small">${w ? 'No goal of the week names this workspace.' : 'No goals for this week yet.'}</div>`}</section>
-    <section><div class="daypeekhead"><b>Today</b>${today.length ? `<span class="mu small num">${left ? `${left} open` : 'all done'}</span>` : ''}</div>${todayRows}</section>`;
+    <section><div class="daypeekhead"><b>Today</b>${today.length ? `<span class="mu small num">${left ? `${left} open` : 'all done'}</span>` : ''}</div>${todayRows}</section>
+    ${waits.length ? `<section><div class="daypeekhead"><b>Waiting on</b><span class="mu small num">${waits.length}</span></div><ul class="daypeekday">${waits.map((g) => `<li><span class="ring wait" aria-hidden="true"></span><span class="txt">${esc(g.text)} <span class="mu small num">${g.days ? g.days + ' d' : 'today'}${w ? '' : ' · ' + esc(g.name)}</span></span></li>`).join('')}</ul></section>` : ''}`;
 }
 async function peekShow(at) {
   const w = at.matches('[data-logo]') ? null : seated();

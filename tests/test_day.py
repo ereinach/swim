@@ -56,12 +56,12 @@ def test_a_line_names_its_workspace_task_and_people(home):
     t = records.create("kestrel", "task", {"title": "Envoyer contrat"})
     g = day.parse("#kestrel +Envoyer contrat @Jane Park today")
     assert g == {"text": "Envoyer contrat @Jane Park today", "workspace": "kestrel", "task": t["id"], "title": "",
-                 "people": [jane], "goal": ""}
+                 "people": [jane], "goal": "", "kind": "action", "word": ""}
     g = day.parse("+Envoyer contrat")  # no workspace named: found in all of them
     assert g["workspace"] == "kestrel" and g["task"] == t["id"]
     g = day.parse("#nowhere +Call the bank @Nobody")
     assert g == {"text": "#nowhere Call the bank @Nobody", "workspace": "zero", "task": None, "title": "Call the bank",
-                 "people": [], "goal": ""}
+                 "people": [], "goal": "", "kind": "action", "word": ""}
 
 
 def test_goals_tie_tasks_due_today(home):
@@ -300,3 +300,157 @@ def test_a_goal_of_the_week_may_hold_marks(home):
     g = day.parse(" *finish the 2027 offer #kestrel talks", NOW)  # the caret waited before the mark, nothing written
     assert g["goal"] == goal["id"]
     assert day.parse("*Finish the 2027 offer call", NOW)["goal"] == ""
+
+
+# ------------------------------------------------------------------- freestyle, waiting items, stats, threads
+
+def test_a_waiting_line_is_known_by_its_keyword(home):
+    gabriel = people.create({"name": "Gabriel"})["id"]
+    for line in ("attente @Gabriel signer les minutes", "Attente: @Gabriel signer les minutes",
+                 "ATTENTE : @Gabriel signer les minutes", "#kestrel àttente @Gabriel signer les minutes"):
+        g = day.parse(line)
+        assert g["kind"] == "waiting" and g["word"] == "attente" and g["people"] == [gabriel], line
+        assert g["text"] == "@Gabriel signer les minutes", line
+    g = day.parse("Waiting: the bank's answer")
+    assert g["kind"] == "waiting" and g["word"] == "waiting" and g["text"] == "the bank's answer"
+    for line in ("waitinglist cleanup", "call about the attente", "sign the minutes"):
+        assert day.parse(line)["kind"] == "action", line
+
+
+def test_a_waiting_item_leaves_the_count_and_is_carried_by_itself(home):
+    turn_on(hourly=True)
+    v = day.set_goals(["#kestrel write the notes", "#kestrel attente @Gabriel signer les minutes"], NOW)
+    assert [g["text"] for g in v["goals"]] == ["write the notes"]
+    w = v["waiting"][0]
+    assert w["kind"] == "waiting" and w["since"] == "2026-11-11" and w["days"] == 0 and w["who"] == "Gabriel"
+    assert records.get("kestrel", "task", w["task"])["fields"]["status"] == "block"
+    day.tick(v["goals"][0]["id"], True, NOW)
+    assert day.stats(NOW)["days"][-1]["state"] == "complete"  # the waiting item does not count
+    day.review("", [], NOW + timedelta(hours=9))
+    nxt = NOW + timedelta(days=1)
+    v = day.view(nxt)
+    assert v["waiting"][0]["days"] == 1 and v["waiting"][0]["on"] == "2026-11-11"
+    assert all("minutes" not in c["line"] for c in v["carried"]) and not v["unfinished"]
+    v = day.set_goals(["#kestrel another thing"], nxt)
+    assert [g["text"] for g in v["waiting"]] == ["@Gabriel signer les minutes"] and v["waiting"][0]["on"] == "2026-11-12"
+    day.tick(v["waiting"][0]["id"], True, nxt)  # done: it is closed
+    assert records.get("kestrel", "task", w["task"])["fields"]["status"] == "done"
+    assert not day.view(nxt + timedelta(days=1))["waiting"]
+
+
+def test_a_waiting_item_is_nudged_after_three_days(home):
+    turn_on(days=list(range(7)))
+    gabriel = people.create({"name": "Gabriel"})["id"]
+    day.set_goals(["attente @Gabriel signer les minutes du projet", "write"], NOW)
+    for n in (1, 2):
+        assert not any(c.get("nudge") for c in day.view(NOW + timedelta(days=n))["carried"])
+        day.set_goals(["write more"], NOW + timedelta(days=n))
+    lines = [c["line"] for c in day.view(NOW + timedelta(days=3))["carried"] if c.get("nudge")]
+    assert lines == ["Relancer @Gabriel : signer les minutes du projet"]
+    v = day.set_goals(lines, NOW + timedelta(days=3))
+    assert v["goals"][0]["text"] == "Relancer @Gabriel : signer les minutes du projet"
+    assert v["goals"][0]["people"] == [gabriel]
+    for n in (4, 5):  # offered once, then again three days later
+        assert not any(c.get("nudge") for c in day.view(NOW + timedelta(days=n))["carried"])
+        day.set_goals(["x"], NOW + timedelta(days=n))
+    assert any(c.get("nudge") for c in day.view(NOW + timedelta(days=6))["carried"])
+    day.set_goals(["waiting: @Gabriel the invoice"], NOW + timedelta(days=6))
+    w = day.view(NOW + timedelta(days=9))["carried"]
+    assert "Nudge @Gabriel about the invoice" in [c["line"] for c in w]
+
+
+def test_a_goal_switches_between_action_and_waiting(home):
+    v = day.set_goals(["#kestrel sign the minutes"], NOW)
+    gid, task = v["goals"][0]["id"], v["goals"][0]["task"]
+    v = day.set_kind(gid, "waiting", NOW)
+    assert not v["goals"] and v["waiting"][0]["since"] == "2026-11-11"
+    assert records.get("kestrel", "task", task)["fields"]["status"] == "block"
+    v = day.set_kind(gid, "action", NOW)
+    assert v["goals"][0]["id"] == gid and not v["waiting"]
+    assert records.get("kestrel", "task", task)["fields"]["status"] == "todo"
+
+
+def test_freestyle_keeps_the_screen_quiet(home):
+    turn_on(hourly=True, voice=True, evening="18:00")
+    assert day.look(NOW)["morning"] is True
+    v = day.freestyle(True, NOW)
+    assert v["freestyle"] is True
+    quiet = {"morning": False, "hour": None, "evening": False, "say": ""}
+    assert {k: day.look(NOW)[k] for k in quiet} == quiet
+    day.set_goals(["#kestrel write"], NOW)
+    for at in (NOW.replace(minute=56), NOW.replace(hour=19)):
+        assert {k: day.look(at)[k] for k in quiet} == quiet
+    assert day.settings()["days"] == [0, 1, 2, 3, 4]  # the settings' days stay
+    day.freestyle(False, NOW)
+    assert day.look(NOW.replace(hour=10, minute=56))["hour"] == "10"
+
+
+def test_the_stats_count_the_days(home):
+    turn_on()  # Monday to Friday
+    mon = datetime(2026, 11, 2, 9).astimezone()
+    day.set_goals(["a", "b"], mon)  # Mon: complete
+    for g in day.view(mon)["goals"]:
+        day.tick(g["id"], True, mon)
+    v = day.set_goals(["a", "b", "waiting: @x c"], mon + timedelta(days=1))  # Tue: partial, waiting aside
+    day.tick(v["goals"][0]["id"], True, mon + timedelta(days=1))
+    day.freestyle(True, mon + timedelta(days=2))  # Wed: free
+    # Thu: no goals, a working day: missed; Sat, Sun: off
+    s = day.stats(mon + timedelta(days=7))  # the next Monday, nothing yet
+    by = {x["date"]: x for x in s["days"]}
+    assert by["2026-11-02"]["state"] == "complete" and by["2026-11-03"]["state"] == "partial"
+    assert by["2026-11-03"]["score"] == 0.5 and by["2026-11-03"]["set"] == 2
+    assert by["2026-11-04"]["state"] == "free" and by["2026-11-05"]["state"] == "missed"
+    assert by["2026-11-07"]["state"] == "off" and by["2026-11-01"]["state"] == "none"  # before the first day kept
+    m = s["month"]
+    assert {k: m[k] for k in ("set", "complete", "rate", "score", "free", "missed")} == \
+        {"set": 2, "complete": 1, "rate": 50, "score": 75, "free": 1, "missed": 2}  # Thu, Fri; today is not over
+    assert m["goals"] == 4 and m["done_per_day"] == 1.5 and m["threads_per_goal"] == 0.0
+    assert s["week"]["set"] == 0  # today not over yet
+
+
+def test_threads_working_on_a_goal_show_with_their_turns(home):
+    t = store.create_thread("kestrel", "Draft the contract")
+    v = day.set_goals(["#kestrel draft the contract"], NOW)
+    records.update("kestrel", "task", v["goals"][0]["task"], {"thread": t["id"]}, "you")
+    th = store.get_thread("kestrel", t["id"])
+    stamp = NOW.isoformat(timespec="seconds")
+    th["messages"] += [{"id": 2, "who": "agent", "role": "agent", "text": "done", "time": stamp},
+                       {"id": 3, "who": "agent", "role": "agent", "text": "old", "time": "2026-11-10T09:00:00+00:00"}]
+    store.save_thread(th)
+    g = day.view(NOW)["goals"][0]
+    assert [(x["id"], x["turns"]) for x in g["threads"]] == [(t["id"], 1)]
+
+
+def test_the_stats_say_what_served_each_goal_of_the_week(home):
+    mon = datetime(2026, 11, 2, 9).astimezone()
+    day.set_week(["Ship the offer #kestrel", "Taxes"], mon)
+    v = day.set_goals(["write the page *Ship the offer #kestrel", "call the client *Ship the offer #kestrel", "tidy"], mon)
+    day.tick(v["goals"][0]["id"], True, mon)
+    w = day.stats(mon + timedelta(days=1))["weeks"][0]
+    assert w["week"] == "2026-W45"
+    assert [(g["text"], g["set"], g["finished"]) for g in w["goals"]] == [("Ship the offer #kestrel", 2, 1), ("Taxes", 0, 0)]
+    assert w["other"] == {"set": 1, "finished": 0}
+
+
+def test_a_new_day_after_a_missed_one_offers_what_was_open_without_filling_it_in(home):
+    turn_on()
+    v = day.set_goals(["#kestrel write the notes", "#kestrel call"], NOW)
+    day.tick(v["goals"][1]["id"], True, NOW)
+    nxt = NOW + timedelta(days=1)
+    v = day.view(nxt)
+    assert v["fresh"] is False  # yesterday had goals
+    offered = lambda v: [c["line"] for c in v["carried"] + v["unfinished"]]  # one list to pick from, nothing prefilled
+    assert offered(v) == ["#kestrel +write the notes"]
+    v = day.set_goals(["#kestrel something else"], nxt)
+    assert offered(v) == ["#kestrel +write the notes"]  # still offered once the day started
+    v = day.set_goals(["#kestrel +write the notes"], nxt)
+    assert not offered(v)  # picked
+    assert day.view(nxt + timedelta(days=2))["fresh"] is True  # Friday had no goals
+
+
+def test_progress_counts_subtasks(home):
+    v = day.set_goals(["#kestrel ship"], NOW)
+    task = v["goals"][0]["task"]
+    records.create("kestrel", "task", {"title": "a", "parent": task, "status": "done"})
+    records.create("kestrel", "task", {"title": "b", "parent": task})
+    assert "1/2 subtasks done" in day.view(NOW)["goals"][0]["seen"]

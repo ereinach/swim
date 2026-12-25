@@ -29,30 +29,29 @@ def _owner(request: Request) -> None:
         raise HTTPException(403, "only the owner sorts mail")
 
 
-_PLACED: dict[tuple, tuple] = {}  # (workspace, archived) -> (what it was made from, the rows placed, the panels' counts)
+_PLACED: dict[tuple, tuple] = {}  # (workspace, archived) -> (what it was made from, each row's marks, the panels' counts)
 
 
-def _placed(wid: str, archived: bool, focused: dict) -> tuple[list[dict], dict]:
-    """Every row of the Inbox given its panel and whether someone waits, with each panel's count and unread. Zero's
-    Inbox is thousands of conversations: placing them took most of a second at every visit and refresh, so the result
-    is kept while the rows (the same list while the Inbox is not made again), the sort, the focus and the owner's
-    addresses stay the same. Shared: the caller copies a row before changing it."""
+def _placed(wid: str, archived: bool, focused: dict) -> tuple[list[dict], list[tuple], dict]:
+    """The Inbox's rows (shared, never to be changed), each one's marks (its panel, why, and whether someone waits),
+    and each panel's count and unread. Zero's Inbox is thousands of conversations: placing them took most of a second
+    at every visit and refresh, so the marks are kept while the rows (the same list while the Inbox is not made again),
+    the sort, the focus and the owner's addresses stay the same; the marks alone, not a copy of every row."""
     made, items, own = mail._made(wid, archived)[2], mailprio.sorted_(wid), mail.mine()
     hit = _PLACED.get((wid, archived))
     if hit and hit[0][0] is made and hit[0][1:] == (items, focused, own):
-        return hit[1], hit[2]
+        return made, hit[1], hit[2]
     panels: dict[str, dict] = {c: {"count": 0, "unread": 0} for c in mailprio.CATS}  # each panel's count and unread, for its tab
-    rows = []
+    marks = []
     for r in made:  # the panel Zero sorted it in (mailprio.py); not sorted yet, or too old to be: Other
-        r = dict(r)
-        r["panel"], r["prio"] = mailprio.panel_of(r, items)
-        r["attn"] = "" if archived else mailprio.attention(r, r["key"] in focused, own)  # someone waiting, or an alert
-        p = panels.setdefault(r["panel"], {"count": 0, "unread": 0})
+        panel, why = mailprio.panel_of(r, items)
+        attn = "" if archived else mailprio.attention({**r, "panel": panel}, r["key"] in focused, own)  # someone waiting, or an alert
+        marks.append((panel, why, attn))
+        p = panels.setdefault(panel, {"count": 0, "unread": 0})
         p["count"] += 1
         p["unread"] += r["unread"]
-        rows.append(r)
-    _PLACED[(wid, archived)] = ((made, items, focused, own), rows, panels)
-    return rows, panels
+    _PLACED[(wid, archived)] = ((made, items, focused, own), marks, panels)
+    return made, marks, panels
 
 
 @router.get("/api/ws/{wid}/mail")
@@ -63,18 +62,20 @@ def mail_inbox(wid: str, archived: bool = False, panel: str = "", limit: int = -
     them (0: the status alone), and `more` says how many are left out: Zero's mail is thousands of conversations,
     megabytes the page asked for and drew at each refresh. `q` searches every panel instead."""
     focused = focus.picked(wid)
-    rows, panels = _placed(wid, archived, focused)
+    made, marks, panels = _placed(wid, archived, focused)
+    rows = list(zip(made, marks))
     if q.strip():  # a search looks in every panel: the sender, the subject and the start of the text
         words = q.lower().split()
-        rows = [r for r in rows if all(w in f"{r['from']} {r['subject']} {r['snippet']}".lower() for w in words)]
+        rows = [(r, m) for r, m in rows if all(w in f"{r['from']} {r['subject']} {r['snippet']}".lower() for w in words)]
         panel = ""
     elif panel:
         first = mailprio.CATS[0]  # the first panel shows the threads, and from every panel the mail in focus, the people waiting and the alerts
         panel = panel if panel in panels else first
-        rows = [r for r in rows if r["panel"] == panel or (panel == first and (r["key"] in focused or r["attn"]))]
+        rows = [(r, m) for r, m in rows if m[0] == panel or (panel == first and (r["key"] in focused or m[2]))]
     shown = rows if limit < 0 else rows[:limit]
     drafts = {x["conv"]: x["thread"] for x in h2h.ready(wid)}  # the replies prepared and waiting, each in its thread
-    return fast({"conversations": [{**r, "focus": focused.get(r["key"], ""), "draft": drafts.get(r["key"], "")} for r in shown], "panels": {k: dict(v) for k, v in panels.items()},
+    return fast({"conversations": [{**r, "panel": m[0], "prio": m[1], "attn": m[2], "focus": focused.get(r["key"], ""),
+                                    "draft": drafts.get(r["key"], "")} for r, m in shown], "panels": {k: dict(v) for k, v in panels.items()},
                  "panel": panel, "more": len(rows) - len(shown), **mail.status(wid)})
 
 

@@ -410,6 +410,10 @@ class Goal(Record):
     done_at: str = ""
     carried: str = ""  # the day it was carried over from, at the evening review
     goal: str = ""  # the goal of the week it is under (`*`), by its id
+    kind: Literal["action", "waiting"] = "action"  # waiting: on someone else; out of the day's score, carried by itself
+    since: str = ""  # the day it started waiting
+    word: str = ""  # the keyword it was written with ("attente", "waiting"): the nudge speaks its language
+    nudged: str = ""  # the day its nudge was last offered in the morning box
 
 
 class CheckIn(Record):
@@ -435,6 +439,7 @@ class Day(Linked):
     goals: list[Goal] = []
     checkins: list[CheckIn] = []
     review: Review | None = None
+    freestyle: bool = False  # nothing takes over the screen that day; neutral in the stats
 
 
 class WeekGoal(Record):

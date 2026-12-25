@@ -42,6 +42,7 @@ def test_the_server_mints_a_locked_token(home, google):  # noqa: F811
     setup = sent["body"]["authToken"]["bidiGenerateContentSetup"]
     assert setup["model"] == f"models/{voice.MODEL}" and setup["generationConfig"]["responseModalities"] == ["AUDIO"]
     assert {f["name"] for f in setup["tools"][0]["functionDeclarations"]} == {"ask_agent", "follow_ups", "look_up", "briefing", "read_thread", "read_page", "show",
+                                                                                       "find_thread", "tasks", "my_day", "read_source",
                                                                                        "calendar", "calendar_edit", "find_mail", "read_mail", "answer_approval"}
     assert {"googleSearch": {}} in setup["tools"]  # Google searches the web itself, for a quick fact
     rules = setup["systemInstruction"]["parts"][0]["text"]
@@ -190,7 +191,7 @@ def test_the_voice_calls_the_agent_by_its_name(home, google):  # noqa: F811
     t = store.create_thread(ws["id"], "hi")
     store.add_message(ws["id"], t["id"], "Main", "agent", "Hello.")
     rules = voice.instructions(ws["id"], store.get_thread(ws["id"], t["id"]))
-    assert "is called Kestrely" in rules and "Kestrely: Hello." in rules and "hand it to Kestrely with" in rules
+    assert "agent (Kestrely)" in rules and "Kestrely: Hello." in rules and "Never mention Kestrely" in rules
     assert "Main is" not in rules and "to Main" not in rules
     ask = voice.tools("Kestrely")[0]
     assert ask["name"] == "ask_agent" and "Kestrely" in ask["description"] and "Main" not in ask["description"]
@@ -453,3 +454,112 @@ def test_a_project_reads_only_the_mail_its_inbox_shows(acme):  # noqa: F811
     shown = {r["key"] for r in mail.inbox(acme)}
     found = {r["key"] for r in voiceapps.find_mail(acme)["found"]}
     assert found == shown and not voiceapps.find_mail(acme, "bank")["found"]
+
+
+# ---------------------------------------------------------------- fluid: the voice answers itself
+
+def test_the_voice_never_announces_a_hand_off(home):  # noqa: F811
+    """The owner wants answers, not "I'm asking Swimmy": the instructions forbid the narration they used to ask for."""
+    t = store.create_thread("zero", "hi")
+    rules = voice.instructions("zero", store.get_thread("zero", t["id"]))
+    assert "Say you passed it on" not in rules and "is running the tests" not in rules
+    assert "Never mention Zero" in rules and '"passing it on"' in rules  # named only to be forbidden
+    assert "find_thread" in rules and "my_day" in rules and "read_source" in rules
+    ask = next(x for x in voice.tools("Zero") if x["name"] == "ask_agent")
+    assert "never mentioned to the owner" in ask["description"]
+    assert "own answer" in voice.ASK  # the agent writes its reply as the answer itself
+
+
+def _two_projects(home):  # noqa: F811
+    k = store.add_workspace(str(home / "kestrel"), "Kestrel")
+    o = store.add_workspace(str(home / "osprey"), "Osprey")
+    a = store.create_thread(k["id"], "Write the pricing page")
+    store.add_message(k["id"], a["id"], "Main", "agent", "Three tiers drafted; the top one at 49 a month.")
+    b = store.create_thread(o["id"], "Fix the login bug")
+    store.add_message(o["id"], b["id"], "Main", "agent", "Safari drops the cookie; patched.")
+    return k["id"], o["id"], a, b
+
+
+def test_find_thread_reads_titles_and_messages_within_reach(home):  # noqa: F811
+    k, o, a, b = _two_projects(home)
+    by_title = voice.find_threads("zero", "pricing page")
+    assert by_title[0]["ref"] == f"swim:thread/{k}/{a['id']}" and by_title[0]["project"] == "Kestrel"
+    by_words = voice.find_threads("zero", "safari cookie")  # words said in it, not in its title
+    assert by_words[0]["ref"] == f"swim:thread/{o}/{b['id']}" and "patched" in by_words[0]["last"]
+    assert voice.find_threads(o, "pricing") == []  # Osprey's voice sees Osprey only
+    assert voice.find_threads(k, "pricing")[0]["title"] == "Write the pricing page"
+    assert voice.read_thread("zero", "safari cookie")["project"] == "Osprey"  # read_thread finds by messages too
+    long = store.create_thread(k, "pricing notes")
+    store.add_message(k, long["id"], "Main", "agent", "pricing " + "x" * 2000)
+    assert all(len(f["last"]) <= 300 for f in voice.find_threads("zero", "pricing"))
+
+
+def test_tasks_reads_a_backlog_within_reach_clipped(home, monkeypatch):  # noqa: F811
+    from swim import records
+    k, o, a, b = _two_projects(home)
+    g = records.create(k, "task", {"title": "Launch the pricing page", "kind": "goal"}, "you")
+    records.create(k, "task", {"title": "Pick the top price", "parent": g["id"], "due": "2027-01-05", "owner": "you",
+                               "note": "Between 39 and 49."}, "you")
+    records.create(k, "task", {"title": "Old idea", "status": "done"}, "you")
+    records.create(o, "task", {"title": "Ship the Safari patch"}, "you")
+    text = voice.tasks("zero")["text"]
+    assert "## Kestrel" in text and "## Osprey" in text and "Old idea" not in text
+    assert "Pick the top price (task, todo, due 2027-01-05, the owner's, under: Launch the pricing page)" in text
+    assert "Old idea" in voice.tasks("zero", "kestrel", done=True)["text"]
+    assert "Osprey" not in voice.tasks("zero", "Kestrel")["text"]
+    assert "Safari" not in voice.tasks(k)["text"]  # Kestrel's voice: Kestrel's backlog only
+    with pytest.raises(ValueError):
+        voice.tasks(k, "Osprey")
+    assert "top price" in voice.tasks("zero", query="39")["text"] and "Safari" not in voice.tasks("zero", query="39")["text"]
+    monkeypatch.setattr(voice, "TASKS_MAX", 60)
+    assert len(voice.tasks("zero")["text"]) <= 60
+
+
+def test_my_day_shows_only_what_the_workspace_reaches(home, monkeypatch):  # noqa: F811
+    from swim import day
+    k, o, a, b = _two_projects(home)
+    v = {"date": "2026-12-23", "review": None, "checkins": [{"at": "2026-12-23T10:55", "text": "on track"}],
+         "goals": [{"text": "Price the top tier", "workspace": k, "name": "Kestrel", "done": False, "seen": ["task open"]},
+                   {"text": "Patch Safari", "workspace": o, "name": "Osprey", "done": True, "seen": []}],
+         "week": {"goals": [{"text": "Launch Kestrel", "workspace": k, "done": False}]},
+         "unfinished": [{"line": "Call the printer", "workspace": o, "from": "2026-12-20"}]}
+    monkeypatch.setattr(day, "view", lambda now=None: v)
+    all_ = voice.my_day("zero")["text"]
+    assert "[ ] Price the top tier (Kestrel)" in all_ and "[x] Patch Safari" in all_ and "Launch Kestrel" in all_
+    assert "Call the printer" in all_ and "on track" in all_
+    mine = voice.my_day(k)["text"]
+    assert "Price the top tier" in mine and "Patch Safari" not in mine and "printer" not in mine and "on track" not in mine
+    monkeypatch.setattr(voice, "DAY_MAX", 40)
+    assert len(voice.my_day("zero")["text"]) <= 40
+
+
+def test_look_up_and_read_source_keep_to_reach(home, monkeypatch):  # noqa: F811
+    k, o, a, b = _two_projects(home)
+    kb = store.state_dir(k) / "knowledge"
+    kb.mkdir(exist_ok=True)
+    (kb / "pricing.md").write_text("# Pricing\n\nThe top tier is 49 a month.\n\n" + "More. " * 3000)
+    found = voice.look_up("zero", "top tier")
+    assert found[0]["where"] == "Kestrel: knowledge/pricing.md" and found[0]["ref"] == f"swim:doc/{k}/pricing.md"
+    assert voice.look_up(o, "top tier") == []  # Osprey does not see Kestrel's knowledge
+    assert voice.look_up(k, "top tier")[0]["where"] == "knowledge/pricing.md"
+    got = voice.read_source("zero", f"swim:doc/{k}/pricing.md")
+    assert "49 a month" in got["text"] and len(got["text"]) <= voice.SOURCE_MAX
+    assert "error" in voice.read_source(o, f"swim:doc/{k}/pricing.md")
+    assert "error" in voice.read_source(o, "nonsense")
+    t = voice.read_source(k, f"swim:thread/{k}/{a['id']}#2")
+    assert "49 a month" in t["text"]
+
+
+def test_the_new_reads_are_the_owners_routes(home):  # noqa: F811
+    from swim.server import app
+    k, o, a, b = _two_projects(home)
+    t = store.create_thread(o, "hi")
+    agent_h = {**H, "X-Swim-Agent": permissions.badge(o, t["id"])}
+    with TestClient(app) as client:
+        assert client.post("/api/ws/zero/voice/threads", json={"query": "pricing"}, headers=H).json()["found"][0]["project"] == "Kestrel"
+        assert "Pricing" not in str(client.post(f"/api/ws/{o}/voice/threads", json={"query": "pricing"}, headers=H).json()["found"])
+        assert "error" in client.post(f"/api/ws/{o}/voice/tasks", json={"workspace": "Kestrel"}, headers=H).json()
+        assert "text" in client.post("/api/ws/zero/voice/day", headers=H).json()
+        assert "error" in client.post(f"/api/ws/{o}/voice/source", json={"ref": f"swim:thread/{k}/{a['id']}"}, headers=H).json()
+        for path, body in (("threads", {"query": "x"}), ("tasks", {}), ("day", None), ("source", {"ref": "x"})):
+            assert client.post(f"/api/ws/{o}/voice/{path}", json=body, headers=agent_h).status_code == 403

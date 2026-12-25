@@ -34,6 +34,12 @@ class Ref(BaseModel):
     ref: str
 
 
+class Backlog(BaseModel):
+    workspace: str = ""  # a name or an id; every one within reach when empty
+    query: str = ""
+    done: bool = False
+
+
 class Page(BaseModel):
     url: str
 
@@ -98,6 +104,8 @@ def voice_open(wid: str, tid: str, body: Open, request: Request):
 def voice_close(wid: str, tid: str, request: Request):
     _owner(request)
     t = voice.close_session(wid, tid)
+    if any(close(wid, tid) for close in voice.CLOSE):  # an agent call where nothing was said
+        return {"ok": True, "deleted": True}
     if not t["messages"] and not t.get("quick") and not t.get("run"):  # started by voice, hung up before a word
         store.delete_thread(wid, tid)
         return {"ok": True, "deleted": True}
@@ -159,6 +167,42 @@ def voice_thread(wid: str, body: Ref):
     """read_thread: the last messages of a thread the voice names, within what this workspace sees."""
     store.workspace(wid)
     return voice.read_thread(wid, body.ref)
+
+
+@router.post("/api/ws/{wid}/voice/threads")
+def voice_find_threads(wid: str, body: Query, request: Request):
+    """find_thread: the threads that hold the words, in every workspace this one's voice reaches (voice.reach)."""
+    _owner(request)
+    store.workspace(wid)
+    found = voice.find_threads(wid, body.query)
+    return {"found": found} if found else {"found": [], "note": f"No thread holds \"{body.query}\"."}
+
+
+@router.post("/api/ws/{wid}/voice/tasks")
+def voice_tasks(wid: str, body: Backlog, request: Request):
+    """tasks: a backlog within reach, one line a task."""
+    _owner(request)
+    store.workspace(wid)
+    try:
+        return voice.tasks(wid, body.workspace, body.query, body.done)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+
+@router.post("/api/ws/{wid}/voice/day")
+def voice_day(wid: str, request: Request):
+    """my_day: the owner's goals of the day and the week (from Zero all; elsewhere this workspace's)."""
+    _owner(request)
+    store.workspace(wid)
+    return voice.my_day(wid)
+
+
+@router.post("/api/ws/{wid}/voice/source")
+def voice_source(wid: str, body: Ref, request: Request):
+    """read_source: the passage a pointer leads to, as this workspace may read it."""
+    _owner(request)
+    store.workspace(wid)
+    return voice.read_source(wid, body.ref)
 
 
 @router.post("/api/ws/{wid}/voice/calendar")

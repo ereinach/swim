@@ -135,6 +135,8 @@ a.mk kbd { font: 500 12px 'IBM Plex Mono', monospace; padding: 2px 8px; border-r
 .mpick button .num { color: var(--wc); font-size: 12px; }
 .mpick button[aria-checked="true"] { border-color: var(--ac); background: var(--tint); color: var(--fg); }
 .mnew .note { font-size: 13px; padding-top: 16px; }
+.mnew #mwho .label, .mnew #mwho + .label { padding-top: 20px; }
+.mnew #mwho .note { padding-top: 10px; }
 
 /* ---- a conversation: the desktop's, closer together */
 .mobile .msgs { padding-top: 16px; gap: 24px; }

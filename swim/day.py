@@ -22,6 +22,10 @@ workspace.json; global, never per workspace):
   the bottom of "My day", with its count, until the owner puts it back on a day or deletes it (the count starts again).
 - The week's goals. A week is a record of Zero too (`week`, the ISO week): a few goals, written on "My day" or in the
   first morning box of the week. A line of the day names the one it is under with `*`; the day's list is grouped by them.
+- Action or waiting. A line starting with `attente` or `waiting` waits on someone else: out of the day's score and
+  the evening review, carried by itself, shown apart, and nudged in the morning box every NUDGE_EVERY days.
+- Freestyle today: nothing takes over the screen that day. The stats (`stats`) count the days from the records.
+- Each goal lists the threads that work on its task and the agent's turns in each today (`threads`).
 - The guardian speaks, out loud, when the list does not move or when more than `drift` % of the day's screen time
   went to workspaces no goal is for: once an hour at most, never during a meeting. What it says is written by one
   step on Haiku, in the tone the owner's words for it ask for (`words`); the page says it with the system's voice.
@@ -35,6 +39,7 @@ import json
 import re
 import sys
 import threading
+import unicodedata
 from datetime import date, datetime, timedelta
 
 from . import dashboard, people, records, store
@@ -126,6 +131,31 @@ def _longest(words: list[str], names: dict[str, object]) -> tuple[object, int]:
 
 
 MARK = re.compile(r"(?<!\S)([#+@*])")
+WAITING = ("attente", "waiting")  # a line starting with one of these waits on someone else
+NUDGE_EVERY = 3  # days a waiting item waits before its nudge is offered in the morning box, and again after
+
+
+def _bare(word: str) -> str:
+    """A word with its case and accents aside."""
+    return "".join(c for c in unicodedata.normalize("NFKD", word) if not unicodedata.combining(c)).lower()
+
+
+def _waiting_word(line: str) -> tuple[str, str]:
+    """The keyword that makes a line a waiting item (`attente`, `waiting`, case and accents aside, maybe followed by
+    ':'), as its first word or the first after its `#workspace`, and the line without it. ("", line) when none."""
+    words = line.split()
+    i = 0
+    while i < len(words) and words[i].startswith("#"):
+        i += 1
+    if i >= len(words):
+        return "", line
+    m = re.fullmatch(r"(\w+)(:?)", words[i])
+    if not m or _bare(m.group(1)) not in WAITING:
+        return "", line
+    rest = words[i + 1:]
+    if not m.group(2) and rest and rest[0] == ":":
+        rest = rest[1:]
+    return _bare(m.group(1)), " ".join(words[:i] + rest)
 
 
 def _week_mark(line: str, now: datetime | None) -> tuple[str, str]:
@@ -145,10 +175,12 @@ def _week_mark(line: str, now: datetime | None) -> tuple[str, str]:
 
 
 def parse(line: str, now: datetime | None = None) -> dict:
-    """One line of the morning box: `{text, workspace, task, title, people, goal}`. `task` is the id of a task of the
-    backlog its `+` names (matched by title, in its workspace, or in all when none is named), `title` the title
-    of a new one; `people`, the ids its `@`s name; `goal`, the id of the goal of the week its `*` names. Words that
-    match nothing stay words."""
+    """One line of the morning box: `{text, workspace, task, title, people, goal, kind, word}`. `task` is the id of a
+    task of the backlog its `+` names (matched by title, in its workspace, or in all when none is named), `title` the
+    title of a new one; `people`, the ids its `@`s name; `goal`, the id of the goal of the week its `*` names; `kind`,
+    "waiting" when it starts with `attente` or `waiting` (`word`, the keyword), else "action". Words that match nothing
+    stay words."""
+    word, line = _waiting_word(" ".join(line.split()))
     whole = " ".join(line.split())
     line, goal = _week_mark(whole, now)
     parts = MARK.split(line)  # text, mark, text, mark, text...
@@ -181,44 +213,184 @@ def parse(line: str, now: datetime | None = None) -> dict:
         text.append(mark + rest)
     text = " ".join(" ".join(text).split())
     return {"text": text or whole, "workspace": ws or "zero", "task": task, "title": title,
-            "people": list(dict.fromkeys(who)), "goal": goal}
+            "people": list(dict.fromkeys(who)), "goal": goal, "kind": "waiting" if word else "action", "word": word}
 
 
 def set_goals(lines: list[str], now: datetime | None = None) -> dict:
-    """Add the morning box's lines to today's goals. Each is tied to a task of its workspace's backlog, due today:
-    the one its `+` names, or a new one."""
+    """Add the morning box's lines to today's goals. Each is tied to a task of its workspace's backlog: the one its
+    `+` names, or a new one; due today, or blocked when it is a waiting item. Today's first goals bring along the
+    waiting items still open (`_new_day`)."""
     now = _now(now)
     today = now.date().isoformat()
     r = record(now.date())
-    goals = list(r["fields"]["goals"]) if r else []
-    carried = {c["task"]: c["from"] for c in waiting(now)}
+    goals = list(r["fields"]["goals"]) if r else _new_day(now.date(), nudging=True)
+    carried = {c["task"]: c["from"] for c in _carried(now, 7)}
     for line in lines:
         if not line.strip():
             continue
         g = parse(line, now)
-        wid = g["workspace"]
+        wid, wait = g["workspace"], g["kind"] == "waiting"
         if g["task"]:
             t = records.get(wid, "task", g["task"])
-            changes = {"due": today} if not t["fields"]["due"] or t["fields"]["due"] > today else {}
+            changes = {} if wait else {"due": today} if not t["fields"]["due"] or t["fields"]["due"] > today else {}
+            if wait and t["fields"]["status"] != "done":
+                changes["status"] = "block"
             if g["people"]:
                 changes["people"] = list(dict.fromkeys([*t["fields"]["people"], *g["people"]]))
             if changes:
                 records.update(wid, "task", g["task"], changes, "you")
         else:
-            t = records.create(wid, "task", {"title": g["title"] or g["text"], "due": today, "people": g["people"],
-                                             "note": "One of the day's goals, from the morning box."}, "you")
+            t = records.create(wid, "task", {"title": g["title"] or g["text"], "due": None if wait else today,
+                                             "status": "block" if wait else "todo", "people": g["people"],
+                                             "note": "Waiting on someone, from the day's list." if wait
+                                             else "One of the day's goals, from the morning box."}, "you")
         if any(x["task"] == t["id"] for x in goals):
             continue  # already on today's list (put back after it was postponed this evening): its task is due again
-        goals.append({"id": f"g{len(goals) + 1}", "text": g["text"], "workspace": wid, "task": t["id"],
+        goals.append({"id": _gid(goals), "text": g["text"], "workspace": wid, "task": t["id"],
                       "people": g["people"], "carried": carried.get(t["id"], ""),
-                      "goal": g["goal"] or _links(now).get(t["id"], "") or _homes(now.date()).get(wid, "")})
+                      "goal": g["goal"] or _links(now).get(t["id"], "") or _homes(now.date()).get(wid, ""),
+                      **({"kind": "waiting", "since": today, "word": g["word"]} if wait else {})})
     if not goals:
         raise ValueError("write at least one goal")
-    if r:
-        r = records.update("zero", "day", r["id"], {"goals": goals}, "you")
-    else:
-        r = records.create("zero", "day", {"date": today, "goals": goals}, "you")
+    picked = {" ".join(x.split()) for x in lines}
+    goals = [{**g, "nudged": today} if g.get("kind") == "waiting" and nudge_line(g) in picked else g for g in goals]
+    _save_day(now.date(), r, goals=goals)
     return view(now)
+
+
+def _gid(goals: list[dict]) -> str:
+    return f"g{max([int(g['id'][1:]) for g in goals], default=0) + 1}"
+
+
+def _save_day(day: date, r: dict | None, **fields) -> dict:
+    """Today's record changed, or made."""
+    if r:
+        return records.update("zero", "day", r["id"], fields, "you")
+    return records.create("zero", "day", {"date": day.isoformat(), **fields}, "you")
+
+
+# ------------------------------------------------------------------- waiting on someone else
+
+def actions(goals: list[dict]) -> list[dict]:
+    """The goals that are the owner's to do: what the day counts, carries and asks about."""
+    return [g for g in goals if g.get("kind", "action") != "waiting"]
+
+
+def _last_before(day: date) -> dict | None:
+    """The last day record before `day`."""
+    before = [r for r in records.find("zero", "day") if r["fields"]["date"] < day.isoformat()]
+    return max(before, key=lambda r: r["fields"]["date"], default=None)
+
+
+def waiting_items(day: date) -> tuple[list[dict], str]:
+    """The waiting items of a day, and the day of the record that holds them: that day's own, or, while it has no
+    record yet, those still open on the last day before it (carried by themselves once the day starts)."""
+    r = record(day)
+    if r:
+        return [g for g in r["fields"]["goals"] if g.get("kind") == "waiting"], day.isoformat()
+    last = _last_before(day)
+    if not last:
+        return [], ""
+    return [g for g in last["fields"]["goals"] if g.get("kind") == "waiting" and not g["done"]], last["fields"]["date"]
+
+
+def _waited(g: dict, day: date) -> int:
+    try:
+        return max(0, (day - date.fromisoformat(g.get("since") or day.isoformat())).days)
+    except ValueError:
+        return 0
+
+
+def _nudge_due(g: dict, day: date) -> bool:
+    """Whether a waiting item's nudge is offered today: NUDGE_EVERY days after it started waiting, or after the last."""
+    try:
+        base = date.fromisoformat(g.get("nudged") or g.get("since") or "")
+    except ValueError:
+        return False
+    return not g["done"] and (day - base).days >= NUDGE_EVERY
+
+
+def _who(g: dict) -> str:
+    """Whom a waiting item waits on: its people, else the first `@word` of its text."""
+    names = [_name(p) for p in g.get("people") or []]
+    if names:
+        return ", ".join(names)
+    m = re.search(r"(?<!\S)@(\S+)", g["text"])
+    return m.group(1) if m else ""
+
+
+def nudge_line(g: dict) -> str:
+    """The morning box's line that nudges whom a waiting item waits on, in the language it was written in."""
+    text = g["text"]
+    for p in g.get("people") or []:
+        text = re.sub(r"(?<!\S)@" + re.escape(_name(p)) + r"(?!\S)", "", text, flags=re.I)
+    text = " ".join(text.split()) or g["text"]
+    who = " ".join("@" + _name(p) for p in g.get("people") or []) or _who(g)
+    head = f"#{g['workspace']} " if g["workspace"] != "zero" else ""
+    if g.get("word") == "attente":
+        return f"{head}Relancer {who} : {text}" if who else f"{head}Relancer : {text}"
+    return f"{head}Nudge {who} about {text}" if who else f"{head}Nudge about {text}"
+
+
+def nudges(day: date) -> list[dict]:
+    """The waiting items whose nudge the morning box offers today, as lines: `{line, task, workspace, from, nudge}`."""
+    items, _ = waiting_items(day)
+    return [{"line": nudge_line(g), "task": "", "workspace": g["workspace"], "from": g.get("since", ""), "nudge": True}
+            for g in items if _nudge_due(g, day)]
+
+
+def _new_day(day: date, nudging: bool = False) -> list[dict]:
+    """A day's first goals: the waiting items still open on the last day, carried by themselves. `nudging`: the
+    morning box was answered, so a nudge it offered is not offered again before NUDGE_EVERY days."""
+    items, _ = waiting_items(day)
+    out = []
+    for g in items:
+        g = {**g, "id": f"g{len(out) + 1}", "carried": g.get("carried", "")}
+        if nudging and _nudge_due(g, day):
+            g["nudged"] = day.isoformat()
+        out.append(g)
+    return out
+
+
+def set_kind(gid: str, kind: str, now: datetime | None = None, on: str = "") -> dict:
+    """A goal switched between an action and a waiting item: its task follows (due today, or blocked)."""
+    if kind not in ("action", "waiting"):
+        raise ValueError("a goal is an action or waiting")
+    now = _now(now)
+    d = _on(now, on)
+    r = record(d)
+    if not r:
+        raise KeyError(gid)
+    goals = [dict(g) for g in r["fields"]["goals"]]
+    g = next((g for g in goals if g["id"] == gid), None)
+    if not g:
+        raise KeyError(gid)
+    if g.get("kind", "action") == kind:
+        return view(now)
+    g["kind"] = kind
+    if kind == "waiting":
+        g["since"], g["nudged"] = d.isoformat(), ""
+    records.update("zero", "day", r["id"], {"goals": goals}, "you")
+    if g["task"] and not g["done"]:
+        _put(g["workspace"], g["task"], **({"status": "block"} if kind == "waiting" else {"status": "todo", "due": d.isoformat()}))
+    return view(now)
+
+
+# ------------------------------------------------------------------- freestyle
+
+def freestyle(on: bool, now: datetime | None = None) -> dict:
+    """Today freestyle, or not any more: nothing takes over the screen that day (`look` is quiet), and the stats
+    count it neither for nor against. The days of the settings stay as they are."""
+    now = _now(now)
+    r = record(now.date())
+    if r or on:
+        _save_day(now.date(), r, freestyle=bool(on), **({} if r else {"goals": _new_day(now.date())}))
+    return view(now)
+
+
+def is_free(day: date) -> bool:
+    r = record(day)
+    return bool(r and r["fields"].get("freestyle"))
 
 
 def _on(now: datetime, on: str = "") -> date:
@@ -243,7 +415,8 @@ def tick(gid: str, done: bool, now: datetime | None = None, on: str = "") -> dic
     records.update("zero", "day", r["id"], {"goals": goals}, "you")
     if g["task"]:
         try:
-            records.update(g["workspace"], "task", g["task"], {"status": "done" if done else "todo"}, "you")
+            back = "block" if g.get("kind") == "waiting" else "todo"
+            records.update(g["workspace"], "task", g["task"], {"status": "done" if done else back}, "you")
         except (KeyError, records.Refused):
             pass  # the task was removed meanwhile: the goal stands on its own
     return view(now)
@@ -284,10 +457,10 @@ def review(text: str, carry: list[str], now: datetime | None = None, on: str = "
     the day, counted; one let go has its task back in the backlog with no due day."""
     now = _now(now)
     r = record(_on(now, on))
-    if not r or not r["fields"]["goals"]:
+    if not r or not actions(r["fields"]["goals"]):
         raise ValueError("there are no goals that day")
     then = max(next_day(datetime.combine(_on(now, on), datetime.min.time(), now.tzinfo)), now.date()).isoformat()
-    open_ = [g for g in r["fields"]["goals"] if not g["done"]]
+    open_ = [g for g in actions(r["fields"]["goals"]) if not g["done"]]  # a waiting item goes on by itself
     if drop is not None:
         carry = [g["id"] for g in open_ if g["id"] not in drop and g["id"] not in postpone]
     carry = [g["id"] for g in open_ if g["id"] in carry]
@@ -342,23 +515,29 @@ def _line(g: dict, star: str = "") -> str:
 
 
 def waiting(now: datetime | None = None, back: int = 7) -> list[dict]:
-    """The goals carried to today, as lines for the morning box: `{line, task, workspace, from}`. The last day
-    with goals decides: its review's carried goals, or, when it was never reviewed, the goals left open."""
+    """The goals carried to today, as lines for the morning box: `{line, task, workspace, from}`, then the nudges
+    of the waiting items that waited long enough (`nudges`). The last day with goals of the owner's to do decides:
+    its review's carried goals, or, when it was never reviewed, the goals left open. Waiting items are not lines:
+    they go on by themselves."""
     now = _now(now)
+    return _carried(now, back) + nudges(now.date())
+
+
+def _carried(now: datetime, back: int) -> list[dict]:
     stars = {g["id"]: g["text"] for g in week_goals(now.date())}
     for n in range(1, back + 1):
         d = now.date() - timedelta(days=n)
         r = record(d)
-        if not r or not r["fields"]["goals"]:
+        if not r or not actions(r["fields"]["goals"]):
             continue
         rv = r["fields"]["review"]
         one = lambda g: {"line": _line(g, stars.get(g.get("goal", ""), "")), "task": g["task"],
                          "workspace": g["workspace"], "from": d.isoformat()}
         if not rv:
-            return [one(g) for g in r["fields"]["goals"] if not g["done"] and _alive(g, now)]
+            return [one(g) for g in actions(r["fields"]["goals"]) if not g["done"] and _alive(g, now)]
         if next_day(datetime.combine(d, datetime.min.time())) > now.date():
             return []  # carried to a day still to come
-        return [one(g) for g in r["fields"]["goals"] if g["id"] in rv["carry"]]
+        return [one(g) for g in actions(r["fields"]["goals"]) if g["id"] in rv["carry"]]
     return []
 
 
@@ -392,6 +571,7 @@ def unfinished(now: datetime | None = None) -> list[dict]:
     now = _now(now)
     r = record(now.date())
     taken = {g["task"] for g in r["fields"]["goals"]} if r else set()
+    taken |= {g["task"] for g in waiting_items(now.date())[0]}
     today = now.date().isoformat()
     out = [{"line": line, "task": t["id"], "workspace": w, "from": t["fields"]["due"], "times": t["fields"]["postponed"]}
            for w, t, line in _mine(now) if t["fields"]["due"] and t["fields"]["due"] < today and t["id"] not in taken]
@@ -583,6 +763,9 @@ def progress(g: dict, now: datetime | None = None) -> list[str]:
             out.append("task done")
         elif f["status"] == "run":
             out.append("task under way")
+        subs = [k for k in records.find(g["workspace"], "task") if k["fields"]["parent"] == t["id"] and not k["fields"]["plan"]]
+        if subs:
+            out.append(f"{sum(k['fields']['status'] == 'done' for k in subs)}/{len(subs)} subtasks done")
         if f["thread"]:
             try:
                 th = store.get_thread(g["workspace"], f["thread"])
@@ -601,17 +784,204 @@ def progress(g: dict, now: datetime | None = None) -> list[str]:
 
 
 def view(now: datetime | None = None, on: str = "") -> dict:
-    """Today as the page shows it: the goals, each with what Swim found out, and the check-ins. `on`: another day."""
+    """Today as the page shows it: the goals (the owner's to do), each with what Swim found out and the threads that
+    work on it; the waiting items (`waiting`, with the day of the record that holds them, `on`); the check-ins; the
+    completion stats. `on`: another day."""
     now = _now(now)
-    r = record(_on(now, on))
+    d = _on(now, on)
+    r = record(d)
     names = {w["id"]: w["name"] for w in store.workspaces()}
-    homes = _homes(_on(now, on))  # a todo under no goal goes under the week's goal that names its workspace
+    homes = _homes(d)  # a todo under no goal goes under the week's goal that names its workspace
+    heads: dict[str, dict] = {}
     goals = [{**g, "goal": g.get("goal") or homes.get(g["workspace"], ""), "name": names.get(g["workspace"], g["workspace"]), "seen": progress(g, now),
-              "who": [_name(p) for p in g["people"]], "times": _times(g)} for g in (r["fields"]["goals"] if r else [])]
+              "who": [_name(p) for p in g["people"]], "times": _times(g), "threads": threads(g, d, heads)}
+             for g in actions(r["fields"]["goals"] if r else [])]
+    items, held = waiting_items(d)
+    wait = [{**g, "name": names.get(g["workspace"], g["workspace"]), "who": _who(g), "days": _waited(g, d), "on": held}
+            for g in items]
     late = [{**u, "name": names.get(u["workspace"], u["workspace"])} for u in postponed(now)]
-    return {"date": _on(now, on).isoformat(), "goals": goals, "checkins": r["fields"]["checkins"] if r else [],
-            "review": r["fields"]["review"] if r else None, "carried": [] if goals else waiting(now), "unfinished": unfinished(now),
-            "postponed": late, "week": week_view(now), "settings": settings()}
+    taken = {g["task"] for g in (r["fields"]["goals"] if r else []) if g["task"]}
+    texts = {g["text"] for g in goals}
+    unfin = unfinished(now)
+    seen = {u["task"] for u in unfin}
+    before = [c for c in waiting(now) if (c["task"] and c["task"] not in taken and c["task"] not in seen)
+              or (not c["task"] and parse(c["line"], now)["text"] not in texts)]
+    return {"date": d.isoformat(), "goals": goals, "waiting": wait, "checkins": r["fields"]["checkins"] if r else [],
+            "review": r["fields"]["review"] if r else None, "carried": before, "unfinished": unfin, "fresh": fresh(d),
+            "postponed": late, "week": week_view(now), "settings": settings(), "freestyle": bool(r and r["fields"].get("freestyle"))}
+
+
+def fresh(day: date) -> bool:
+    """Whether the last working day before `day` had no goals or was freestyle: the morning box says "A new day."
+    and nothing of what was not done."""
+    working = settings()["days"] or list(range(7))
+    d = day - timedelta(days=1)
+    for _ in range(7):
+        if d.weekday() in working:
+            r = record(d)
+            return not r or not actions(r["fields"]["goals"]) or bool(r["fields"].get("freestyle"))
+        d -= timedelta(days=1)
+    return False
+
+
+# ------------------------------------------------------------------- the threads that work on a goal
+
+_TURNS: dict[tuple[str, str], tuple[tuple, dict[str, int]]] = {}  # (workspace, thread): its head's mark, agent turns per day
+
+
+def _turns(wid: str, head: dict, day: date) -> int:
+    """The agent's replies in a thread on `day`. The thread is read whole only when its head changed since."""
+    key, mark = (wid, head["id"]), (head.get("count", 0), str((head.get("messages") or [{}])[-1].get("time", "")))
+    hit = _TURNS.get(key)
+    if not hit or hit[0] != mark:
+        try:
+            msgs = store.get_thread(wid, head["id"]).get("messages") or []
+        except KeyError:
+            return 0
+        days: dict[str, int] = {}
+        for m in msgs:
+            if m.get("role") == "agent":
+                try:
+                    k = dashboard._at(m.get("time", "")).astimezone().date().isoformat()
+                except (TypeError, ValueError):
+                    continue
+                days[k] = days.get(k, 0) + 1
+        hit = _TURNS[key] = (mark, days)
+    return hit[1].get(day.isoformat(), 0)
+
+
+def _heads(wid: str, kept: dict[str, dict]) -> dict[str, dict]:
+    """A workspace's threads by id, as the lists read them (store.thread_heads), read once per view."""
+    if wid not in kept:
+        try:
+            kept[wid] = {t["id"]: t for t in store.thread_heads(wid, shared=True)}
+        except Exception:
+            kept[wid] = {}
+    return kept[wid]
+
+
+def thread_ids(wid: str, task: str) -> list[str]:
+    """The threads that work on a task: the one it names (`thread`), the one it came up in (`origin`), the threads whose
+    plan has a step under it; where none, the threads one hop from it in the links (links.py)."""
+    try:
+        t = records.get(wid, "task", task)
+    except KeyError:
+        return []
+    f = t["fields"]
+    out = [x for x in (f["thread"], f["origin"]) if x]
+    out += [r["fields"]["thread"] for r in records.find(wid, "task") if r["fields"]["plan"] and r["fields"]["parent"] == task]
+    if not out:
+        try:
+            from . import links
+            got = links.lookup(wid, links.uri("task", wid, task))
+            for x in got["out"] + got["in"]:
+                n = links.parse(x["href"])
+                if n.get("kind") == "thread" and n.get("ws", wid) == wid:
+                    out.append(n["id"])
+        except Exception:
+            pass
+    return list(dict.fromkeys(x for x in out if x))
+
+
+def threads(g: dict, day: date, kept: dict[str, dict] | None = None) -> list[dict]:
+    """The threads tied to a goal, by its task: `{workspace, id, title, turns}`, `turns` the agent's replies on `day`."""
+    if not g.get("task"):
+        return []
+    kept = {} if kept is None else kept
+    heads = _heads(g["workspace"], kept)
+    ids = kept.setdefault("@ids", {})
+    key = f"{g['workspace']}/{g['task']}"
+    if key not in ids:
+        ids[key] = thread_ids(g["workspace"], g["task"])
+    out = []
+    for tid in ids[key]:
+        h = heads.get(tid)
+        if h:
+            out.append({"workspace": g["workspace"], "id": tid, "title": h.get("title") or "Untitled",
+                        "turns": _turns(g["workspace"], h, day)})
+    return out
+
+
+# ------------------------------------------------------------------- how the days went
+
+STATS_DAYS = 30
+
+
+def day_state(r: dict | None, d: date, working: bool, kept: dict | None = None) -> dict:
+    """One day for the stats: `state` (complete, partial, missed, free, off), its score (actions done / set), the
+    counts. Waiting items count for nothing."""
+    goals = actions(r["fields"]["goals"]) if r else []
+    done = sum(1 for g in goals if g["done"])
+    if r and r["fields"].get("freestyle"):
+        state = "free"
+    elif goals:
+        state = "complete" if done == len(goals) else "partial"
+    else:
+        state = "missed" if working else "off"
+    ths = [threads(g, d, kept) for g in goals] if kept is not None else []
+    return {"date": d.isoformat(), "state": state, "set": len(goals), "done": done,
+            "score": round(done / len(goals), 2) if goals else None,
+            "threads": sum(len(x) for x in ths), "turns": sum(t["turns"] for x in ths for t in x)}
+
+
+def stats(now: datetime | None = None, days: int = STATS_DAYS) -> dict:
+    """How the last `days` days and this week went, counted from the day records (no model): days with goals set,
+    complete (every action done), the rate, the average score, freestyle days, working days with no goals. A day is
+    counted once it is over, today only once complete or freestyle; days before the first one kept are left out.
+    No streak: a miss is one grey square, never a count back to zero."""
+    now = _now(now)
+    today = now.date()
+    every = {r["fields"]["date"]: r for r in records.find("zero", "day")}
+    first = min(every, default=today.isoformat())
+    working = settings()["days"] or list(range(7))
+    kept: dict = {}
+    strip = []
+    for n in range(days - 1, -1, -1):
+        d = today - timedelta(days=n)
+        one = day_state(every.get(d.isoformat()), d, d.weekday() in working, kept)
+        if d.isoformat() < first:
+            one["state"] = "none"
+        one["today"] = d == today
+        strip.append(one)
+
+    def tally(ds: list[dict]) -> dict:
+        ds = [x for x in ds if x["state"] != "none" and (not x["today"] or x["state"] in ("complete", "free"))]
+        with_goals = [x for x in ds if x["set"] and x["state"] != "free"]
+        complete = sum(x["state"] == "complete" for x in ds)
+        goals = sum(x["set"] for x in with_goals)
+        avg = lambda n, of: round(n / of, 1) if of else None
+        return {"set": len(with_goals), "complete": complete, "goals": goals,
+                "done_per_day": avg(sum(x["done"] for x in with_goals), len(with_goals)),
+                "threads_per_goal": avg(sum(x["threads"] for x in with_goals), goals),
+                "turns_per_goal": avg(sum(x["turns"] for x in with_goals), goals),
+                "rate": round(complete * 100 / len(with_goals)) if with_goals else None,
+                "score": round(sum(x["score"] for x in with_goals) * 100 / len(with_goals)) if with_goals else None,
+                "free": sum(x["state"] == "free" for x in ds), "missed": sum(x["state"] == "missed" for x in ds)}
+
+    monday = (today - timedelta(days=today.weekday())).isoformat()
+    return {"days": strip, "month": tally(strip), "week": tally([x for x in strip if x["date"] >= monday]),
+            "weeks": served(every, today, days)}
+
+
+def served(every: dict[str, dict], today: date, days: int = STATS_DAYS) -> list[dict]:
+    """Per week of the last `days` days, newest first: each goal of the week and the day goals that served it (`*`),
+    set and done, and the day goals under none (`other`). What shows whether the important work got days, or only
+    what was fun."""
+    out = []
+    keys = list(dict.fromkeys(week_key(today - timedelta(days=n)) for n in range(days)))
+    for key in keys:
+        r = next(iter(records.find("zero", "week", week=key)), None)
+        gs = [g for x in every.values() if week_key(date.fromisoformat(x["fields"]["date"])) == key
+              and not x["fields"].get("freestyle") for g in actions(x["fields"]["goals"])]
+        if not gs and not r:
+            continue
+        goals = r["fields"]["goals"] if r else []
+        ids = {k["id"] for k in goals}
+        rows = [{"text": k["text"], "done": bool(k.get("done")), "set": sum(g.get("goal") == k["id"] for g in gs),
+                 "finished": sum(g.get("goal") == k["id"] and g["done"] for g in gs)} for k in goals]
+        other = [g for g in gs if g.get("goal") not in ids]
+        out.append({"week": key, "goals": rows, "other": {"set": len(other), "finished": sum(g["done"] for g in other)}})
+    return out
 
 
 def _times(g: dict) -> int:
@@ -642,8 +1012,10 @@ def look(now: datetime | None = None, calling: bool = False) -> dict:
     a = settings()
     seen = _seen(now.date())
     r = record(now.date())
-    goals = r["fields"]["goals"] if r else []
+    goals = actions(r["fields"]["goals"]) if r else []
     out = {"morning": False, "hour": None, "evening": False, "say": "", "hold": a["hold"]}
+    if r and r["fields"].get("freestyle"):
+        return out  # a freestyle day: nothing takes over the screen, nothing is said
     if _due_day(a, now) and not goals:
         out["morning"] = _after(seen["skipped"], now, a["again"])
     hour = now.strftime("%H")
@@ -875,7 +1247,9 @@ def for_agent(wid: str, now: datetime | None = None) -> str:
     lines = [f"- [{'x' if g['done'] else ' '}] {g['text']} (#{g['workspace']}, task {g['task']}"
              + (f", for the week's goal: {stars[g['goal']]}" if g.get("goal") in stars else "") + ")"
              + (f": {how[g['task']]}" if how.get(g["task"]) else "")
-             for g in goals]
+             for g in actions(goals)]
+    held = [f"- [{'x' if g['done'] else ' '}] {g['text']} (#{g['workspace']}, waiting on {_who(g) or 'someone'} "
+            f"for {_waited(g, now.date())} days)" for g in waiting_items(now.date())[0]]
     checks = [f"- {c['at'][11:16]}: {c['text'] or '(no words)'}" + (f" (seen: {'; '.join(c['seen'])})" if c["seen"] else "")
               for c in (r["fields"]["checkins"][-6:] if r else [])]
     rv = r["fields"]["review"] if r else None
@@ -890,7 +1264,9 @@ def for_agent(wid: str, now: datetime | None = None) -> str:
                               + (f"\n- … and {len(us) - NEXT_MAX} more" if len(us) > NEXT_MAX else "")) if us else ""
     rest = (part("Due today, not among the goals", nxt["due"]) + part("Left from days before (past their due day)", nxt["late"])
             + part("Ready or almost, in the backlogs (closest first)", nxt["ready"]))
-    if not (lines or week or rest or checks or said):
+    if r and r["fields"].get("freestyle"):
+        said += "\nToday is freestyle: the owner asked that nothing take over their screen today."
+    if not (lines or held or week or rest or checks or said):
         return ""
     return (f"(From Swim, not the owner's words: the owner's day, {now.strftime('%A %Y-%m-%d %H:%M')}. Keep it in mind; "
             "help them get there. When they ask what to do next, pick one or two from these, from the facts here: today's "
@@ -898,5 +1274,6 @@ def for_agent(wid: str, now: datetime | None = None) -> str:
             "or ready (nothing to wait on) over one that waits; name the week's goal it serves and say why in a line. Read a "
             "task or its thread when you need more.)"
             + ("\nToday's goals:\n" + "\n".join(lines) if lines else "\nNo goals set for today.")
+            + ("\nWaiting on others (not the owner's to do; out of the day's count):\n" + "\n".join(held) if held else "")
             + ("\nThis week's goals:\n" + "\n".join(week) if week else "")
             + rest + ("\nCheck-ins:\n" + "\n".join(checks) if checks else "") + said)

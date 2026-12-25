@@ -195,7 +195,8 @@ def routine(every: int = EVERY) -> threading.Event:
 # What the bar lists as the owner types, before they ask Zero anything: no model, from the files Swim keeps.
 
 FIND_MOST = 12
-KINDS = ("workspace", "thread", "person", "task", "file")  # the order they come in, at the same score
+FIND: list = []  # more to find, each (words) -> [(score, item)] of one kind, its name first: ("call", <a function>)
+KINDS = ("workspace", "thread", "call", "person", "task", "file")  # the order they come in, at the same score
 
 
 def _score(words: list[str], label: str, more: str = "") -> float:
@@ -232,7 +233,7 @@ def find(q: str, most: int = FIND_MOST) -> list[dict]:
         wid, where = ws["id"], f"{ws['num']} {ws['name']}"
         add("workspace", _score(words, ws["name"], ws["num"]) * 1.5, {"label": ws["name"], "sub": ws["num"], "go": f"#/w/{wid}"})
         for t in store.thread_heads(wid):  # their heads, kept between calls: a whole conversation is never needed here
-            if t.get("quick"):
+            if t.get("quick") or t.get("hidden"):  # a quick conversation, an agent call: in no list
                 continue
             s = _score(words, t["title"], where) * (0.6 if t["archived"] else 1)
             add("thread", s, {"label": t["title"], "sub": where + (" · archived" if t["archived"] else ""),
@@ -249,6 +250,9 @@ def find(q: str, most: int = FIND_MOST) -> list[dict]:
         for name in _knowledge(wid) if store.part_on(wid, "knowledge") else []:
             add("file", _score(words, name, where), {"label": name, "sub": where,
                                                      "go": f"#/w/{wid}/knowledge/{_enc(name)}"})
+    for kind, more in FIND:
+        for score, item in more(words):
+            add(kind, score, item)
     for p in people.everyone():
         sub = " · ".join(x for x in (p.get("role"), p.get("company")) if x)
         add("person", _score(words, p.get("name") or "", f"{sub} {' '.join(p.get('emails') or [])}"),

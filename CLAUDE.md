@@ -7,7 +7,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 
 ## Layout
 
-- `swim/store.py`: workspaces and threads as plain files in `<folder>/.swim/`. A page's refresh reads the same files and
+- `swim/store.py`: workspaces and threads as plain files in `<folder>/.swim/`. A thread marked `hidden` (as `quick`) shows in
+  no list: the rail, the lists, the phone, the briefing, focus, tidy and the quick bar's find skip it. A page's refresh reads the same files and
   asks git the same questions again and again, so both are kept: `read_json` keeps what a file held until its stat changes and
   hands out a copy; `_asked` keeps git's answer until the repo's branches move (`_refs`). Read JSON through `read_json`, and
   put a git question a page asks at each refresh through `_asked`, when only the branches change its answer. What lists
@@ -180,7 +181,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/confine.py`: Swim comes first on a server. Its service names a systemd slice (`SWIM_SLICE`, `swim-agents.slice`, with
   its own memory limits and a small share of the processor, set up by `private/scripts/install-server.sh`); each agent's run,
   terminal and step starts in it (`wrap`: `systemd-run --user --scope`, the same PID), so a build that fills its memory slows
-  itself, never the server. Unset elsewhere (the Mac, tests): commands run as they are. Standard library only.
+  itself, never the server. Unset elsewhere (the Mac, tests): commands run as they are. `lean`, first thing at start, caps glibc's
+  malloc arenas at two (`mallopt`): with one per thread the server kept what it once took, 1.4 GB after a day. Standard library only.
+- `swim/leftover.py`, `web/leftover.js`: left running, what a thread's agent started and left behind once its turn ended (an
+  experiment, a dev server). Every run carries `SWIM_WS` and `SWIM_THREAD` in its environment and what it starts inherits them,
+  so a live process of this user holding them, of a thread not at work, is one (`left`; /proc on Linux, `ps -E` elsewhere; read
+  on demand, never kept; terminals and steps carry no tag). Listed in Preferences → Agents (every workspace's in Settings) with
+  its thread, memory and age; Stop ends it and what it started (`stop`, the owner's only, a listed process only). Nothing is
+  stopped by itself; the thread's agent is told at its next turn (`prompt`). Standard library only.
 - `swim/devproxy.py`, `desktop/devproxy.js`: the dev proxy. With Swim on another machine, a project's dev server listens on
   that machine's localhost. `/dev/<port>/…` carries HTTP and WebSocket (hot reload) to `127.0.0.1:<port>`, the owner's only, and
   leaves a `swim_dev` cookie: with it, a path Swim does not answer itself (`/src/main.tsx`) goes to the same server, so no `base` is
@@ -495,7 +503,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   them (`GET /api/h2h/ready`, the owner's), `web/h2h.js` notifies once ("Reply ready for …", a click opens the thread) and
   the lists mark them (`readyTag`: `draft` on an Inbox row, which then opens the thread; `reply_ready` on a thread's row,
   on the phone too). Nothing is ever sent by it. Background work off under pytest.
-- `swim/mailsort.py`: the Inbox sorted (`mail.sort`) in worker processes, one per core to spare (`cores`), each workspace
+- `swim/mailsort.py`: the Inbox sorted (`mail.sort`) in worker processes, one per core to spare and two at most (`cores`, `MOST`), each workspace
   always on the same one, at a lower priority: a sort never holds the server's interpreter. A worker ends once its server is
   gone (`_orphan`). On once the server starts it;
   a test or a script sorts in its own process. Large answers skip FastAPI's per-value walk (`routes/common.fast`).
@@ -602,6 +610,24 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   a meeting; one step on Haiku writes the words from the owner's `words`, the page says them with the system's voice
   (speechSynthesis). Zero's Main reads the day each turn (`for_agent`). What was shown and said is kept out of git in Zero's
   `.swim/day/`. `web/day.js` draws it all, and "My day" (`#/day`), alone without the rail (`body.solo`), for a window of its own.
+  Two kinds of goal (`kind` on a goal): an action, or a waiting item (a line starting with `attente` or `waiting`, case and
+  accents aside, `_waiting_word`; or a click on My day, `set_kind`): its task blocked, out of the day's score and the evening
+  review, shown apart (My day, the logo's hover); `since` the day it started; carried by itself (a day's first goals copy the last
+  day's open ones, `_new_day`; `waiting_items` reads them before); every `NUDGE_EVERY` days its nudge is a line of the
+  morning box, "Relancer @x : …" or "Nudge @x about …" by its `word` (`nudges`, `nudged` set when the box is answered).
+  Freestyle today (`freestyle` on the day, `day.freestyle`): `look` answers nothing that day; the settings' days stay.
+  The stats (`stats`, no model; `GET /api/day/stats`, shown only in the modal the Stats button of My day and the take-over
+  opens, `dayStatsOpen`): the last 30 days and this week from the day records, each day complete, partial, missed (a
+  working day with no goals), free or off; a day counted once over (today once complete or free); the goals done a day, the
+  threads and agent turns a goal; per week, the todos that served each goal of the week (`served`). No streak anywhere.
+  Every day a fresh start: nothing is filled into the morning box. What is open from before (`carried`, always given,
+  less what today took; `unfinished`; the nudges) is one list to pick from, one click each (`dayBefore`), on the morning box
+  and My day; after a working day with no goals or a freestyle one, the box says "A new day." (`fresh`).
+  The take-over at :55 shows only the goals, those that moved today first (`dayMoving`), each with its threads and
+  turns and its `progress` (subtasks done out of all too), and the check-in's box.
+  Each goal lists the threads that work on its task (`threads`: its `thread`, `origin`, the plans with a step under it,
+  else one hop of links.py) and the agent's turns in each that day (`_turns`, read whole only when the thread's head
+  moved), in `view` only, never in `look`.
   `web/daypeek.js`: the goals at a glance. Hovering Swim's logo in the bar shows the week's goals and today's; hovering the
   workspace's name, only that workspace's (a week's goal by the workspace its `#` names, `workspace` in `week_view`). A
   goal's `#workspace` is a chip in its colour (`dayMarks`). Ctrl+T (Alt+T off a Mac) opens the take-over of the hour, asked:
@@ -657,7 +683,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `web/m/`: the phone app, at `/m` (`routes/mobile.py`; the desktop page sends a phone there): Home (⌘K to the quick bar, a big voice button, the box, the threads of the last three hours, five at most) and the
   last chat with Zero (`#/chat`), every
   workspace's threads in one list (`GET /api/mobile`, the owner's only), a thread read, answered and its cards tapped, a new
-  thread anywhere. A thread's top bar stays while it scrolls: its title, who it is with (the agent; the correspondent of a
+  thread anywhere, with the workspace's main agent or one of its specialists where it has some (`whoPick`, as the desktop's `agentPicker`). A thread's top bar stays while it scrolls: its title, who it is with (the agent; the correspondent of a
   thread about a mail, `mail_with`), its count of messages, and Archive (`headSub`, `headArchive`). `index.html` loads the desktop page's renderers (thread.js, blocks.js, cards…) less the dock, rail and
   projector panel, then `mobile.js`, which draws its own pages and defines `thread()` and `load()` again for them. A PWA:
   `manifest.json`, icons, `sw.js` keeps the shell only (where the page is served over HTTPS). The composer's `#voiceslot` holds
@@ -753,14 +779,24 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   by half, checked every 30 minutes. `web/commands.js` completes them as they are typed.
 - `swim/voice.py`: voice, talking with a thread out loud (`docs/VOICE.md`). Gemini Live is the ears and the mouth: the page
   opens the session over a WebSocket (`web/voice.js`) with a short-lived token the server mints (standard library HTTPS,
-  `GEMINI_API_KEY` from the keys), its setup locked; the thread's agent is the brain. The voice model's tools (`ask_agent`, a
-  message marked `voice`; `follow_ups`; `look_up`; `calendar`, `calendar_edit`, `find_mail`, `read_mail`: the owner's calendars and mail read by the server at once, an edit done only on the owner's spoken word, `swim/voiceapps.py`; `briefing` and `read_thread`, what goes on in every workspace from Zero, its own elsewhere, `voice.reach`, the briefing also in its instructions; `read_page`, one public page fetched by the server, a public host only, each redirect checked; `show`; `answer_approval`), beside Gemini's own Google Search (`googleSearch` in the setup) for a quick fact go through `routes/voice.py`. It calls the agent by
+  `GEMINI_API_KEY` from the keys), its setup locked; the thread's agent is the brain. To the owner it is one assistant: the voice answers
+  where things stand itself, at once, from direct reads, and never says it asks the agent (`RULES`): real work goes to the
+  agent by `ask_agent` silently, and its reply is said as the voice's own answer, no preamble about who did it (`ASK`
+  tells the agent to write the answer first). The direct reads, all within `voice.reach` and clipped: `find_thread`
+  (`find_threads`: titles and recent messages across the workspaces reached, the newest `DEEP` read whole), `read_thread`,
+  `tasks` (a backlog, `TASKS_MAX`), `my_day` (day.py's day and week, only this workspace's goals outside Zero, `DAY_MAX`;
+  also in the preload), `look_up` (kbsearch.py over the knowledge bases and the folders' Markdown, then the history),
+  `read_source` (sources.py, `SOURCE_MAX`). The voice model's tools (`ask_agent`, a
+  message marked `voice`; `follow_ups`; `look_up`; `calendar`, `calendar_edit`, `find_mail`, `read_mail`: the owner's calendars and mail read by the server at once, an edit done only on the owner's spoken word, `swim/voiceapps.py`; `briefing`, `find_thread`, `read_thread`, `tasks`, `my_day`, `read_source`, what goes on in every workspace from Zero, its own elsewhere, `voice.reach`, the briefing and the day also in its instructions; `read_page`, one public page fetched by the server, a public host only, each redirect checked; `show`; `answer_approval`), beside Gemini's own Google Search (`googleSearch` in the setup) for a quick fact go through `routes/voice.py`. It calls the agent by
   its name (`agent.who`), never Main. What comes back while the owner talks of something else (the agent's reply, a thread it
   started in another project, `voice.follow`) waits in the page's follow-up queue and is given at a lull (`voiceNext`); what was told is kept on the thread (`voice.told`), so
   a new session opens with what came back while the owner was away. In a voice thread (`voice`)
   each approval gets a fun word, and Swim checks the owner said it (`voice.heard`). `SwimVoice` is what the phone calls.
   The Talk button also shows where the chat starts a thread (`voiceCan`): it starts one with nothing in it (`voice` on
   the new thread's body, `store.create_thread(empty=True)`), the first words said name it; hung up before a word, it is deleted.
+  A session's instructions and tools change by the kind of thread it talks in (`voice.SESSION`, `kind`: the text in
+  `WORK`'s place, the thread's, tools dropped and added) and a hang-up may do more (`voice.CLOSE`); the page takes
+  `call`, `onSaid` (each turn heard) and `onTool` (tools of its own) on `SwimVoice.start`.
 - `swim/server.py`: the FastAPI app, its guard and the static files. Local only. An agent shows its badge
   (`permissions.badge`, the `X-Swim-Agent` header) and is let into its own workspace's routes only;
   Zero's agent may also read the others and start threads in them. A call with no badge is the owner's.

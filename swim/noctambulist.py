@@ -74,7 +74,7 @@ def resolved(t: dict) -> bool:
     """Whether a thread is one Noctambulist archives once it has rested AFTER days: its goal said met, nothing waiting there,
     and the owner did not say Keep since its last message. A head (store.thread_heads) does as well as a whole thread."""
     said = t.get("count", len(t.get("messages") or []))
-    return bool(t.get("suggest_archive") and not t.get("archived") and not t.get("quick") and not agent.running(t)
+    return bool(t.get("suggest_archive") and not t.get("archived") and not t.get("quick") and not t.get("hidden") and not agent.running(t)
                 and not t.get("needs_you") and not t.get("later") and not permissions.pending(t) and t.get("keep") != said)
 
 

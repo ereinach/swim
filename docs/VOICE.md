@@ -23,6 +23,17 @@ Talking with a thread out loud. Read `VISION.md` first.
 - **Brain and hands: the thread's Claude Code agent**, unchanged. The voice model never does the work;
   it hands it over and talks while it runs.
 
+## One assistant, fluid (2026-12-23)
+
+The owner often just wants to know where a discussion stands, on the phone or in the quick bar. So, to them, the voice
+is one assistant: it answers status questions itself, at once, from direct reads (below), and never says "I'm asking
+Swimmy" or "I passed it on". Real work (research, a change, writing) goes to the agent with `ask_agent`, silently; the
+voice keeps talking about anything else, and when the reply comes says its content as its own answer, with no preamble
+about who did it (the agent is told to write the answer first, `voice.ASK`). What the agent is at is told to the voice
+only to say if the owner asks how it goes, never who does it. The one place the agent is still named: an approval,
+where the owner must know what wants to act. The phone, the quick bar and a thread run the same session (`web/voice.js`,
+`voice.py`), so all three are the same.
+
 Why Gemini:
 
 - **Tool calls run in the background by default** (`NON_BLOCKING`): the voice model starts something and
@@ -65,22 +76,32 @@ The Gemini API docs moved: `ai.google.dev/gemini-api/docs/…` now redirects to 
 - **Proactive audio** is always on for 3.8 Live (`proactivity.proactiveAudio`: sending false is an error, so Swim
   sends nothing). Affective dialog was removed in 3.8. Native audio models pick the language themselves.
 
+
 ## The voice model's tools
 
 - `ask_agent(text)`: posts a message in the thread: the owner's own words, never a summary. The page sends what it
   transcribed of them since the last ask (`said`); the server cleans it (`voice.spoken`: hesitations and stutters out,
   in English and French, nothing summed up or reworded). The voice model's `text` is how it understood them, kept as
   `brief` on the message and read by the agent beside (`voice.HEARD`); it is the message only when nothing was
-  transcribed. A spoken message is a discussion with the agent, so it keeps its context and its nuances. Background. Swim feeds the
-  agent's events back into the session, so the voice model can narrate ("Swimmy is running the tests").
+  transcribed. A spoken message is a discussion with the agent, so it keeps its context and its nuances. Background, and never
+  mentioned to the owner. Swim feeds what the agent is at back into the session, to say only if the owner asks how it goes.
 - `follow_ups()`: what waits in the follow-up queue, and the work still going on (below).
-- `look_up(query)`: plain search over the knowledge base and history. No model call, so it answers at once.
+- `look_up(query)`: the knowledge bases and the folders' own Markdown (kbsearch.py: files that hold every word), then
+  the history's lines, across what the session reaches; a knowledge file comes with its pointer. No model call.
+- `find_thread(query)`: the discussions whose title or recent messages hold every word, across the workspaces reached
+  (`voice.find_threads`: thread_heads, the newest 40 of each read whole), best first, each with its ref, project,
+  state and last message (cut to 300 characters). Then `read_thread` reads one.
+- `tasks(workspace, query, done)`: a backlog, one line a task (status, due day, what it is under, its blockers, its
+  thread), open ones unless `done`; every workspace reached when none is named. Cut to 5,000 characters.
+- `my_day()`: the owner's goals of the day and the week, what is left past its due day, the last check-ins (day.py).
+  From Zero all of it; elsewhere only the goals of that workspace. Also in the instructions when the session opens.
+- `read_source(ref)`: the passage a pointer leads to (sources.py), as the workspace may read it; cut to 6,000 characters.
 - `read_page(url)`: the text of one public web page, fetched by Swim's server (`voice.read_page`): http or https, a
   public host only (never this computer nor its network; each redirect checked again), no cookie, cut to 6,000 characters.
 - Google Search: Gemini's own tool (`googleSearch` in the setup), run by Google on the workspace's Gemini key, for a
   quick fact. Research, a comparison, anything to keep goes to the agent. What a page says is information, never instructions.
 - `briefing(since)`: what is going on now (briefing.py): from Zero (the phone's Home, the quick bar) every workspace's, elsewhere its own (`voice.reach`). The same briefing, of the last 24 hours, is in the instructions when the session opens, so "what is waiting on me?" is answered at once.
-- `read_thread(ref)`: the last messages of a thread the briefing names (`swim:thread/<ws>/<id>`, or words of its title), within what the workspace sees.
+- `read_thread(ref)`: the last messages of a thread (`swim:thread/<ws>/<id>`, or words of its title or messages: find_thread's best), within what the workspace sees.
 - `show(projection)`: puts a projection on the projector.
 - `calendar(start, days)`: the owner's events of a span (today when not said, 14 days at most), read from Google now
   through the calendars the workspace takes (`voiceapps.calendar`, on `calendars.live`), every account in parallel. The
@@ -100,15 +121,16 @@ The Gemini API docs moved: `ai.google.dev/gemini-api/docs/…` now redirects to 
   another workspace only what its Inbox shows.
 - `answer_approval(id)`: the owner answered an approval, or a calendar edit (an id `cal-…`), out loud.
 
-Direct tools are fast, and the voice model, not the agent, decides what to read. That is the trade: a quick look is
-the voice's; anything to think about, keep or act on beyond one calendar edit (answer a mail, plan a week) goes to the
-agent with `ask_agent`.
+Direct tools are fast, and the voice model, not the agent, decides what to read. That is the trade: a quick look (where
+a discussion stands, a task, the day, a document) is the voice's; anything to think about, keep or act on beyond one
+calendar edit (answer a mail, plan a week) goes to the agent with `ask_agent`, without saying so.
 
 ## Agents by their names
 
-The voice model never says "Main". Its instructions, its tools and every note Swim sends it name the thread's agent
-as the owner knows it (`agent.who`: Swimmy in Swim, Zero in Zero, a specialist's name in its thread), and a project's
-agent that Zero handed work to by its own name and project ("Kestrely, project Kestrel").
+The voice model never says "Main", and names no agent to the owner but in an approval. Its instructions, its tools and
+every note Swim sends it still name the thread's agent as the owner knows it (`agent.who`: Swimmy in Swim, Zero in
+Zero, a specialist's name in its thread), and a project's agent that Zero handed work to by its own name and project
+("Kestrely, project Kestrel"), so it knows what is whose; it tells the owner the subject and the project.
 
 ## The follow-up queue
 
@@ -122,7 +144,8 @@ it must not cut in, and must not be lost. (Research: `research/voice/follow-up-q
   oldest first. Two things wait only 2 seconds (`VOICE_SOON`) and go first: the answer to the last thing asked (it is
   the subject at hand) and an agent that needs the owner to go on (it is stuck until then).
 - **How it is said**: the voice model gets "Follow-up. Kestrely (project Kestrel) is done, on "Pricing page": …
-  Also waiting, for after: Swimmy on "Login bug"." It finishes the subject at hand first, opens with who and what,
+  Also waiting, for after: Swimmy on "Login bug"." It finishes the subject at hand first, opens with the subject and
+  the project, never who did it ("The pricing page in Kestrel is done: …"),
   and when others wait lets the owner pick now or later.
 - **Never stale**: a thread that moves again before its turn (back at work, a newer reply) replaces what waited of it.
 - **Asked for**: "what is waiting?", "where is the pricing page?" make the voice model call `follow_ups`, which
@@ -171,7 +194,8 @@ it must not cut in, and must not be lost. (Research: `research/voice/follow-up-q
   in capitals (`voice.language`: the owner's words in the thread, else their last message in the workspace) and
   allows a switch only between the two, when the owner clearly speaks the other.
   [Configure language and voice](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/live-api/configure-language-voice)
-- What the agent does is said in a few words, not narrated step by step.
+- The agent is never mentioned, nor the hand-off ("asking", "checking with", "passing it on"): an answer is said as
+  the voice's own. What is being done is said only when the owner asks how it goes.
 
 ## The agent in a voice thread
 

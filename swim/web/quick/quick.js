@@ -225,7 +225,7 @@ document.addEventListener('keydown', (e) => {
    line, or ⌘Enter, asks Zero. Once a conversation is on, the box only talks to Zero. */
 const G = { items: [], sel: 0, seq: 0, timer: 0, busy: false, again: false };
 const GO_WORDS = 6;   /* past six words it is a sentence for Zero: no name is that long, so nothing is looked for */
-const G_KIND = { workspace: 'Workspace', thread: 'Thread', person: 'Person', task: 'Task', file: 'File' };
+const G_KIND = { workspace: 'Workspace', thread: 'Thread', call: 'Call', person: 'Person', task: 'Task', file: 'File' };
 const goOn = () => !$('#qgo').hidden;
 /* One search at a time: while one runs, what is typed waits for it, then only the latest is looked for. A search
    per key, all at once, kept the server busy long enough to hold back the message sent with Enter. */
@@ -364,7 +364,7 @@ if (QD && QD.resize) {
 /* ---------------------------------------------------------------------- voice */
 /* The mic button, and ⌘N: talk with Zero in this conversation. voice.js calls this as the dock's composer. */
 function voiceComposer() {
-  const b = $('#qmic'), s = voiceLive(), on = !!(s && Q.t && s.tid === Q.t.id);
+  const b = $('#qmic'), s = voiceLive(), on = !!(s && (s.call || (Q.t && s.tid === Q.t.id)));
   if (!b.innerHTML) { b.innerHTML = VOICE_MIC; b.onclick = () => guard(talk); }
   b.classList.toggle('on', on);
   b.title = on ? 'Hang up (⌘N)' : 'Talk (⌘N)';

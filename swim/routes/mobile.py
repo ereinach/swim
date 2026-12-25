@@ -52,7 +52,7 @@ def _rows(wid: str) -> list[dict]:
     except Exception:  # a workspace that cannot be read whole still lists its threads
         plans, focused = {}, {}
     return [{**summary(t, plans, None, focused), "workspace": wid}
-            for t in store.thread_heads(wid) if not t["archived"] and not t.get("quick")]
+            for t in store.thread_heads(wid) if not t["archived"] and not t.get("quick") and not t.get("hidden")]
 
 
 def _said() -> dict:

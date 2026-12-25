@@ -22,6 +22,8 @@ const M = {
   files: [],                                    /* attached, waiting to be sent: { id, name, size, type } */
   sending: false,
   model: localStorage.getItem('m:model') || '',  /* the model a new thread starts on; '' is Auto */
+  agent: '',                                    /* who a new thread of the New page is with; '' is the workspace's main agent */
+  agents: {},                                   /* workspace -> its specialists, read once when it is picked on the New page */
   /* The All list narrowed: a workspace ('' every one), a time ('' any, 'yesterday' since yesterday began, '3' or '7' days),
      words looked for in the title, the last message and the workspace's name. Kept for the session only. */
   find: { ws: '', since: '', q: '' },
@@ -117,7 +119,7 @@ function voiceCan() { return true; }
 function voiceNewTarget() {
   const r = S.route, wid = r.page === 'new' ? M.into : 'zero', key = $('#say').dataset.key;
   return {
-    wid, body: { text: $('#say').value.trim(), files: M.files.filter((f) => f.id).map((f) => f.id) },
+    wid, body: { text: $('#say').value.trim(), files: M.files.filter((f) => f.id).map((f) => f.id), ...whoSent() },
     done: (t) => {
       clearBox(key);
       if (wid === 'zero' && r.page === 'zero') { M.chat = t.id; localStorage.setItem('m:chat', t.id); location.hash = '#/chat'; }
@@ -573,6 +575,7 @@ function newPage() {
   head(`<a class="icon" href="#/threads" aria-label="Back to the threads">${ICON.back}</a>`, 'New thread');
   $('#main').innerHTML = `<div class="mnew"><div class="label mu">In</div>
     <div class="mpick" role="radiogroup" aria-label="Workspace">${list.map((w) => `<button role="radio" data-pick="${esc(w.id)}" aria-checked="${w.id === into}" style="--wc:${accent(w.colour)}"><span class="num">${esc(w.num)}</span>${esc(w.name)}</button>`).join('')}</div>
+    <div id="mwho"></div>
     <div class="label mu">Model</div>${modelPick()}
     <p class="mu note">Its agent works on it on a branch of its own, and merges it once done.</p></div>`;
   modelBind();
@@ -583,11 +586,39 @@ function newPage() {
     M.into = b.dataset.pick;
     $('.mpick').querySelectorAll('[data-pick]').forEach((x) => x.setAttribute('aria-checked', x === b));
     theme(wsOf(M.into).colour);
+    whoPick();
   };
   theme(wsOf(M.into).colour);
+  whoPick();
   composerShow('What should it do?');
   $('#say').focus();
 }
+
+/* Who the new thread is with, as the desktop's New page asks (agentPicker in agents.js): the workspace's main agent or
+   one of its specialists. Shown only where the workspace picked has specialists; a specialist it lacks is let go. */
+async function whoPick() {
+  const wid = M.into;
+  let list = M.agents[wid];
+  if (!list) {
+    whoDraw([]);
+    try { list = M.agents[wid] = (await api(`/ws/${wid}/agents`)).agents || []; } catch (e) { list = []; }
+    if (S.route.page !== 'new' || M.into !== wid) return;
+  }
+  whoDraw(list);
+}
+function whoDraw(list) {
+  const box = $('#mwho');
+  if (!box) return;
+  if (!list.some((a) => a.id === M.agent)) M.agent = '';
+  const who = [{ id: '', name: wsOf(M.into).agent_name || 'Main' }, ...list];
+  const cur = who.find((a) => a.id === M.agent);
+  box.innerHTML = list.length ? `<div class="label mu">With</div>
+    <div class="mpick mwho" role="radiogroup" aria-label="Who the thread is with">${who.map((a) => `<button role="radio" data-with="${esc(a.id)}" aria-checked="${a === cur}">${Life.face(a.name, { size: 18 })}${esc(a.name)}</button>`).join('')}</div>
+    ${cur.description ? `<p class="mu note">${esc(cur.description)}</p>` : ''}` : '';
+  box.querySelectorAll('[data-with]').forEach((b) => { b.onclick = () => { M.agent = b.dataset.with; whoDraw(list); }; });
+}
+/* What a new thread's body says of who it is with: nothing for the main agent, and nothing off the New page. */
+const whoSent = () => (S.route.page === 'new' && M.agent ? { agent: M.agent } : {});
 
 /* ------------------------------------------------------------ composer */
 function composerShow(placeholder) {
@@ -628,7 +659,7 @@ async function send(text) {
   try {
     if (r.page === 'new' || (r.page === 'zero' && !r.arg)) {
       const wid = r.page === 'new' ? M.into : 'zero';
-      const t = await api(`/ws/${wid}/threads`, 'POST', { text, files, ...(M.model ? { model: M.model } : {}) });
+      const t = await api(`/ws/${wid}/threads`, 'POST', { text, files, ...(M.model ? { model: M.model } : {}), ...whoSent() });
       clearBox(key);
       if (wid === 'zero' && r.page === 'zero') { M.chat = t.id; localStorage.setItem('m:chat', t.id); location.hash = '#/chat'; }
       else { M.pick = wid; localStorage.setItem('m:pick', wid); location.hash = `#/w/${wid}/t/${t.id}`; }

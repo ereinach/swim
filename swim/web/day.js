@@ -81,7 +81,7 @@ function dayAttach(el, box) {
    between them, a paste of several lines makes as many fields, Cmd+Enter (Ctrl+Enter) sends the box. */
 const dayInput = (id) => `<div class="dayin"><div class="cmdmenu" id="${id}menu" role="listbox" hidden></div>
   <div class="daylines" id="${id}"></div></div>
-  <div class="note">One goal a field: <b>Enter</b> keeps it and opens the next. <b>#</b> names its workspace, <b>+</b> a task of its backlog (or a new one), <b>@</b> someone of People, <b>*</b> the goal of the week it is under (or click it). Each line becomes a task due today.</div>`;
+  <div class="note">One goal a field: <b>Enter</b> keeps it and opens the next. <b>#</b> names its workspace, <b>+</b> a task of its backlog (or a new one), <b>@</b> someone of People, <b>*</b> the goal of the week it is under (or click it). Each line becomes a task due today. Start a line with <b>waiting</b> (or <b>attente</b>) when it waits on someone else.</div>`;
 const dayFields = (root) => [...root.querySelectorAll('.dayline input')];
 const dayLines = (el) => (el.tagName === 'TEXTAREA' ? el.value.split('\n') : dayFields(el).map((x) => x.value)).map((x) => x.trim()).filter(Boolean);
 function dayHints(root) {
@@ -160,10 +160,26 @@ function dayRef(root, text) {
 
 /* ------------------------------------------------------------ the goals, as a list to tick */
 const dayTimes = (n) => (n ? `postponed ${n}×` : '');
-const dayGoal = (g, pick) => `<li class="${g.done ? 'done' : ''}"><label>
+/* The threads that work on a goal, and the agent's turns in each today. */
+const dayThreads = (g) => ((g.threads || []).length ? `<ul class="daythreads">${g.threads.map((t) => `<li><a href="#/w/${esc(t.workspace)}/t/${esc(t.id)}" data-ws>${esc(t.title)}</a><span class="mu small num">${t.turns ? `${t.turns} turn${t.turns > 1 ? 's' : ''} today` : 'no turn today'}</span></li>`).join('')}</ul>` : '');
+/* Switch a goal between an action and a waiting item, on My day only. */
+const dayKind = (g, to) => `<button class="daykind" data-kind="${to}" data-kindof="${esc(g.id)}" data-on="${esc(g.on || '')}" title="${to === 'waiting' ? 'It waits on someone else: out of the day\'s count, carried by itself' : 'It is yours to do again'}">${to === 'waiting' ? 'Waiting' : 'To do'}</button>`;
+const dayGoal = (g, pick) => `<li class="${g.done ? 'done' : ''}"><div class="daygoalrow"><label>
     <input type="checkbox" data-goal="${esc(g.id)}" ${g.done ? 'checked' : ''} ${pick && g.done ? 'disabled' : ''}>
     <span class="stack" style="gap:2px"><span>${esc(g.text)}</span>
-      <span class="mu small"><a href="#/w/${esc(g.workspace)}" data-ws>${esc(g.name)}</a>${g.who.length ? ' · ' + g.who.map(esc).join(', ') : ''}${g.times ? ' · ' + dayTimes(g.times) : ''}${g.seen.length ? ` · <span class="dayseen">${g.seen.map(esc).join(' · ')}</span>` : ''}</span></span></label></li>`;
+      <span class="mu small"><a href="#/w/${esc(g.workspace)}" data-ws>${esc(g.name)}</a>${g.who.length ? ' · ' + g.who.map(esc).join(', ') : ''}${g.times ? ' · ' + dayTimes(g.times) : ''}${g.seen.length ? ` · <span class="dayseen">${g.seen.map(esc).join(' · ')}</span>` : ''}</span></span></label>${pick || g.done ? '' : dayKind(g, 'waiting')}</div>${dayThreads(g)}</li>`;
+/* What waits on someone else: its own small section, with the days it has waited. */
+const dayWaitDays = (n) => (n ? `waiting ${n} day${n > 1 ? 's' : ''}` : 'since today');
+function dayWaiting(d, pick) {
+  const ws = d.waiting || [];
+  if (!ws.length) return '';
+  return `<div class="daygroup daywaiting"><div class="dayweek"><b>Waiting on</b><span class="mu small num daytally">${ws.filter((g) => !g.done).length}</span></div>
+    <ul class="daygoals">${ws.map((g) => `<li class="${g.done ? 'done' : ''}"><div class="daygoalrow"><label>
+      <input type="checkbox" data-goal="${esc(g.id)}" data-on="${esc(g.on)}" ${g.done ? 'checked' : ''} ${pick && (g.done || g.on !== d.date) ? 'disabled' : ''}>
+      <span class="stack" style="gap:2px"><span>${esc(g.text)}</span>
+        <span class="mu small"><a href="#/w/${esc(g.workspace)}" data-ws>${esc(g.name)}</a>${g.who ? ' · on ' + esc(g.who) : ''} · <span class="num">${dayWaitDays(g.days)}</span></span></span></label>
+      ${pick || g.done || g.on !== d.date ? '' : dayKind(g, 'action')}</div></li>`).join('')}</ul></div>`;
+}
 /* The day's list, grouped under the goals of the week, then what is under none. `pick`: in a sheet, where only the
    groups that hold something show and the week's goals are read, not changed. */
 function dayGoals(d, pick) {
@@ -185,6 +201,17 @@ function dayGoals(d, pick) {
 }
 /* The week's goals in a sheet: dayWeekLine, in daypeek.js. */
 
+/* ------------------------------------------------------------ what is open from the days before: a list to pick from */
+/* The goals carried from the last day, the nudges of what waits, and the tasks past their due day: once each. */
+function dayBefore(d) {
+  const tasks = new Set((d.unfinished || []).map((u) => u.task));
+  return [...(d.carried || []).filter((c) => !c.task || !tasks.has(c.task)), ...(d.unfinished || [])];
+}
+const dayBeforeList = (d) => {
+  const before = dayBefore(d);
+  return before.length ? `<div class="daybefore"><div class="mu cond">From previous days</div><ul>${before.map((u, i) => `<li><span>${esc(u.line)}</span><button class="outline daychip" data-pick="${i}" title="Put it on today">Today</button></li>`).join('')}</ul></div>` : '';
+};
+
 /* ------------------------------------------------------------ the morning box */
 async function dayMorning() {
   if (DAY.open) return;
@@ -194,15 +221,26 @@ async function dayMorning() {
   const box = overlay('dayover');
   box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
     <div class="mu cond">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+    ${d.fresh ? '<div class="dayfresh">A new day.</div>' : ''}
     ${noweek ? `<h2>What do you want out of this week?</h2><textarea class="field" id="dayweekbox" rows="3" spellcheck="true" placeholder="One goal a line. Leave empty for none.">${esc(d.week.left.join('\n'))}</textarea>
       ${d.week.left.length ? `<div class="note">${d.week.left.length} left open last week: keep, change or delete them.</div>` : ''}` : ''}
     <h2 id="daytitle">What will you get done today?</h2>
     ${dayWeekLine(d)}
     ${dayInput('daymorning')}
-    <div class="inline"><button class="pill" id="daygo">Start my day</button><button id="dayskip">Not now</button></div></div>`;
+    ${dayBeforeList(d)}
+    <div class="inline"><button class="pill" id="daygo">Start my day</button><button id="dayskip">Not now</button><button id="dayfree" title="Nothing takes over your screen today: no box, no take-over at :55, no evening review, no voice">Freestyle today</button></div></div>`;
   const el = $('#daymorning');
-  dayFill(el, d.carried.map((c) => c.line));
-  if (d.carried.length) box.querySelector('.dayin + .note').insertAdjacentHTML('afterbegin', `${d.carried.length} carried from your last day: keep, change or delete them. `);
+  dayFill(el);
+  const before = dayBefore(d);
+  box.querySelectorAll('[data-pick]').forEach((b) => {   /* one click: the line goes into today's box */
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => {
+      const all = dayFields(el), last = all[all.length - 1];
+      if (last.value.trim()) dayField(el, before[b.dataset.pick].line); else { last.value = before[b.dataset.pick].line; dayField(el); }
+      b.closest('li').remove();
+      if (!box.querySelector('[data-pick]')) box.querySelector('.daybefore')?.remove();
+    };
+  });
   box.querySelectorAll('[data-weekpick]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault();   /* the field keeps its focus */
     b.onclick = () => dayRef(el, b.dataset.weekpick);
@@ -221,6 +259,7 @@ async function dayMorning() {
     if (S.route.page === 'day') dayPage();
   });
   $('#dayskip').onclick = () => guard(async () => { await api('/day/skip', 'POST'); done(); });
+  $('#dayfree').onclick = () => guard(async () => { await api('/day/freestyle', 'POST', { on: true }); done(); if (S.route.page === 'day') dayPage(); });
 }
 
 /* ------------------------------------------------------------ the evening review */
@@ -258,6 +297,9 @@ async function dayEvening(asked, on = '') {
 }
 
 /* ------------------------------------------------------------ the take-over at :55 */
+/* The goals that moved today first (done, a thread with turns, something Swim found), the rest after. */
+const dayMoved = (g) => g.done || g.seen.length > 0 || (g.threads || []).some((t) => t.turns);
+const dayMoving = (goals) => [...goals.filter(dayMoved), ...goals.filter((g) => !dayMoved(g))];
 /* `hour` '': asked by the owner (Ctrl+T, daypeek.js): no countdown, not counted as the hour's, Escape closes it. */
 async function dayHour(hour, hold) {
   if (DAY.open) return;
@@ -269,9 +311,9 @@ async function dayHour(hour, hold) {
   box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daytitle">
     <div class="mu cond">${hour ? esc(hour) + ':55' : new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} · Today's goals</div>
     <h2 id="daytitle">Where are you?</h2>
-    <div class="stack">${dayGoals(d, true)}</div>
+    ${d.goals.length ? `<ul class="daygoals">${dayMoving(d.goals).map((g) => dayGoal(g, true)).join('')}</ul>` : '<div class="mu">Nothing on today\'s list yet.</div>'}
     <textarea class="field" id="dayanswer" rows="2" placeholder="A few words: done, stuck, switched to something else…"></textarea>
-    <div class="inline"><button class="pill" id="daysave" disabled>Save</button><button id="dayclose" disabled>Close</button><span class="mu" id="dayhold"></span></div></div>`;
+    <div class="inline"><button class="pill" id="daysave" disabled>Save</button><button id="dayclose" disabled>Close</button><span class="mu" id="dayhold"></span><button class="daystatsbtn" id="daystatsgo">Stats</button></div></div>`;
   const done = () => { box.remove(); DAY.open = ''; clearInterval(timer); if (typeof PEEK === 'object') PEEK.d = null; };
   let left = hold;
   const count = () => {
@@ -291,6 +333,13 @@ async function dayHour(hour, hold) {
     if (S.route.page === 'day') dayPage();
   });
   $('#dayclose').onclick = done;
+  $('#daystatsgo').onclick = dayStatsOpen;
+  box.querySelectorAll('[data-ws]').forEach((a) => { a.onclick = (e) => {   /* a thread or a workspace, once it may close */
+    e.preventDefault();
+    if (left > 0) return;
+    done();
+    go(a.getAttribute('href'));
+  }; });
 }
 
 /* ------------------------------------------------------------ the guardian's voice: the system's own */
@@ -331,15 +380,20 @@ async function dayPage(force) {
   const d = await api('/day');
   const at = $('#main');
   const keep = $('#dayadd') ? dayLines($('#dayadd')) : [], keepWeek = $('#dayweekadd')?.value || '';
+  const tasks = new Set(d.unfinished.map((u) => u.task));
+  const carried = d.carried.filter((c) => !c.task || !tasks.has(c.task));
   const row = (u, i, kind, about) => `<li class="dayrow"><span class="stack" style="gap:2px"><span>${esc(u.line)}</span><span class="mu small">${about}</span></span>
-      <span class="inline"><button class="outline" data-keep="${kind}${i}">Today</button>${kind === 'u' ? `<button class="outline" data-postpone="${i}">Postpone</button>` : ''}<button data-drop="${kind}${i}">Delete</button></span></li>`;
+      <span class="inline"><button class="outline" data-keep="${kind}${i}">Today</button>${kind === 'u' ? `<button class="outline" data-postpone="${i}">Postpone</button>` : ''}${u.task ? `<button data-drop="${kind}${i}">Delete</button>` : ''}</span></li>`;
   at.innerHTML = `<div class="page gap daypage">
     <header class="stack" style="gap:6px"><div class="mu cond">My day</div>
-      <h1>${new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h1></header>
-    <section class="stack">${dayGoals(d, false)}
+      <h1>${new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
+      ${d.freestyle ? '<div class="dayfree"><b>Freestyle today.</b> <span class="mu">Nothing takes over your screen: no box, no take-over at :55, no evening review, no voice.</span> <button class="outline daychip" id="dayfreeundo">Undo</button></div>'
+        : ''}
+      <div class="inline">${d.freestyle ? '' : '<button class="outline daychip" id="dayfreego" title="Nothing takes over your screen today: no box, no take-over at :55, no evening review, no voice">Freestyle today</button>'}<button class="outline daychip" id="daystatsgo">Stats</button></div></header>
+    <section class="stack">${dayGoals(d, false)}${dayWaiting(d, false)}
       ${d.week.left.length ? `<div class="mu small">Left open last week: ${d.week.left.map((t, i) => `<button class="outline daychip" data-weekkeep="${i}" title="Keep it as a goal of this week">+ ${esc(t)}</button>`).join(' ')}</div>` : ''}
       <div class="inline"><input class="field" id="dayweekadd" placeholder="${d.week.goals.length ? 'Another goal for this week' : 'A goal for this week: your todos group under it'}" aria-label="A goal for this week"><button class="outline" id="dayweekgo">Add to the week</button></div></section>
-    ${d.unfinished.length ? `<section class="stack"><h2>Unfinished from before</h2><div class="mu small">Tasks past their due day, in every workspace: put one back on today, postpone it, or delete it from your days (it stays in its backlog, with no date).</div><ul class="daygoals">${d.unfinished.map((u, i) => row(u, i, 'u', `due ${esc(u.from)}${u.times ? ' · ' + dayTimes(u.times) : ''}`)).join('')}</ul></section>` : ''}
+    ${dayBefore(d).length ? `<section class="stack"><h2>From previous days</h2><div class="mu small">Still open, in every workspace: one click puts it on today. A task can also be postponed, or deleted from your days (it stays in its backlog, with no date).</div><ul class="daygoals">${carried.map((u, i) => row(u, i, 'c', u.nudge ? 'it has waited a while' : `from ${esc(u.from)}`)).join('')}${d.unfinished.map((u, i) => row(u, i, 'u', `due ${esc(u.from)}${u.times ? ' · ' + dayTimes(u.times) : ''}`)).join('')}</ul></section>` : ''}
     <section class="stack"><h2>Add todos</h2>${dayInput('dayadd')}<div class="inline"><button class="outline" id="dayaddgo">Add</button></div></section>
     ${d.goals.length ? `<section class="stack"><h2>Wrap my day</h2>${d.review ? `<div>${esc(d.review.text || 'No words.')}</div><div class="mu small">${esc(d.review.at.slice(11, 16))} · ${d.review.carry.length} back on your next day, ${(d.review.postpone || []).length} postponed, ${d.review.drop.length} abandoned</div>` : '<div class="mu">Not wrapped yet: the take-over still comes at :55.</div>'}<div class="inline"><button class="outline" id="dayreviewopen">${d.review ? 'Review again' : 'Wrap my day'}</button></div></section>` : ''}
     ${d.checkins.length ? `<section class="stack"><h2>Check-ins</h2><ul class="daychecks">${d.checkins.slice().reverse().map((c) => `<li><span class="mu num">${esc(c.at.slice(11, 16))}</span><span>${esc(c.text || (c.done.length ? 'ticked ' + c.done.length : '—'))}${c.seen.length ? `<span class="mu small"> · ${c.seen.map(esc).join(' · ')}</span>` : ''}</span></li>`).join('')}</ul></section>` : ''}
@@ -351,9 +405,13 @@ async function dayPage(force) {
   add.save = async (line) => { await api('/day/goals', 'POST', { lines: [line] }); await dayPage(true); };
   add.send = () => $('#dayaddgo').click();
   if (inAdd) dayEnd(dayFields(add).pop());   /* a line saved with Enter: the next one is written at once */
-  const of = (key) => (key[0] === 'u' ? d.unfinished : d.postponed)[key.slice(1)];
+  const of = (key) => ({ u: d.unfinished, p: d.postponed, c: carried })[key[0]][key.slice(1)];
   const act = (path, method, body) => guard(async () => { await api(path, method, body); dayPage(); });
-  at.querySelectorAll('[data-goal]').forEach((b) => { b.onchange = () => act(`/day/goals/${b.dataset.goal}`, 'POST', { done: b.checked }); });
+  at.querySelectorAll('[data-goal]').forEach((b) => { b.onchange = () => act(`/day/goals/${b.dataset.goal}`, 'POST', { done: b.checked, on: b.dataset.on || '' }); });
+  at.querySelectorAll('[data-kindof]').forEach((b) => { b.onclick = () => act(`/day/goals/${b.dataset.kindof}/kind`, 'POST', { kind: b.dataset.kind, on: b.dataset.on || '' }); });
+  if ($('#dayfreego')) $('#dayfreego').onclick = () => act('/day/freestyle', 'POST', { on: true });
+  if ($('#dayfreeundo')) $('#dayfreeundo').onclick = () => act('/day/freestyle', 'POST', { on: false });
+  $('#daystatsgo').onclick = dayStatsOpen;
   at.querySelectorAll('[data-week]').forEach((b) => { b.onchange = () => act(`/day/week/${b.dataset.week}`, 'POST', { done: b.checked }); });
   at.querySelectorAll('[data-weekdrop]').forEach((b) => { b.onclick = () => act(`/day/week/${b.dataset.weekdrop}`, 'DELETE'); });
   at.querySelectorAll('[data-weekkeep]').forEach((b) => { b.onclick = () => act('/day/week', 'POST', { lines: [d.week.left[b.dataset.weekkeep]] }); });
@@ -384,6 +442,31 @@ async function dayPage(force) {
     document.activeElement?.blur();
     dayPage(true);
   });
+}
+
+/* ------------------------------------------------------------ how the days went: a modal, opened by Stats only */
+/* Rates and averages over 30 days and this week, the 30-day strip, and what served each goal of the week. No streak. */
+const DAY_STATES = { complete: 'every goal done', partial: 'some goals left open', missed: 'no goals on a working day', free: 'freestyle', off: 'day off', none: 'before your first day' };
+function dayStatsBody(st) {
+  const n = (x, unit = '') => (x == null ? '—' : x + unit);
+  const sq = (x) => `<i class="ds-${x.state}${x.today ? ' ds-today' : ''}" style="--s:${x.score ?? 1}" title="${esc(x.date)}: ${DAY_STATES[x.state]}${x.set ? ` · ${x.done}/${x.set} done` : ''}${x.turns ? ` · ${x.turns} agent turns` : ''}"></i>`;
+  const rows = [['Days complete', (t) => `${t.complete}/${t.set}`], ['Goals done', (t) => n(t.score, '%')], ['Goals done a day', (t) => n(t.done_per_day)],
+    ['Threads a goal', (t) => n(t.threads_per_goal)], ['Agent turns a goal', (t) => n(t.turns_per_goal)], ['Freestyle days', (t) => t.free], ['Working days without goals', (t) => t.missed]];
+  const weeks = (st.weeks || []).map((w) => `<div class="stack" style="gap:4px"><div class="mu cond">${esc(w.week)}</div><ul class="daystatweek">${w.goals.map((g) => `<li class="${g.done ? 'done' : ''}"><span>${dayMarks(g.text)}</span><span class="num ${g.set ? '' : 'mu'}">${g.set ? `${g.finished}/${g.set} todos done` : 'no todo'}</span></li>`).join('')}${w.other.set ? `<li><span class="mu">Under no goal of the week</span><span class="num">${w.other.finished}/${w.other.set}</span></li>` : ''}</ul></div>`).join('');
+  return `<table class="daystattable"><thead><tr><th></th><th>This week</th><th>30 days</th></tr></thead><tbody>${rows.map(([label, f]) => `<tr><td>${label}</td><td class="num">${f(st.week)}</td><td class="num">${f(st.month)}</td></tr>`).join('')}</tbody></table>
+    <div class="daystrip" role="img" aria-label="The last 30 days">${st.days.map(sq).join('')}</div>
+    <div class="mu small">A square a day: full when every goal was done, lighter when some were, grey without goals, dashed when freestyle, empty on a day off.</div>
+    ${weeks ? `<div class="stack" style="gap:10px"><h3>What served the week's goals</h3>${weeks}</div>` : ''}`;
+}
+async function dayStatsOpen() {
+  const st = await api('/day/stats').catch(() => null);
+  if (!st) return;
+  const box = overlay('daystats');
+  box.innerHTML = `<div class="mailsheet daysheet" role="dialog" aria-modal="true" aria-labelledby="daystatstitle"><h2 id="daystatstitle">How your days went</h2>${dayStatsBody(st)}<div class="inline"><button class="pill" id="daystatsclose">Close</button></div></div>`;
+  const close = () => box.remove();
+  $('#daystatsclose').onclick = close;
+  $('#daystatsclose').focus();
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
 }
 
 /* ------------------------------------------------------------ its settings: a group of the Guardian tab, in Settings */

@@ -45,8 +45,14 @@ function callChat(t, m, last) {
     <div class="who">${Life.face(c.recorder, { size: 20 })}<b>${esc(c.title || 'Call')}</b><span class="mu">${esc(c.recorder)}${c.date ? ' · ' + esc(c.date) : ''} · ${hour(m.time)}</span></div>
     <div class="chat">${lines || '<div class="mu">No transcript.</div>'}</div>
     ${c.notes ? `<details><summary class="mu">${esc(c.recorder)}'s notes</summary><div class="body">${md(c.notes)}</div></details>` : ''}
-    ${routeCard(t, c)}
-    <details><summary class="mu">What Main in Zero was asked</summary><div class="body">${md(m.text.split('\n## Notes')[0])}</div></details></div>`;
+    ${c.agent ? callWork(c) : `${routeCard(t, c)}
+    <details><summary class="mu">What Main in Zero was asked</summary><div class="body">${md(m.text.split('\n## Notes')[0])}</div></details>`}</div>`;
+}
+
+/* A call with Swim's voice: the threads started from it, each with the passage where it was asked. */
+function callWork(c) {
+  const work = c.work || [];
+  return work.length ? `<div class="mu callwork">Started: ${work.map((w) => `<a href="#/w/${esc(w.workspace)}/t/${esc(w.id)}">${esc(wsName(w.workspace))}</a>`).join(', ')}</div>` : '';
 }
 
 /* ------------------------------------------------------------ routes */

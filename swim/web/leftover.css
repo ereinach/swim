@@ -1,0 +1,5 @@
+/* Left running (leftover.js) */
+.leftrow { align-items: center; gap: 12px; }
+.leftrow .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 auto; }
+.leftrow code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.leftrow .mu { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
