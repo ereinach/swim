@@ -223,7 +223,7 @@ function row(t, depth = 0) {
   const why = t.approval ? `Asks to use ${t.approval}` : t.running ? (t.activity || 'Working') : '';
   return `<div class="mswipe${depth ? ' sub' : ''}" style="--depth:${depth}" data-wid="${esc(t.workspace)}" data-tid="${esc(t.id)}"><span class="march" aria-hidden="true">Archive</span><a class="mrow-t ${t.unread ? 'unread' : ''}"${depth ? ' aria-label="Sub-thread: ' + esc(t.title) + '"' : ''} href="#/w/${esc(t.workspace)}/t/${esc(t.id)}">
     <div class="l1">${wsChip(w)}<span class="time cond">${when(t.updated)}</span></div>
-    <div class="l2"><span class="st">${state}</span><span class="nm">${esc(t.title)}</span>${t.reply_ready ? '<span class="readytag">Reply ready</span>' : ''}${artBadge(t.artefacts)}${t.tasks_total ? `<small class="mu">${t.tasks_done}/${t.tasks_total}</small>` : ''}</div>
+    <div class="l2"><span class="st">${state}</span><span class="nm">${esc(t.title)}</span>${bgTag(t)}${t.reply_ready ? '<span class="readytag">Reply ready</span>' : ''}${artBadge(t.artefacts)}${t.tasks_total ? `<small class="mu">${t.tasks_done}/${t.tasks_total}</small>` : ''}</div>
     <div class="l3">${why ? `<b>${esc(why)}</b> · ` : ''}${t.from ? `${esc(t.from)}: ` : ''}${esc(plain(t.preview))}</div></a></div>`;
 }
 /* Rows with each sub-thread under the thread it came from, indented (inbox.js): a parent left out comes back, unless archived. */
@@ -359,7 +359,7 @@ function found(t, only) {
 function chats() {
   theme(null);
   head(`<a class="icon" href="#/chat" aria-label="Back to the chat">${ICON.back}</a>`, 'Chats with Zero', `<button class="icon" data-newchat aria-label="New chat">${M_ICON.pen}</button>`);
-  const list = (M.data?.threads || []).filter((t) => t.workspace === 'zero');
+  const list = (M.data?.threads || []).filter((t) => t.workspace === 'zero' && !bgQuiet(t));
   $('#main').innerHTML = `<div class="mlist">${list.map((t) => row(t)).join('') || '<div class="mempty">No chat yet.</div>'}</div>`;
   $('#main').onclick = (e) => {   /* a chat opened from here becomes the one the Zero tab shows */
     const a = e.target.closest('a.mrow-t');
@@ -381,7 +381,7 @@ document.addEventListener('click', (e) => {
    Nothing recent, nothing drawn: the box and the button are enough. What is typed or said here starts a chat with
    Zero; the last chat is the Zero tab (#/chat). */
 const HOME_MS = 3 * 3600 * 1000, HOME_MAX = 5;
-const homeThreads = () => (M.data?.threads || []).filter((t) => needsYou(t) || t.running || Date.now() - new Date(t.updated) < HOME_MS)
+const homeThreads = () => (M.data?.threads || []).filter((t) => !bgQuiet(t)).filter((t) => needsYou(t) || t.running || Date.now() - new Date(t.updated) < HOME_MS)
   .sort((a, b) => new Date(b.updated) - new Date(a.updated)).slice(0, HOME_MAX);
 function zeroHead(t) {
   head(t ? `<a class="icon" href="#/chats" aria-label="Chats with Zero">${M_ICON.chats}</a>` : '',

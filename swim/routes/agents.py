@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import agents, budget, hire
+from .. import agents, budget, hire, store
 from .common import PORT
 from .records import _caller
 
@@ -102,7 +102,14 @@ async def upload_agent(wid: str, request: Request, name: str = "", scope: str = 
 
 @router.get("/api/ws/{wid}/agents/{aid}")
 def get_agent(wid: str, aid: str):
-    return {**agents.view(wid, aid), "clock": hire.clock(wid, aid), "budget": budget.view(aid)}
+    return {**agents.view(wid, aid), "clock": hire.clock(wid, aid), "budget": budget.view(aid), "background": _background(wid, aid)}
+
+
+def _background(wid: str, aid: str) -> list[dict]:
+    """Its threads where only agents talk (store.quiet), newest first: out of the owner's lists, so listed here."""
+    return [{"id": t["id"], "title": t["title"], "updated": t["updated"], "needs_you": bool(t["needs_you"]), "parent": t.get("parent")}
+            for t in store.thread_heads(wid, shared=True)
+            if t.get("agent_id") == aid and t.get("background") and not t["archived"]]
 
 
 @router.get("/api/ws/{wid}/agents/{aid}/clock")

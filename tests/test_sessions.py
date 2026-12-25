@@ -177,6 +177,13 @@ def test_a_shared_mailbox_is_sorted_between_workspaces(home, monkeypatch):
     # one workspace alone on a mailbox: every contact shows there, as before; the owner's word still holds
     store.update_workspace(lambi, {"accounts": []})
     assert shown(acme) == {"Ada": "contact", "Bob": "placed:you"}
+    # a workspace that does not read the mailbox is offered beside the choices; picking it ticks the mailbox there first
+    w = routing.where("ca_work", "t2")
+    assert lambi not in [x["id"] for x in w["choices"]] and lambi in [x["id"] for x in w["others"]]
+    from swim.server import app
+    r = TestClient(app).post(f"/api/ws/{acme}/routing", json={"account": "ca_work", "conversation": "t2", "to": [acme, lambi], "grant": [lambi]}, headers=H)
+    assert r.status_code == 200 and lambi in [x["id"] for x in r.json()["choices"]] and r.json()["others"] == []
+    assert shown(lambi) == {"Bob": "placed:you"}
 
 
 def test_replies_are_drafts_until_the_owner_sends(linked):

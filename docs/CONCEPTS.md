@@ -73,6 +73,17 @@ conflict on its own branch, without asking; a conflict with the folder is still 
 
 A thread that has reached its goal is **archived**, which writes its entry in the workspace's history.
 
+A thread where only agents talk is a **background thread**: one an agent starts (a sub-thread, or a specialist briefed
+for a piece of work), or one the clock opens for an agent's own event. What an agent posts there, or in the thread that
+started it (a **report** to its parent), is signed with its name, never as yours, and the other thread's agent takes a
+turn on it without calling you. A background thread stays out of your lists, the rail's counts and focus; it shows under
+its parent, on its agent's page and in a search. The moment it needs you (a card, something blocked, an error, an
+approval) it shows like any thread, and goes back once you answered. An agent asked to keep a thread in view starts it
+with `"background": false`.
+
+*Example: Main starts a weekly subscription check with a specialist, under its own thread. Each Sunday the check reports
+to Main in a few lines, and nothing reaches you; the week a renewal needs a yes, that thread appears in For you.*
+
 *Example: "Add a dark mode to the settings page." The agent plans, edits, runs the tests on its branch, merges, and
 suggests archiving. Meanwhile another thread in the same project is rewriting the onboarding.*
 
@@ -88,7 +99,7 @@ reply again, compacting in place, a sub-thread copying the conversation, Swim's 
 skills, a cheatsheet it writes for itself, notes on your feedback), so it gets better at one kind of work the way a
 freelancer does. A specialist can be general (hired in any workspace, keeping what it learns about a project in that
 project) or belong to one workspace. Swim comes with six, in Zero, ready to hire: an SDR, a demand-generation
-specialist (Paige Rank), an asset producer, an accountant, a project manager and a defensive security specialist
+specialist (Demand Jenny), an asset producer, an accountant, a project manager and a defensive security specialist
 (Warden). When something is urgent, a specialist books 30 minutes in your calendar to go through it with you: no call, no notification. A specialist writes to people only
 back into a conversation its workspace's Inbox already let in, as a card you send; it never sends a mail or a message
 itself, whatever the sliders say. Specialists share your subscription: a share of each window is kept for you

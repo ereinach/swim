@@ -691,14 +691,16 @@ def _heads(wid: str) -> list[dict]:
 
 def create_thread(wid: str, text: str, parent: str | None = None, files: list[dict] | None = None,
                   model: str = "", effort: str = "", who: str = "You", origin: str | None = None,
-                  agent_id: str = "", mail: str = "", empty: bool = False) -> dict:
+                  agent_id: str = "", mail: str = "", empty: bool = False, background: bool = False) -> dict:
     """Start a thread. With `parent`, it is a sub-thread: its branch starts from the parent's.
     `mail` is the mail conversation it was started about (mail.py): archiving the thread archives it too.
 
     `who` wrote its first message: the owner, or Swim for a thread it opens itself (setup.py).
     `origin` is the thread of Zero it was started from, Zero's power to start work in any project:
     each of the two threads keeps a link to the other.
-    `empty`: no first message yet, the owner is about to say it out loud (voice.py)."""
+    `empty`: no first message yet, the owner is about to say it out loud (voice.py).
+    `background`: a thread where only agents talk (one an agent started, one the clock opened): out of the owner's
+    lists until it needs them (`quiet`)."""
     with lock:
         if parent:
             get_thread(wid, parent)  # KeyError if there is no such thread
@@ -723,6 +725,8 @@ def create_thread(wid: str, text: str, parent: str | None = None, files: list[di
         }
         if mail:
             t["mail"] = mail
+        if background:
+            t["background"] = True
         if origin:
             t["origin"] = origin
             update_thread("zero", origin, started=[*(source.get("started") or []), {"workspace": wid, "id": tid}])
@@ -730,6 +734,13 @@ def create_thread(wid: str, text: str, parent: str | None = None, files: list[di
         if empty:
             return t
         return add_message(wid, t["id"], who, "user", text, pending=True, files=files)
+
+
+def quiet(t: dict) -> bool:
+    """A background thread that needs nothing of the owner now: no card to answer, nothing blocked, no error, no
+    approval waiting. It shows in no list of the owner's but under its parent thread, on its agent's page and in a
+    search; the moment it needs them it shows like any thread, and goes back once answered."""
+    return bool(t.get("background") and not t.get("needs_you") and not any(not a.get("decision") for a in t.get("approvals") or []))
 
 
 def add_message(wid: str, tid: str, who: str, role: str, text: str, pending: bool = False,

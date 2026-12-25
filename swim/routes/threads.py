@@ -28,6 +28,7 @@ class NewThread(BaseModel):
     agent: str | None = None  # the specialist it is with (agents.py); "" is Main; left out, a sub-thread keeps its parent's
     mail: str | None = None  # the mail conversation it is about (mail.py): archiving the thread archives it too
     voice: bool = False  # started from the Talk button: with nothing typed, it waits for the owner to say it
+    background: bool | None = None  # only agents talk there (store.quiet); left out: so when an agent of this workspace starts it
 
 
 class ThreadPatch(BaseModel):
@@ -35,6 +36,7 @@ class ThreadPatch(BaseModel):
     archived: bool | None = None
     model: str | None = None  # "" goes back to the workspace's model
     effort: str | None = None  # "" lets Claude Code choose
+    background: bool | None = None  # out of the owner's lists until it needs them (store.quiet), or back in them
 
 
 class Pin(BaseModel):
@@ -68,6 +70,22 @@ def _plan(t: dict, plans: dict | None = None) -> list[dict]:
     return got if got is not None else t.get("tasks", [])
 
 
+def _asker(wid: str, request: Request) -> dict | None:
+    """The thread of this workspace whose agent makes the call (its badge), or None: the owner, or Zero's agent from
+    another workspace (signed FROM_ZERO)."""
+    if getattr(request.state, "agent", None) != wid:
+        return None
+    try:
+        return store.get_thread(wid, request.state.thread)
+    except (KeyError, AttributeError):
+        return None
+
+
+def _signed(asker: dict) -> tuple[str, dict]:
+    """Who an agent's message is signed with, and where it comes from: its own name, never You (agent._said)."""
+    return agent.who(asker), {"from_thread": asker["id"]}
+
+
 def summary(t: dict, plans: dict | None = None, unmerged: set | None = None, focused: dict | None = None) -> dict:
     last = t["messages"][-1] if t["messages"] else None
     plan = _plan(t, plans)
@@ -81,6 +99,7 @@ def summary(t: dict, plans: dict | None = None, unmerged: set | None = None, foc
         "preview": " ".join(last["text"].split())[:200] if last else "",
         "tasks_done": done, "tasks_total": len(plan),
         "parent": t.get("parent"),
+        "background": bool(t.get("background")),  # only agents talk there: listed under its parent, unless it needs the owner (store.quiet)
         "approval": next((a["tool"] for a in permissions.pending(t)), ""),
         "context": t.get("context"),  # how much of the model's context the session fills
         "messages": t.get("count", len(t["messages"])),  # a head (store.thread_heads) keeps only the last
@@ -223,8 +242,15 @@ def new_thread(wid: str, body: NewThread, request: Request):
         agents.get(wid, aid)  # KeyError if there is no such agent here
     if body.mail:
         mail.conversation(wid, body.mail, read=False)  # KeyError if there is no such conversation here
+    asker = _asker(wid, request)  # an agent of this workspace starts it: signed with its name, in the background by default
+    signed = {"who": agent.FROM_ZERO, "origin": body.origin} if body.origin else {"who": _signed(asker)[0]} if asker else {}
     t = store.create_thread(wid, text, body.parent, files, body.model.strip(), body.effort, agent_id=aid, mail=body.mail or "", empty=empty,
-                            **({"who": agent.FROM_ZERO, "origin": body.origin} if body.origin else {}))
+                            background=bool(asker) if body.background is None else body.background, **signed)
+    if asker and t["messages"]:
+        with store.lock:
+            t = store.get_thread(wid, t["id"])
+            t["messages"][0].update(_signed(asker)[1])
+            store.save_thread(t)
     if empty:  # the first message comes from the voice session (ask_main), which starts the agent
         return full(t)
     habits.happened(wid, "thread.started", text, t["id"])
@@ -277,8 +303,9 @@ def reply(wid: str, tid: str, body: Message, request: Request):
     zero = getattr(request.state, "agent", None) == "zero" and wid != "zero"  # Zero's agent, posting for the owner in a project
     # The owner's own words, written from Zero's view of a thread Zero started here: the project's view signs them Zero's.
     via = body.via == "zero" and not getattr(request.state, "agent", None) and bool(store.get_thread(wid, tid).get("origin"))
-    t = store.add_message(wid, tid, agent.FROM_ZERO if zero else "You", "user", text, pending=True, files=files,
-                          extra={"via": "zero"} if via else None)
+    asker = _asker(wid, request)  # an agent of this workspace reporting here (to its parent thread): signed with its name
+    who, extra = _signed(asker) if asker else (agent.FROM_ZERO if zero else "You", {"via": "zero"} if via else None)
+    t = store.add_message(wid, tid, who, "user", text, pending=True, files=files, extra=extra)
     habits.happened(wid, "thread.replied", text, tid)
     return full(_send(wid, t, cmds, body.now, go=commands.given(text, cmds, getattr(request.state, "agent", None))))
 

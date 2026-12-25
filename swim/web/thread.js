@@ -399,7 +399,7 @@ async function threadList() {
   const shown = q ? every
     : S.tall ? every.slice(0, 20)
     : every.filter((t) => t.id === S.route.arg || t.running || t.approval || t.needs_you || t.unread || t.focus || Date.now() - new Date(t.updated) < RECENT);
-  const order = threadTree(shown, q ? shown : every);   /* inbox.js: a sub-thread under its parent, brought back unless archived */
+  const order = threadTree(shown, q ? shown : every, (t) => !!q || t.id === S.route.arg);   /* a background thread shows under its parent, or found, or on screen */   /* inbox.js: a sub-thread under its parent, brought back unless archived */
   const html = `${order.map(([t, depth]) => {
     const on = t.id === S.route.arg && (t.across ? t.across.workspace : seatId()) === S.route.wid;
     const state = t.running && !t.approval ? Life.icon('working', { size: 9, label: 'Working' })
@@ -410,7 +410,7 @@ async function threadList() {
       : t.unread ? `<span style="color:var(--ac)">${Life.icon('done', { size: 6 })}</span>`
       : t.archived ? `<span class="mu arch" title="Archived">${ICON.archive}</span>` : '';
     const row = `<button class="trow ${depth ? 'sub' : ''} ${on ? 'on' : ''} ${t.unread ? 'unread' : ''} ${t.focus ? 'focus' : ''} look-${threadLook(t)}" style="--depth:${depth}" ${on ? 'aria-current="page"' : ''} data-go="${threadAt(t)}" title="${esc((t.across ? t.across.num + ' ' + t.across.name + ' · ' : '') + t.title + (t.focus ? ' · In focus: ' + t.focus : ''))}">
-      <span class="mark">${state}</span><span class="nm">${t.across ? `<span class="wstag" style="--tag:${accent(t.across.colour)}">${esc(t.across.num)}</span>` : ''}${t.focus ? '<span class="fmark" aria-label="In focus"></span>' : ''}${whyIcon(t)}${esc(t.title)}${artBadge(t.artefacts)}${t.hit ? `<span class="hit">${esc(t.hit)}</span>` : ''}</span><span class="time cond">${when(t.updated)}</span></button>`;
+      <span class="mark">${state}</span><span class="nm">${t.across ? `<span class="wstag" style="--tag:${accent(t.across.colour)}">${esc(t.across.num)}</span>` : ''}${t.focus ? '<span class="fmark" aria-label="In focus"></span>' : ''}${whyIcon(t)}${esc(t.title)}${bgTag(t)}${artBadge(t.artefacts)}${t.hit ? `<span class="hit">${esc(t.hit)}</span>` : ''}</span><span class="time cond">${when(t.updated)}</span></button>`;
     /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Noctambulist's countdown (archive.js) */
     return archLine(t, row);
   }).join('') || `<div class="mu label">${q ? 'No thread matches.' : 'No recent thread.'}</div>`}

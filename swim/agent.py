@@ -135,6 +135,14 @@ def named(wid: str, who: str) -> str:
 MERGE_SUB = """- A merge into the parent thread waits while the parent's agent is in a turn: the answer then says `"held": true`, and Swim makes it when that turn ends. Nothing more to do.
 - A merge into the parent thread that hits conflicts changes nothing. Resolve them yourself, without asking: merge the parent's branch into yours (`git merge <its branch>`), resolve, run the tests, commit, and merge again. Say in your reply which files conflicted and how you resolved them."""
 MERGE_TOP = """- A merge that hits conflicts changes nothing. Do not fix them on your own: say which files conflict and why, and end with a confirm block (merging the other branch into yours and resolving them). Once the owner says go ahead, merge it into your branch, resolve, commit, and merge again."""
+AGENTS_ONLY = """
+## Threads where only agents talk
+- A thread you start (a sub-thread, or one with a specialist through `"agent"`) runs in the background: it is signed with your name, and the owner does not see it in their lists, only under its parent thread and on its agent's page, until it needs them (a card to answer, something blocked, an error, an approval). Then it shows like any thread, and goes back once they answered. When the owner asked to follow that thread or talk in it themselves, add `"background": false`.
+- An event of yours with no `"thread"` opens such a thread when it fires, kept for its next dates. A recurring check that only needs the owner now and then belongs there, not in a thread of theirs.
+- To report to the thread that started yours (its parent), post in it: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/threads/{parent}/messages" -d '{{"text": "<the report>"}}'`. It is signed with your name, never as the owner, and that thread's agent takes a turn on it; the owner is not called for it. Report what was found or done, in a few lines, when there is something to say; when nothing changed, say nothing.
+- What needs the owner's decision stays in your own thread, as a card in your reply: that is what brings it to them.
+"""
+
 MERGE_CHILD = """- When you merge a sub-thread of yours into this thread and it conflicts, resolve it yourself, without asking: `git merge <its branch>` here, resolve, run the tests, commit, then call its merge again (it is then already in). Say which files conflicted and how you resolved them."""
 
 
@@ -219,7 +227,7 @@ This is the thread's own copy of the workspace folder (a git worktree) on branch
 ## Splitting work into sub-threads
 This thread's id is `{t['id']}`. When a message holds several independent pieces of work, give each its own sub-thread. Each one gets its own agent and its own branch, started from this thread's work so far and merged back into it (by its own agent, or by you with the same merge call and its id):
 `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/threads" -d '{{"text": "<what to do, self-contained>", "parent": "{t['id']}"}}'`
-"""
+{AGENTS_ONLY.format(wid=wid, tid=t['id'], parent=t.get('parent') or '<its id>')}"""
     scope = "" if wid == "zero" else f"&ws={wid}"
     among = ", among the people linked to this workspace; leave `&ws=…` out to search everyone" if scope else ""
     link_new = "" if wid == "zero" else f' and `"workspaces": ["{wid}"]`'
@@ -741,6 +749,8 @@ def _said(wid: str, m: dict, cwd: Path | None = None) -> str:
     if m.get("voice"):  # said out loud in a voice session (voice.py)
         from . import voice
         asked.append(voice.ask(m))
+    if m.get("from_thread"):  # another agent of this workspace wrote it (routes/threads.py `_signed`): a report, or a brief
+        asked.append(_from_agent(wid, m))
     if m.get("who") in (FROM_ZERO, "Main in Zero") and wid != "zero":
         asked.append("(From Swim: this message was written by Zero's agent, the owner's general workspace, on the owner's behalf.)")
     if asked:
@@ -755,6 +765,25 @@ def _said(wid: str, m: dict, cwd: Path | None = None) -> str:
         return m["text"]
     head = "The owner attached these files. Read them from these paths:"
     return (m["text"] + "\n\n" if m["text"] else "") + head + "\n" + "\n".join(files)
+
+
+def sent_by_agents(t: dict) -> bool:
+    """Whether every message the turn running in `t` answers came from another agent of the workspace (a report)."""
+    sent = [m for i, m in enumerate(t["messages"]) if i in ((t.get("run") or {}).get("sent") or [])]
+    return bool(sent) and all(m.get("from_thread") for m in sent)
+
+
+def _from_agent(wid: str, m: dict) -> str:
+    """What the agent is told of a message another agent of the workspace sent it."""
+    try:
+        title = store.get_thread(wid, m["from_thread"])["title"]
+    except KeyError:
+        title = "a thread now gone"
+    return (f"(From Swim: this message is from {m.get('who') or 'another agent'}, the agent of the thread “{title}” "
+            f"(`swim:thread/{wid}/{m['from_thread']}`), not from the owner. To answer that agent, post in its thread: "
+            f"`curl -s -X POST -H \"X-Swim-Agent: $SWIM_AGENT\" -H 'X-Swim: 1' -H 'Content-Type: application/json' "
+            f"\"$SWIM_URL/api/ws/{wid}/threads/{m['from_thread']}/messages\" -d '{{\"text\": \"…\"}}'`. "
+            "Your reply here is for the owner: keep only what they would want to know, and put to them, with a card, only what needs them.)")
 
 
 def _size(n: int) -> str:
@@ -1357,7 +1386,8 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
         blocked = any(k["status"] == "block" for k in plan)
         t["needs_you"] = needs_you or blocks.waits(asks) or blocked
         t["why"] = (why or ("blocked" if blocked else blocks.why(asks))) if t["needs_you"] else ""
-        t["unread"] = True
+        by_agents = sent_by_agents(before)  # a turn only other agents asked for: the owner is not called for it
+        t["unread"] = t["needs_you"] or not by_agents or bool(t.get("unread"))
         h2h.ended(t, asks)  # a reply Swim asked for (the H2H slider), now on its card: the owner is told it is ready
         t.pop("suggest_archive", None)
         if achieved and not t["needs_you"]:

@@ -124,7 +124,7 @@ def _state(local: bool):
 def _entry(ws: dict) -> dict:
     """What the rail shows of one workspace, beside what workspace.json says."""
     every = store.thread_heads(ws["id"], shared=True)  # no messages, no copy: the rail only counts
-    threads = [t for t in every if not t["archived"] and not t.get("quick") and not t.get("hidden")]
+    threads = [t for t in every if not t["archived"] and not t.get("quick") and not t.get("hidden") and not store.quiet(t)]  # a background thread counts once it needs the owner
     return {"unread": sum(1 for t in threads if t["unread"]),
             "open": len(threads), "latest": max((t.get("updated") or "" for t in threads), default=""),  # Zero's Projects list
             "unread_mail": _quiet(lambda w: mail.unread_count(w, wait=False), ws["id"]),

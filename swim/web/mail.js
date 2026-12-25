@@ -484,6 +484,7 @@ function mailPlaced(c) {
     : (p.shown || []).map((x) => `<div><b>${esc(x.name)}</b> · ${mailShownWhy(x, p)}</div>`).join('') || '<div>Shown in no workspace.</div>';
   return `<div class="mailplaced">${p.question ? `<div><b>Where does this go?</b> ${esc(p.question)}</div>` : ''}${lines}
     <div class="inline mailchips"><span class="mu">${p.chat ? 'This exchange goes in' : 'Goes in'}</span>${p.choices.map((x) => `<button class="pill ${at.includes(x.id) ? 'on' : ''}" data-place="${esc(x.id)}" aria-pressed="${at.includes(x.id)}" title="${at.includes(x.id) ? 'Take it out of' : 'Put it in'} ${esc(x.name)}">${esc(x.name)}</button>`).join('')}
+      ${(p.others || []).length ? `<select class="field mailother" data-other aria-label="Put it in another workspace" title="Lets that workspace read this mailbox, then puts the conversation there"><option value="">Another workspace…</option>${p.others.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>` : ''}
       ${p.by === 'step' && !p.question ? '<button data-placed="right" title="The sort was right: keep it there">Right</button>' : ''}<span class="mu">${at.length ? '' : 'In no project: Zero keeps it.'}</span></div></div>`;
 }
 /* A small modal of the mail page: Escape or a click beside it closes it, `onclose` first. */
@@ -504,12 +505,19 @@ function mailModal(id, title, inner, onclose) {
 function mailPlacedOpen(c) {
   const box = mailModal('mailwheremodal', 'Where it shows', mailPlaced(c));
   const p = c.placed, at = mailAt(p);
-  const send = (to) => guard(async () => {
-    await api(`/ws/${S.route.wid}/routing`, 'POST', { account: p.account, conversation: p.conversation, to });
+  const send = (to, grant = []) => guard(async () => {
+    await api(`/ws/${S.route.wid}/routing`, 'POST', { account: p.account, conversation: p.conversation, to, grant });
     if (S.route.wid !== 'zero' && !to.includes(S.route.wid)) { box.shut(); go(base()); return; }  // taken out of the workspace on screen
     await mail(true);
   });
   box.querySelector('[data-placed=right]')?.addEventListener('click', () => send(p.to));
+  const other = box.querySelector('[data-other]');   /* a workspace that does not read this mailbox: ticked there, then placed */
+  if (other) other.onchange = () => {
+    const w = other.value, x = p.others.find((o) => o.id === w);
+    if (!x) return;
+    if (!confirm(`${x.name} does not read this mailbox yet. Let it read it, and put this conversation there?`)) { other.value = ''; return; }
+    send([...at, w], [w]);
+  };
   box.querySelectorAll('[data-place]').forEach((b) => { b.onclick = () => send(at.includes(b.dataset.place) ? at.filter((w) => w !== b.dataset.place) : [...at, b.dataset.place]); });
   (box.querySelector('[data-place]') || box.querySelector('button'))?.focus();
 }

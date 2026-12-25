@@ -267,7 +267,7 @@ def _last_run(state: dict, ms: list[dict]) -> list[dict]:
 
 def where(acc: str, cid: str) -> dict:
     """Where the latest exchange of a chat conversation went, for its page (routing.where's shape)."""
-    from . import mail
+    from . import mail, routing
     ms = mail.held(acc)["conversations"].get(cid) or []
     state = load(acc)
     msgs = (state["conversations"].get(cid) or {}).get("messages") or {}
@@ -277,7 +277,8 @@ def where(acc: str, cid: str) -> dict:
     return {"account": acc, "conversation": cid, "to": (last or {}).get("to", []),
             "by": (last or {}).get("by", "") if (last or {}).get("by") in ("you", "step") else "", "question": "",
             "why": (last or {}).get("why", ""), "chat": True, "messages": len(run),
-            "choices": [{"id": w, "name": names.get(w, w)} for w in granted(acc)]}
+            "choices": [{"id": w, "name": names.get(w, w)} for w in granted(acc)],
+            "others": routing.others(acc, routing.readers(acc))}
 
 
 def fix(acc: str, cid: str, to: list[str]) -> dict:

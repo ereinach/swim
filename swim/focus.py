@@ -51,7 +51,7 @@ def candidates(wid: str, now: datetime) -> list[tuple[str, str]]:
     """What the step reads: (id, one block of text) for each recent thread and mail conversation."""
     out = []
     since = now - timedelta(days=DAYS)
-    for t in [t for t in store.list_threads(wid) if not t["archived"] and not t.get("quick") and not t.get("hidden")
+    for t in [t for t in store.list_threads(wid) if not t["archived"] and not t.get("quick") and not t.get("hidden") and not store.quiet(t)
               and datetime.fromisoformat(t["updated"]) >= since][:MOST]:
         last = t["messages"][-1] if t["messages"] else None
         state = [w for w, on in (("needs the owner", t["needs_you"]), ("unread", t["unread"]),

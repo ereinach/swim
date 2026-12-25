@@ -145,6 +145,16 @@ function budgetHTML(a) {
     </div><div class="note">Cost is what the tokens would cost on the API: on a subscription, a measure of size. ${lefts ? `Left of the subscription now: ${lefts}. ` : ''}${esc(a.name)}'s own turns wait while less than ${b.reserve} % is left, kept for you (Settings → Agents); what you send it always runs.</div></section>`;
 }
 
+/* Its threads where only agents talk (store.quiet in swim/store.py): out of the owner's lists until they need them, so
+   listed here, the one that needs the owner marked. */
+function bgThreads(a) {
+  const rows = a.background || [];
+  if (!rows.length) return '';
+  return `<section class="stack"><h2>Background threads</h2><div>${rows.map((t) => `<div class="line"><button class="link on" data-go="${threadAt(t)}" style="text-align:left">${esc(t.title)}</button>
+      <span class="cond fix">${t.needs_you ? 'Needs you · ' : ''}${when(t.updated)}</span></div>`).join('')}</div>
+    <div class="note">Where ${esc(a.name)} works with other agents. They stay out of your lists and show there only when they need you.</div></section>`;
+}
+
 async function agentPage(aid) {
   const wid = S.route.wid;
   let a;
@@ -168,6 +178,7 @@ async function agentPage(aid) {
     ${budgetHTML(a)}
     <section class="stack"><h2>Its calendar</h2><div>${clockHTML(a.clock, a.id)}</div>
       <div class="note">Its events come back to it as messages when they are due; its habits run when you turned them on. Removing ${esc(a.name)} removes them too.</div></section>
+    ${bgThreads(a)}
     <section class="stack"><h2>Scratchpad</h2>${a.scratchpad ? `<div class="hist" style="padding:0"><div class="body">${md(a.scratchpad)}</div></div>` : `<div class="note">Empty. ${esc(a.name)} writes what it notices here, and reads it on every turn.</div>`}</section>
     <section class="stack"><h2>Journal</h2>${a.journal ? `<details><summary class="note">${plural(a.journal.trim().split('\n').length, 'line')}, the last: ${esc(a.journal.trim().split('\n').pop().replace(/^- /, ''))}</summary><div class="hist" style="padding:0"><div class="body">${md(a.journal.trim().split('\n').reverse().join('\n'))}</div></div></details>` : `<div class="note">Empty. Swim writes a line here after each of its turns, so it knows what it already did.</div>`}</section>
     <section class="stack"><h2>Skills</h2>

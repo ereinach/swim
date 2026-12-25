@@ -20,6 +20,13 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   keeps it in memory, laid over the file by every read of the thread (`_lay`), and saved at the first word, at the thread's
   next save and every `LIVE_SAVE` seconds.
 - `swim/agent.py`: runs a thread's agent headless and follows its event stream.
+- Background threads (CONCEPTS.md, Thread): `background` on a thread an agent of the workspace started (routes/threads.py
+  `_asker`, by the badge's thread, `request.state.thread`) or the clock opened (`clock._home`); `store.quiet` says it needs
+  nothing of the owner, and then the rail's counts, focus and the phone's lists skip it, and the page lists it only under
+  its parent (`bgQuiet`, `threadFamilies` in `web/inbox.js`, a "background" tag, `bgTag`) and on its agent's page
+  (`background` on the agent's route). An agent's message, in a thread it starts or one it reports to, is signed with its
+  name and `from_thread` (`_signed`), told to the receiving agent as such (`agent._from_agent`); a turn only such messages
+  asked for leaves the thread unread as it was (`agent.sent_by_agents`). Agents are told in `agent.AGENTS_ONLY`.
 - `swim/runners/`: what agents run on, one module per runner, one entry of `RUNNERS` each, picked per workspace (`runner`
   in workspace.json, else Zero's preference; Preferences → Agents). `claude.py` holds Claude Code's command line (its
   stream is read by `agent._tail`, the shape Swim was built on); `codex.py`, Codex's (`codex exec --json`, resumed by
@@ -466,6 +473,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   only; "Move to" on the conversation, `mailPrio` in `web/mail.js`) stays until a message comes and is a lesson in the
   mail manifest. The route lays the panel over the Inbox's rows; the rail counts the
   unread of `TOP` (`unread`). The moves are kept in the workspace's `runs/mail/prio.json`.
+  A workspace's home is in tabs (`INBOX_VIEWS` in `web/inbox.js`): Dashboard, Home (only what waits on the owner: the projects,
+  For you and the alerts, `needsYou`), Threads (every thread), Messages (the mail by its panels, `panelMail`), Archived, History.
   The Home list's top, "For you" (`inboxRows` in `web/inbox.js`), is who waits on whom: a person who wrote last
   (`mail.person`: not the owner, a list, nor a machine's address, `MACHINE`) sorted urgent or important or in focus
   (`attention`: `attn` "you" on the row, in the first panel from every panel), then the same with a reply ready, then a
@@ -526,7 +535,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   granted to others) goes to: their filters, then the contact rule (someone linked to one of them), then Zero's read (mailread.py) for what is
   ambiguous, and for recent mail from someone unknown (`stranger`: Primary, the last `RECENT` days) (its `why` kept); the owner's Right or Fix wins, and is a lesson in the mail manifest (`mailread.told`). Zero takes all the others leave, but for its OUT filters; mail.reason asks it.
   A conversation's page says why it is in each workspace (`where`: `shown`, the rule itself when one placed it) and Fix is one click: a chip per
-  workspace that reads the account, on where it shows (`at`), toggled at once (`mailPlaced` in `web/mail.js`).
+  workspace that reads the account, on where it shows (`at`), toggled at once (`mailPlaced` in `web/mail.js`); beside them, "Another workspace…" lists the workspaces that do not read it (`others`), and picking one ticks the account there first (`grant` on the route, through access.py), once the owner confirms.
 - `swim/chats.py`: chat channels (a web session of Zero's granted to projects: LinkedIn's messages, WhatsApp), placed
   message by message by one step alone, no filter nor contact rule (routing.py hands them over: `place`, `fix`, `where`,
   `reason`). The step reads the new messages (the NEW last of each conversation; older ones not seen stay in Zero) with the
@@ -747,7 +756,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   A workspace gets the general agents and skills it ticks in its Preferences (`general`), and People once ticked (`people`):
   all off until ticked. Zero has them all. The Agents page lists Zero's agents not hired yet: Hire ticks one; Hire and adapt
   also opens a thread where it rewrites its brief for the project (`brief.md` in its folder there, read instead of its own).
-  Specialists Swim ships with (`swim/bundled/agents/`: SDR, Paige Rank, Asset producer, Accountant, Project manager, Warden) are made
+  Specialists Swim ships with (`swim/bundled/agents/`: SDR, Demand Jenny, Asset producer, Accountant, Project manager, Warden) are made
   general agents of Zero once each at startup (`seed_agents`), ready to hire; one removed is not brought back.
   A specialist writes to people only back into a conversation its workspace's Inbox let in, by an email or message block
   with `reply:` that the owner sends: sending a mail or a message itself (an app, a connection, the shell) is refused in

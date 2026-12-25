@@ -11,7 +11,7 @@ function parse() {
   if (p[2] === 't' && p[4] && wid === 'zero') return { wid: p[3], seat: 'zero', page: 'thread', arg: p[4] };   /* a thread Zero started in a project, read from Zero (across.js) */
   if (p[2] === 't' && p[3]) return { wid, page: 'thread', arg: p[3] };
   if (p[2] === 'm' && p[3]) return { wid, page: 'mail', arg: p[3] };   /* a conversation of a mailbox (mail.js) */
-  if (['dashboard', 'archived', 'history'].includes(p[2])) return { wid, page: 'inbox', arg: p[2] };
+  if (INBOX_VIEWS.includes(p[2])) return { wid, page: 'inbox', arg: p[2] };
   if (p[2] === 'admin') return { wid, page: 'wsadmin', arg: p[3] };
   if (p[2] === 'resources') return { wid, page: 'wsadmin', arg: 'general' };   /* its old address */
   /* Principles and the Agents list are tabs of Preferences; an agent's own pages (new, import, one agent) stay under /agents */

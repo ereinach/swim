@@ -29,12 +29,19 @@ function whyIcon(t) {
    shows, `every` those a missing parent is looked for in: a parent left out (older, past a cut) comes back with its
    sub-thread; an archived one is not in `every`, and its sub-thread stands alone. Gives the families, the freshest
    first, each placed where its newest member would be: `{ at, rows: [[thread, depth], …] }`, the parent first. */
-function threadFamilies(rows, every = rows) {
-  const by = new Map(every.map((t) => [t.id, t])), keep = new Set(rows);
-  for (const t of rows) for (let p = by.get(t.parent), n = 0; p && n < 10; p = by.get(p.parent), n++) keep.add(p);
+/* A background thread (only agents talk there, swim/store.py `quiet`) that needs nothing of the owner is no family of its
+   own: it shows only under its parent, wherever that one shows, with its tag. `loud` says which show all the same (the one
+   on screen, a search's results). */
+function bgQuiet(t) { return !!t.background && !t.approval && !t.needs_you; }
+function bgTag(t) { return t.background ? '<span class="bgtag" title="Only agents talk there: it shows in your lists when it needs you">background</span>' : ''; }
+function threadFamilies(rows, every = rows, loud = () => false) {
+  const hush = (t) => bgQuiet(t) && !loud(t);
+  const by = new Map(every.map((t) => [t.id, t])), keep = new Set(rows.filter((t) => !hush(t)));
+  for (const t of [...keep]) for (let p = by.get(t.parent), n = 0; p && n < 10; p = by.get(p.parent), n++) keep.add(p);
   const all = [...keep].sort((a, b) => (b.updated > a.updated ? 1 : b.updated < a.updated ? -1 : 0));
   const ids = new Set(all.map((t) => t.id)), mine = new Map(all.map((t) => [t.id, t]));
-  const kids = (id) => all.filter((t) => t.parent === id && t.id !== id);
+  const quiet = every.filter(hush);
+  const kids = (id) => [...all.filter((t) => t.parent === id && t.id !== id), ...quiet.filter((t) => t.parent === id && !ids.has(t.id))];
   const top = (t) => { for (let n = 0; t.parent && ids.has(t.parent) && n < 10; n++) t = mine.get(t.parent); return t; };
   const seen = new Set(), out = [];
   for (const t of all) {
@@ -46,7 +53,7 @@ function threadFamilies(rows, every = rows) {
   }
   return out;
 }
-const threadTree = (rows, every) => threadFamilies(rows, every).flatMap((f) => f.rows);
+const threadTree = (rows, every, loud) => threadFamilies(rows, every, loud).flatMap((f) => f.rows);
 /* Lists cut into sections (Needs you, Working…): a family goes whole to the first section one of its members belongs to. */
 function familySections(threads, tests, every = threads) {
   const fams = threadFamilies(threads.filter((t) => tests.some((f) => f(t))), every), out = tests.map(() => []);
@@ -115,7 +122,7 @@ function inboxRows(threads, convs = []) {
         : t.agent ? `<span style="color:${t.unread ? 'var(--ac)' : 'var(--faint)'}">${Life.icon('done', { size: 6 })}</span>` : '';
       const row = `<button class="row ${depth ? 'sub' : ''} ${t.unread ? 'unread' : ''} look-${threadLook(t)}" style="--depth:${depth}" data-go="${threadAt(t)}"${depth ? ' title="A sub-thread of the one above"' : ''}>
         <span class="from"><span class="mark">${state}</span>${t.across ? `<span class="wstag" style="--tag:${accent(t.across.colour)}" title="${esc('Kept in ' + t.across.num + ' ' + t.across.name)}">${esc(t.across.num)}</span>` : ''}<span class="nm">${esc(t.from)}</span>${ctxBadge(t.context)}${countBadge(t.messages)}${projBadge(t.projections)}${artBadge(t.artefacts)}</span>
-        <span class="text">${whyIcon(t)}${readyTag(t.reply_ready)}<span class="title">${esc(t.title)}</span><span class="preview">${esc(t.preview.replace(/[`*#]/g, ''))}</span></span>
+        <span class="text">${whyIcon(t)}${readyTag(t.reply_ready)}<span class="title">${esc(t.title)}</span>${bgTag(t)}<span class="preview">${esc(t.preview.replace(/[`*#]/g, ''))}</span></span>
         <span class="cond">${meta}</span><span class="time cond">${when(t.updated)}</span></button>`;
       /* it looks finished (its agent said so, or Tidy at night): an Archive button shows on hover, and Noctambulist's countdown (archive.js) */
       return archLine(t, row);
@@ -148,6 +155,16 @@ function panelTabs(panels, on) {
     const n = (panels[p] || {}).unread || 0;
     return `<button role="tab" aria-selected="${p === on}" class="${p === on ? 'on' : ''}" data-panel="${esc(p)}">${esc(label)}${n ? `<span class="cond">${n}</span>` : ''}</button>`;
   }).join('')}</div>`;
+}
+/* Home: only what waits on the owner, For you and the alerts. */
+function needsYou(threads, convs) {
+  const html = inboxRows(threads.filter(forYou), convs.filter((c) => c.attn));
+  return html.includes('class="section') ? html : `<div class="empty">${Life.icon('done', { size: 36, board: true })}<span>Nothing waits on you. Every thread is in Threads, every mail in Messages.</span></div>`;
+}
+/* Messages: the mail alone, by its panels. */
+function panelMail(convs, on) {
+  const rows = on === PANEL_FIRST ? convs.filter((c) => c.panel === PANEL_FIRST || c.focus || c.attn) : convs.filter((c) => c.panel === on).map((c) => ({ ...c, focus: '', attn: '' }));
+  return rows.length ? inboxRows([], rows) : '<div class="empty"><span>No mail in this panel.</span></div>';
 }
 function panelRows(threads, convs, on) {
   if (on === PANEL_FIRST) return inboxRows(threads, convs.filter((c) => c.panel === PANEL_FIRST || c.focus || c.attn));
@@ -190,11 +207,16 @@ function historyRows(nodes) {
   if (!nodes.length) return `<div class="empty">${Life.icon('done', { size: 36, board: true })}<span>No history yet. Archiving a thread writes here what it decided and what it did.</span></div>`;
   return nodes.map(historyNode).join('');
 }
+/* A workspace's home page, in tabs: Home is what needs the owner (the projects, then For you and the alerts: threads that
+   ask them something, people waiting on them, replies ready); Threads, every thread; Messages, the mail by its panels. */
+const INBOX_VIEWS = ['dashboard', 'threads', 'messages', 'archived', 'history'];
 async function inbox(fresh, given) {   /* given: the answers as last seen, drawn before asking again */
-  const view = ['dashboard', 'archived', 'history'].includes(S.route.arg) ? S.route.arg : 'home';
+  const view = INBOX_VIEWS.includes(S.route.arg) ? S.route.arg : 'home';
   const wid = S.route.wid, arg = S.route.arg, dash = view === 'dashboard';
-  const lists = dash ? null : view === 'history' ? `/ws/${wid}/history/overview` : `/ws/${wid}/threads${view === 'archived' ? '?archived=true' : ''}`;
-  const box = view === 'home' || view === 'archived' ? `/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel: localStorage.getItem(panelKey(wid)) || PANEL_FIRST, limit: mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}` : null;   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
+  const lists = dash || view === 'messages' ? null : view === 'history' ? `/ws/${wid}/history/overview` : `/ws/${wid}/threads${view === 'archived' ? '?archived=true' : ''}`;
+  const mailed = ['home', 'messages', 'archived'].includes(view);
+  const panel = view === 'messages' || view === 'archived' ? localStorage.getItem(panelKey(wid)) || PANEL_FIRST : PANEL_FIRST;   /* Home asks the first panel: it holds the conversations that wait on the owner, from every panel */
+  const box = mailed ? `/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel, limit: mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}` : null;   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
   if (fresh && !given && (lists || box) && [lists, box].every((u) => !u || keptAnswer(u))) {   /* been here: drawn at once as it was, then as it is */
     await inbox(true, [lists && keptAnswer(lists), box && keptAnswer(box)]);
     inbox(false).catch(() => {});
@@ -205,31 +227,34 @@ async function inbox(fresh, given) {   /* given: the answers as last seen, drawn
   if (wid === 'zero' && Array.isArray(got)) PULSE.far = [...new Set(got.filter((t) => t.across).map((t) => t.across.workspace))];   /* the projects whose changes move Zero's list (pulse.js) */
   if (fresh) {
     S.last = '';
+    const tab = (v, label, key) => `<button class="${view === v ? 'on' : ''}" data-go="${base()}${v === 'home' ? '' : '/' + v}" data-layer="ctrl" data-key="${key}">${label}</button>`;
+    const searched = !dash && view !== 'history', words = view === 'threads' ? 'Search threads' : view === 'messages' ? 'Search mail' : 'Search mail and threads';
     $('#main').innerHTML = `<div class="page" style="padding-left:10px">
       <div class="head" style="padding:0 14px 40px">
         <div class="inline" style="gap:28px">
-          <button class="${view === 'dashboard' ? 'on' : ''}" data-go="${base()}/dashboard" data-layer="ctrl" data-key="d">Dashboard</button>
-          <button class="${view === 'home' ? 'on' : ''}" data-go="${base()}" data-layer="ctrl" data-key="h">Home</button>
-          <button class="${view === 'archived' ? 'on' : ''}" data-go="${base()}/archived" data-layer="ctrl" data-key="a">Archived</button>
-          <button class="${view === 'history' ? 'on' : ''}" data-go="${base()}/history" data-layer="ctrl" data-key="y">History</button>
+          ${tab('dashboard', 'Dashboard', 'd')}${tab('home', 'Home', 'h')}${tab('threads', 'Threads', 'r')}${tab('messages', 'Messages', 'm')}${tab('archived', 'Archived', 'a')}${tab('history', 'History', 'y')}
         </div>
         <div class="inline"><span class="inline mailbar" id="mailbar"></span><button class="pill" data-go="${base()}/new" data-layer="ctrl" data-key="n">New thread</button></div>
-      </div>${view === 'home' ? '<div id="projects"></div>' : ''}${dash ? '<div id="dash"></div>' : `${view === 'home' || view === 'archived' ? `<div class="msearch"><input id="msearch" type="search" placeholder="Search mail and threads" aria-label="Search mail and threads" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
+      </div>${view === 'home' ? '<div id="projects"></div>' : ''}${dash ? '<div id="dash"></div>' : `${searched ? `<div class="msearch"><input id="msearch" type="search" placeholder="${words}" aria-label="${words}" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
     const qi = $('#msearch'); let qt;
     if (qi) qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { MAIL_Q[wid] = qi.value.trim(); delete MAIL_SHOWN[wid]; inbox(false); }, 200); };
   }
   if (dash) return dashboard(fresh).catch(() => {});   /* dashboard.js */
   window.projectsDraw?.();   /* the workspace's projects, above its threads (projects.js) */
-  const bar = view === 'home' ? mailBar(mailbox) : '';
+  const bar = view === 'home' || view === 'messages' ? mailBar(mailbox) : '';
   if ($('#mailbar') && $('#mailbar').dataset.html !== bar) { $('#mailbar').innerHTML = bar; $('#mailbar').dataset.html = bar; mailBarWire(); }
   const panels = (mailbox || {}).panels, on = (mailbox || {}).panel || panelOf(wid, panels);
-  const more = (mailbox || {}).more ? `<button class="more mu" id="mailmore">Show ${Math.min(MAIL_PAGE, mailbox.more)} more of ${mailbox.more} older conversations</button>` : '';
+  const convs = (mailbox || {}).conversations || [], threads = view === 'messages' ? [] : got || [];
+  const more = view !== 'home' && (mailbox || {}).more ? `<button class="more mu" id="mailmore">Show ${Math.min(MAIL_PAGE, mailbox.more)} more of ${mailbox.more} older conversations</button>` : '';
   const q = (MAIL_Q[wid] || '').toLowerCase().split(/\s+/).filter(Boolean);   /* a search: every panel's mail and the threads, no tabs */
   const found = q.length && view !== 'history' && view !== 'dashboard';
   const hit = (t) => q.every((w) => `${t.title} ${t.preview || ''}`.toLowerCase().includes(w));
   const html = view === 'history' ? historyRows(got) : found
-    ? (inboxRows((got || []).filter(hit), ((mailbox || {}).conversations || []).map((c) => ({ ...c, focus: '', attn: '' }))) || '<div class="empty"><span>Nothing matches.</span></div>') + more
-    : panelTabs(panels, on) + panelRows(got, (mailbox || {}).conversations || [], on) + more;
+    ? (inboxRows(threads.filter(hit), view === 'threads' ? [] : convs.map((c) => ({ ...c, focus: '', attn: '' }))) || '<div class="empty"><span>Nothing matches.</span></div>') + more
+    : view === 'home' ? needsYou(threads, convs)
+    : view === 'threads' ? inboxRows(threads, [])
+    : view === 'messages' ? panelTabs(panels, on) + panelMail(convs, on) + more
+    : panelTabs(panels, on) + panelRows(threads, convs, on) + more;
   if (html === S.last || !$('#list')) return;
   $('#list').innerHTML = html; S.last = html;
   document.querySelectorAll('#list [data-panel]').forEach((b) => {

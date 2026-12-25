@@ -11,7 +11,7 @@ from swim import agents, gate, store
 from swim.runners import claude
 from test_swim import home  # noqa: F401  (fixtures)
 
-SHIPPED = {"sdr", "paige-rank", "asset-producer", "accountant", "project-manager", "warden"}
+SHIPPED = {"sdr", "demand-jenny", "asset-producer", "accountant", "project-manager", "warden"}
 
 
 @pytest.fixture
@@ -124,3 +124,12 @@ def test_ad_platforms_are_in_the_catalog_and_spending_is_asked():
     for tool in ("mcp__meta-ads__get_insights", "mcp__google-ads__search_search",
                  "mcp__google-ads__criteria_manage_negative_keywords", "mcp__meta-ads__list_campaigns"):
         assert gate.critical(tool, {}) == "", tool
+
+
+def test_demand_jenny_ships_with_her_skills(lambi):
+    agents.seed_agents()
+    agents.hire(lambi, "demand-jenny")
+    mine = {s["id"] for s in agents.skills(agents.get("zero", "demand-jenny")["dir"] / "skills")}
+    assert {"ads", "ad-creative", "conversion-tracking", "product-marketing"} <= mine
+    text = agents.prompt(lambi, "demand-jenny")
+    assert "Demand Jenny" in text and "knowledge/demand/product-marketing.md" in text

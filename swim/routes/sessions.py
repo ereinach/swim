@@ -40,6 +40,7 @@ class Place(BaseModel):
     account: str
     conversation: str
     to: list[str]
+    grant: list[str] = []  # workspaces that do not read the account yet: it is ticked there first
 
 
 def _owner(request: Request) -> None:
@@ -117,4 +118,6 @@ def sessions_now(wid: str, service: str, request: Request):
 def routing_place(wid: str, body: Place, request: Request):
     """Right or Fix: the owner's word on which workspaces a conversation goes to."""
     _owner(request)
+    for w in body.grant:
+        routing.grant(body.account, w)
     return routing.fix(body.account, body.conversation, body.to)

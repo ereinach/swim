@@ -166,9 +166,10 @@ def _fire(wid: str, r: dict, port: int) -> None:
 
 
 def _home(wid: str, r: dict, text: str) -> str:
-    """A thread for an agent's event that has none: started with its agent, and kept by its series for the next dates."""
+    """A thread for an agent's event that has none: started with its agent, and kept by its series for the next dates.
+    A background one (store.quiet): the owner sees it only when it needs them."""
     f = r["fields"]
-    tid = store.create_thread(wid, text, who=WHO, agent_id=f["agent"] or "")["id"]
+    tid = store.create_thread(wid, text, who=WHO, agent_id=f["agent"] or "", background=True)["id"]
     records.update(wid, "event", r["id"], {"thread": tid}, by=WHO)
     if f["series"]:
         records.update(wid, "event", f["series"], {"thread": tid}, by=WHO)

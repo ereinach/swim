@@ -236,6 +236,21 @@ def _reason(wid: str, m: dict, ms: list[dict], r: dict, filters: list[dict], wro
     return ""
 
 
+def others(acc: str, readers_: list[str]) -> list[dict]:
+    """The workspaces that do not read an account yet and could (no project, which takes its workspace's; a session
+    only when it is Zero's): offered beside the choices, picking one ticks the account there first (`grant`)."""
+    if web(acc) and sessions.parse(acc)[1] != sessions.HOME:
+        return []
+    return [{"id": w["id"], "name": w.get("name") or w["id"]} for w in store.workspaces()
+            if w["id"] not in readers_ and w["id"] != "zero" and not w.get("under")]
+
+
+def grant(acc: str, wid: str) -> None:
+    """Let a workspace read an account, so a conversation of it can be placed there (access.grant: the one write)."""
+    from . import access
+    access.grant(wid, "account", [acc], True)
+
+
 def where(acc: str, cid: str) -> dict:
     """Where a conversation went, for its page: the workspaces, who said so, what the step asked, and which
     workspaces could have it."""
@@ -250,7 +265,7 @@ def where(acc: str, cid: str) -> dict:
     shown = [] if web(acc) else _shown(acc, cid, names)
     return {"account": acc, "conversation": cid, "to": r.get("to", []), "by": r.get("by", ""), "question": r.get("question", ""),
             "why": r.get("why", ""), "shown": shown, "at": [x["id"] for x in shown if x["id"] in granted],
-            "choices": [{"id": w, "name": names.get(w, w)} for w in granted]}
+            "choices": [{"id": w, "name": names.get(w, w)} for w in granted], "others": others(acc, rs)}
 
 
 def _shown(acc: str, cid: str, names: dict) -> list[dict]:

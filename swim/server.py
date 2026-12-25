@@ -193,7 +193,7 @@ def _compartment(request: Request) -> str:
         home, tid = permissions.holder(shown)
     except PermissionError:
         return "unknown agent"
-    request.state.agent = home
+    request.state.agent, request.state.thread = home, tid  # the thread asking: a message it posts is signed by its agent
     parts = request.url.path.strip("/").split("/")
     if parts == ["api", "workspaces"] and request.method == "POST":
         return "" if home == "zero" else "only Zero's agent makes workspaces"
