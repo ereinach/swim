@@ -52,6 +52,10 @@ async def lifespan(app: FastAPI):
     agents.seed_bundled()  # the skills Swim ships with, into Zero's library once
     if "PYTEST_CURRENT_TEST" not in os.environ:  # tests make their own agents, and call it themselves
         agents.seed_agents()  # and its specialists, into Zero's agents, ready to be hired
+        try:
+            agents.migrate()  # agents that still keep skills in their own folder give them to the library
+        except Exception as e:  # a folder that cannot be moved keeps its skills; the agent still runs
+            print(f"Skills not moved into the library: {e}", flush=True)
     permissions.fold_zero()  # Settings is Zero's Preferences: what Zero kept as its own goes to the global level
     threading.Thread(target=lambda: auth.peek(), daemon=True).start()
     agent.resume_all(PORT)

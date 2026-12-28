@@ -129,7 +129,13 @@ def test_ad_platforms_are_in_the_catalog_and_spending_is_asked():
 def test_demand_jenny_ships_with_her_skills(lambi):
     agents.seed_agents()
     agents.hire(lambi, "demand-jenny")
-    mine = {s["id"] for s in agents.skills(agents.get("zero", "demand-jenny")["dir"] / "skills")}
-    assert {"ads", "ad-creative", "conversion-tracking", "product-marketing"} <= mine
+    jenny = agents.get("zero", "demand-jenny")
+    mine = {s["id"] for s in agents.mine(lambi, jenny)}
+    assert {"ads", "ad-creative", "conversion-tracking", "product-marketing", "seo-audit"} <= mine
+    assert not (jenny["dir"] / "skills").exists()  # in Zero's library, not copies
+    assert mine <= {s["id"] for s in agents.library("zero")}
     text = agents.prompt(lambi, "demand-jenny")
     assert "Demand Jenny" in text and "knowledge/demand/product-marketing.md" in text
+    ads = next(s for s in agents.mine(lambi, jenny) if s["id"] == "ads")
+    assert f"- `/ads` `{ads['path']}`" in text and len(text) < 40000  # named in her brief at its task: the path alone, nothing pasted in full
+    assert "Running paid campaigns" in text and "with `ads`" in text

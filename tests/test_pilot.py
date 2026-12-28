@@ -47,7 +47,8 @@ def test_without_the_desktop_app_it_says_so(home, monkeypatch):
 
 
 def test_an_agent_cannot_say_it_is_sure(home, desk):
-    desk["page"] = lambda cmd: {"final": 'Click "Submit"', "url": "https://portal.example"} if not cmd.get("sure") else {"url": "done"}
+    desk["page"] = lambda cmd: ({"final": 'Click "Submit"', "why": 'its label says "Submit"', "url": "https://portal.example"}
+                                if not cmd.get("sure") else {"url": "done"})
     t = store.create_thread("zero", "File the return")
 
     def owner(choice):
@@ -57,12 +58,13 @@ def test_an_agent_cannot_say_it_is_sure(home, desk):
                 return
             time.sleep(0.05)
         a = permissions.pending(store.get_thread("zero", t["id"]))[0]
-        assert a["tool"] == "Browser" and 'Click "Submit"' in a["what"] and "portal.example" in a["what"] and a["risk"]
+        assert a["tool"] == "Browser" and 'Click "Submit", held because its label says "Submit"' in a["what"] and "portal.example" in a["what"] and a["risk"]
         permissions.answer("zero", t["id"], a["id"], choice)
 
     threading.Thread(target=owner, args=("deny",), daemon=True).start()
     got = pilot.act("zero", {"do": "click", "ref": 3, "sure": True}, t["id"])
     assert got["refused"] and [c.get("sure") for c in desk["asked"]] == [None]  # asked once, not sure, and not done
+    assert got["held"] == 'Click "Submit", held because its label says "Submit"'  # the agent can tell the owner which rule
 
     threading.Thread(target=owner, args=("once",), daemon=True).start()
     assert pilot.act("zero", {"do": "click", "ref": 3}, t["id"]) == {"url": "done"}

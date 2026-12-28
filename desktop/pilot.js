@@ -92,7 +92,7 @@ async function run(cmd, wc, opts = {}) {
     return page();
   }
   const got = await wc.executeJavaScript(`(${touch})(${JSON.stringify(cmd)}, ${JSON.stringify(FINAL.source)}, ${JSON.stringify(STEP.source)})`);
-  if (got.final) return { final: got.final, url: wc.getURL() };
+  if (got.final) return { final: got.final, why: got.why, url: wc.getURL() };
   if (got.error) return got;
   await settle(wc);
   return page();

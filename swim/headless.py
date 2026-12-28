@@ -156,7 +156,7 @@ class _Tab:
             return self.look()
         got = page.evaluate(_in_page(f"P.touch({json.dumps(cmd)}, P.FINAL.source, P.STEP.source)"))
         if got.get("final"):
-            return {"final": got["final"], "url": page.url}
+            return {"final": got["final"], "why": got.get("why", ""), "url": page.url}
         if got.get("error"):
             return got
         self.settle()

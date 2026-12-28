@@ -47,7 +47,6 @@ SCOPES = ("global", "workspace")
 FETCH_MAX = 20 * 1024 * 1024  # bytes read from a URL, or unpacked from an archive
 FILES_MAX = 500  # files in one archive
 GITHUB_MAX = 80  # files fetched from one GitHub folder
-INLINE_MAX = 16000  # characters of one skill written into the instructions; a longer one is read from its file
 SHEET_MAX = 8000  # characters of a cheatsheet written into the instructions
 LISTED = 40  # notes and library skills named in the instructions
 _FRONT = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
@@ -196,6 +195,106 @@ def library(wid: str) -> list[dict]:
     return out
 
 
+def _lib_roots(wid: str, a: dict) -> list[Path]:
+    """The libraries an agent's skills are found in, the nearest first: a general agent's in Zero's, a workspace agent's
+    in its workspace's, then Zero's. Ticks do not count: an agent's skills are its own wherever it is hired."""
+    return [_root(s, wid) / "skills" for s in (("global",) if a["scope"] == "global" else ("workspace", "global"))]
+
+
+def _ids(a: dict) -> list[str]:
+    """The ids on the `skills:` line of an agent's `agent.md`, in order."""
+    return [x for x in tag_list(parse(_text(a["dir"] / "agent.md"))[0].get("skills")) if ID_RE.fullmatch(x)]
+
+
+def mine(wid: str, a: dict) -> list[dict]:
+    """An agent's skills: the library skills its `skills:` line names, found where `_lib_roots` says. One that is
+    gone from the library is left out (its id stays on the line, for when it comes back)."""
+    out, roots = [], _lib_roots(wid, a)
+    for sid in _ids(a):
+        found = next((r / sid for r in roots if (r / sid / "SKILL.md").is_file()), None)
+        if found:
+            out.append({**_skill(found), "scope": "global" if _is_under(found, "zero") else "workspace"})
+    return out
+
+
+def _set_ids(a: dict, ids: list[str]) -> None:
+    """Write an agent's list of skills on the `skills:` line of its `agent.md`."""
+    meta, body = parse(_text(a["dir"] / "agent.md"))
+    meta.setdefault("name", a["name"])
+    meta["skills"] = ", ".join(dict.fromkeys(ids))
+    (a["dir"] / "agent.md").write_text(render(meta, body), encoding="utf-8")
+
+
+def _shelve(src: Path, into: Path, aid: str) -> str:
+    """Put one skill folder in a library, for an agent: the id it has there. The same skill already there is kept
+    (nothing copied); another of that id makes this one `<aid>-<id>`."""
+    files, sid = folder_files(src), src.name
+    for cand in (sid, f"{aid}-{sid}"):
+        if not (into / cand).exists():
+            if cand != sid:  # its name in its header is its id: two skills of one name would meet in the plugin
+                meta, body = parse(files["SKILL.md"].decode("utf-8", errors="replace"))
+                files["SKILL.md"] = render({**meta, "name": cand}, body).encode()
+            _write(into / cand, files)
+            for dot in src.glob(".*.json"):
+                shutil.copy2(dot, into / cand / dot.name)
+            return cand
+        if digest(folder_files(into / cand)) == digest(files):
+            return cand
+    raise ValueError(f"the library already has two other skills named {sid} and {aid}-{sid}")
+
+
+def absorb(folder: Path, into: Path) -> list[str]:
+    """Move the skills an agent kept in its own folder (`skills/`, as agents did before the library held them all, and as
+    a bundled or imported agent comes) into a library, and name them on its `skills:` line. The ids it got."""
+    own = folder / "skills"
+    got = [_shelve(p, into, folder.name) for p in sorted(own.iterdir()) if (p / "SKILL.md").is_file()] if own.is_dir() else []
+    if own.is_dir():
+        if got:
+            a = {"dir": folder, "name": folder.name}
+            _set_ids(a, [*tag_list(parse(_text(folder / "agent.md"))[0].get("skills")), *got])
+        shutil.rmtree(own)
+    return got
+
+
+def migrate() -> list[str]:
+    """Once, at start: every agent that still keeps skills in its own folder gives them to its library (`absorb`)."""
+    moved = []
+    homes = [("zero", "global")] + [(w["id"], "workspace") for w in store.workspaces() if w["id"] != "zero"]
+    for wid, scope in homes:
+        try:
+            base = _root(scope, wid)
+        except KeyError:
+            continue
+        changed = []
+        for folder in sorted((base / "agents").glob("*/skills")):
+            if (folder.parent / "agent.md").is_file() and absorb(folder.parent, base / "skills"):
+                changed.append(folder.parent.name)
+        if changed:
+            store.commit(wid, "Skills of " + ", ".join(changed) + " moved into the library")
+            moved += changed
+    return moved
+
+
+def reach(wid: str) -> list[dict]:
+    """Every skill an agent of this workspace may call: the library it has on, then its specialists' own (`mine`),
+    each id once."""
+    out, seen = [], set()
+    for s in [*library(wid), *(x for a in _all(wid) for x in mine(wid, a))]:
+        if s["id"] not in seen:
+            seen.add(s["id"])
+            out.append(s)
+    return out
+
+
+def users(wid: str) -> dict[str, list[str]]:
+    """Which agents of this workspace use each library skill, by the path of its SKILL.md: their names."""
+    out: dict[str, list[str]] = {}
+    for a in _all(wid):
+        for s in mine(wid, a):
+            out.setdefault(s["path"], []).append(a["name"])
+    return out
+
+
 EXTRAS = {  # skills installed on request, after Swim: `swim install <id>`, kept in `$SWIM_HOME/extras/<id>/`
     "avalanche": "https://github.com/avalanche-run/avalanche/tree/main/skills/avalanche",
 }
@@ -295,8 +394,8 @@ def seed_agents() -> list[str]:
         done.add(src.name)
         if not (into / src.name).exists():
             shutil.copytree(src, into / src.name)
-            for part in ("skills", "notes"):
-                (into / src.name / part).mkdir(exist_ok=True)
+            (into / src.name / "notes").mkdir(exist_ok=True)
+            absorb(into / src.name, _root("global", "zero") / "skills")  # its skills go to the library, on its list
             added.append(src.name)
     if added or not mark.exists():
         store.write_json(mark, sorted(done))
@@ -329,16 +428,17 @@ def project_skills(cwd: Path | str | None) -> dict[str, Path]:
 
 def plugin(wid: str, cwd: Path | str | None = None) -> Path | None:
     """The library of a workspace as a Claude Code plugin, loaded by each run (`--plugin-dir`), so that its skills are
-    real skills: the owner calls one with `/<id>`, the agent with its Skill tool. With them, Swim's own skills and the
+    real skills: the owner calls one with `/<id>`, the agent with its Skill tool. The specialists' own skills too
+    (`reach`), ticked or not. With them, Swim's own skills and the
     project's in `.agents/skills/` (`project_skills`, from `cwd`, the folder the run works in): the project's win, then
     the library's. Each skill is linked, not copied (copied where links are refused); the folder is made again only when
     what it holds changes. Kept in Zero's runs: one per workspace, or one per working folder that has skills of its own."""
-    mine = project_skills(cwd)
-    lib = {**builtin(), **{s["id"]: Path(s["path"]).parent for s in library(wid)}, **mine}
+    ours = project_skills(cwd)
+    lib = {**builtin(), **{s["id"]: Path(s["path"]).parent for s in reach(wid)}, **ours}
     if not lib:
         return None
     home = store.state_dir("zero") / "runs" / "skills" / re.sub(r"[^\w-]", "", wid)
-    if mine:  # two threads at once never remake each other's folder
+    if ours:  # two threads at once never remake each other's folder
         home = home / "at" / hashlib.sha1(str(Path(cwd).resolve()).encode()).hexdigest()[:12]
     home = home / PLUGIN
     made = {k: str(v) for k, v in sorted(lib.items())}  # what the folder was made from
@@ -363,7 +463,7 @@ SLASH = re.compile(r"(?<![^\s(])/([A-Za-z0-9][\w.-]*)(?=[\s,.;:!?)]|$)")
 def called(wid: str, text: str, cwd: Path | str | None = None) -> list[dict]:
     """The skills a message calls by `/<id>`, in order: Swim's own, the library's and the project's in `.agents/skills/`
     (from `cwd`), as `plugin` gives them. A `/word` that names no skill stays plain text."""
-    lib = {**{k: _skill(p) for k, p in builtin().items()}, **{s["id"]: s for s in library(wid)},
+    lib = {**{k: _skill(p) for k, p in builtin().items()}, **{s["id"]: s for s in reach(wid)},
            **{k: _skill(p) for k, p in project_skills(cwd).items()}}
     out = []
     for m in SLASH.finditer(text or ""):
@@ -393,8 +493,8 @@ def used(wid: str, aid: str, tool: str, inp: dict, cwd: Path | str | None = None
         plugin_, _, sid = called.rpartition(":")
         found = None
         if plugin_ in ("", PLUGIN):
-            mine = skills(get(wid, aid)["dir"] / "skills") if aid else []
-            found = next((x for x in [*mine, *library(wid)] if x["id"] == sid), None)
+            own = mine(wid, get(wid, aid)) if aid else []
+            found = next((x for x in [*own, *reach(wid)] if x["id"] == sid), None)
             if not found and sid in (here := project_skills(cwd)):  # the project's, in .agents/skills/
                 found = _skill(here[sid])
             if not found and sid in (own := builtin()):
@@ -588,44 +688,62 @@ def fetch(url: str) -> tuple[str, bytes]:
 
 
 def _skills_dir(wid: str, aid: str = "", scope: str = "workspace") -> Path:
-    """An agent's `skills/`, or with no agent the library of a scope."""
-    return (get(wid, aid)["dir"] if aid else _root(_scope(scope, wid), wid)) / "skills"
+    """The library an agent's new skills go to (the nearest of `_lib_roots`), or with no agent the library of a scope."""
+    return _lib_roots(wid, get(wid, aid))[0] if aid else _root(_scope(scope, wid), wid) / "skills"
 
 
 def put_skill(wid: str, aid: str, filename: str = "", data: bytes = b"", url: str = "", scope: str = "workspace") -> dict:
-    """Add a skill to an agent, or to the library when `aid` is empty: uploaded, or fetched from `url`."""
+    """Add a skill to the library, uploaded or fetched from `url`; with an agent, to the library its skills are in, and
+    on its list."""
     into = _skills_dir(wid, aid, scope)
     if url:
         filename, data = fetch(url)
     if not data:
         raise ValueError("give a file or an address")
     s = add_skill(into, filename or "skill.md", data, url.strip())
+    if aid:
+        a = get(wid, aid)
+        _set_ids(a, [*_ids(a), s["id"]])
+        if wid != _owner(a, wid):
+            store.commit(_owner(a, wid), f"{a['name']} uses skill {s['id']}")
     if not aid and _scope(scope, wid) == "global":
         store.tick_general(wid, f"skill:{s['id']}")  # on where it was added from
-    store.commit("zero" if _is_under(into, "zero") else wid, f"Add skill {s['id']}" + (f" to {aid}" if aid else ""))
+    store.commit("zero" if _is_under(into, "zero") else wid, f"Add skill {s['id']}" + (f" for {aid}" if aid else ""))
     return s
 
 
 def remove_skill(wid: str, aid: str, sid: str, scope: str = "workspace") -> None:
-    folder = _skills_dir(wid, aid, scope) / _known(sid)
+    """Take a skill off an agent's list (it stays in the library), or with no agent remove it from the library."""
+    if aid:
+        a = get(wid, aid)
+        if _known(sid) not in _ids(a):
+            raise KeyError(sid)
+        _set_ids(a, [x for x in _ids(a) if x != sid])
+        store.commit(_owner(a, wid), f"{a['name']} no longer uses skill {sid}")
+        return
+    folder = _skills_dir(wid, "", scope) / _known(sid)
     if not (folder / "SKILL.md").is_file():
         raise KeyError(sid)
     shutil.rmtree(folder)
-    store.commit("zero" if _is_under(folder, "zero") else wid, f"Remove skill {sid}" + (f" from {aid}" if aid else ""))
+    store.commit("zero" if _is_under(folder, "zero") else wid, f"Remove skill {sid}")
 
 
 def adopt(wid: str, aid: str, sid: str) -> dict:
-    """Copy a skill of the library into an agent's own skills, where the agent may change it."""
+    """Put a skill of the library on an agent's list. A general agent reads Zero's library: a skill of this workspace's
+    own goes there first."""
     src = next((Path(s["path"]).parent for s in library(wid) if s["id"] == sid), None)
     if src is None:
         raise KeyError(sid)
     a = get(wid, aid)
-    dst = a["dir"] / "skills" / sid
-    if dst.exists():
-        raise ValueError(f"{a['name']} already has a skill named {sid}")
-    shutil.copytree(src, dst)
-    store.commit(_owner(a, wid), f"{a['name']} adopts skill {sid}")
-    return _skill(dst)
+    if sid in _ids(a):
+        raise ValueError(f"{a['name']} already uses {sid}")
+    roots = _lib_roots(wid, a)
+    if not any(r in src.parents for r in roots):
+        sid = _shelve(src, roots[0], a["id"])
+        store.commit("zero", f"Add skill {sid}, for {a['name']}")
+    _set_ids(a, [*_ids(a), sid])
+    store.commit(_owner(a, wid), f"{a['name']} uses skill {sid}")
+    return next(x for x in mine(wid, a) if x["id"] == sid)
 
 
 def _is_under(path: Path, wid: str) -> bool:
@@ -672,12 +790,12 @@ def overlay(wid: str, a: dict) -> Path | None:
     return None if a["scope"] == "workspace" or wid == "zero" else store.state_dir(wid) / "agents" / a["id"]
 
 
-def _card(a: dict) -> dict:
-    return {k: a[k] for k in ("id", "name", "description", "model", "scope")} | {"skills": len(skills(a["dir"] / "skills"))}
+def _card(a: dict, wid: str) -> dict:
+    return {k: a[k] for k in ("id", "name", "description", "model", "scope")} | {"skills": len(mine(wid, a))}
 
 
 def listing(wid: str) -> list[dict]:
-    return [_card(a) for a in _all(wid)]
+    return [_card(a, wid) for a in _all(wid)]
 
 
 def brief(wid: str, a: dict) -> str:
@@ -713,8 +831,8 @@ def view(wid: str, aid: str) -> dict:
     """An agent with all it holds: its brief, what it has learned, and the changes it made to itself."""
     a = get(wid, aid)
     over = overlay(wid, a)
-    return {**_card(a), "instructions": a["instructions"], "dir": str(a["dir"]),
-            "cheatsheet": _text(a["dir"] / "cheatsheet.md"), "skills": skills(a["dir"] / "skills"),
+    return {**_card(a, wid), "instructions": a["instructions"], "dir": str(a["dir"]),
+            "cheatsheet": _text(a["dir"] / "cheatsheet.md"), "skills": mine(wid, a),
             "notes": _files(a["dir"] / "notes"),
             "here": None if over is None else {"dir": str(over), "brief": _text(over / "brief.md"), "cheatsheet": _text(over / "cheatsheet.md"), "notes": _files(over / "notes")},
             "scratchpad": _text((over or a["dir"]) / "scratchpad.md"), "journal": _text((over or a["dir"]) / "journal.md"),
@@ -740,8 +858,7 @@ def create(wid: str, name: str, description: str = "", instructions: str = "", m
         folder = _root(scope, wid) / "agents" / aid
         if (folder / "agent.md").exists():
             raise ValueError(f"there is already an agent named {aid}")
-        (folder / "skills").mkdir(parents=True, exist_ok=True)
-        (folder / "notes").mkdir(exist_ok=True)
+        (folder / "notes").mkdir(parents=True, exist_ok=True)
         (folder / "agent.md").write_text(render({"name": name.strip(), "description": description, "model": model}, instructions), encoding="utf-8")
     if scope == "global":
         store.tick_general(wid, f"agent:{aid}")  # on where it was made from
@@ -789,6 +906,10 @@ def _move(wid: str, a: dict, scope: str) -> None:
     if scope == "global":
         if dst.exists():
             raise ValueError(f"there is already a general agent named {a['id']}")
+        here = {x["id"]: Path(x["path"]).parent for x in mine(wid, a) if x["scope"] == "workspace"}
+        ids = [_shelve(here[i], _root("global", wid) / "skills", a["id"]) if i in here else i for i in _ids(a)]
+        if here:
+            _set_ids(a, ids)  # a general agent reads Zero's library: its skills of this one go there
         store.tick_general(wid, f"agent:{a['id']}")
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(a["dir"]), str(dst))
@@ -857,6 +978,7 @@ def import_file(wid: str, filename: str, data: bytes, scope: str = "workspace", 
     _write(folder, {n: b for n, b in files.items() if n.split("/")[0] in ("skills", "notes") or n == "cheatsheet.md"})
     if url:
         store.write_json(folder / ".source.json", {"url": url, "added": store.now()})
+    absorb(folder, _lib_roots(wid, a)[0])  # its skills join the library, on its list
     store.commit("zero" if a["scope"] == "global" else wid, f"Import agent {a['id']}")
     return view(wid, a["id"])
 
@@ -892,6 +1014,9 @@ def _places(wid: str, a: dict) -> list[tuple[str, Path, str]]:
     out = [("own", a["dir"].parent.parent, f"agents/{a['id']}")]
     if overlay(wid, a) is not None:
         out.append(("here", store.state_dir(wid), f"agents/{a['id']}"))
+    for s in mine(wid, a):  # its skills, which it edits in the library
+        folder = Path(s["path"]).parent
+        out.append((f"skill:{s['id']}", folder.parent.parent, f"skills/{s['id']}"))
     return out
 
 
@@ -918,7 +1043,7 @@ def learned(wid: str, aid: str, since: dict, title: str = "") -> list[str]:
             _g(sd, "commit", "-q", "-m", f"{a['name']} learned: {title}"[:120], "--", path)
             if since.get(which):
                 names = _g(sd, "diff", "--name-only", since[which], "HEAD", "--", path).stdout.splitlines()
-                out += [("this project: " if which == "here" else "") + n[len(path) + 1:] for n in names
+                out += [("this project: " if which == "here" else "") + ("library: " + path + "/" if which.startswith("skill:") else "") + n[len(path) + 1:] for n in names
                         if n.strip() and n != f"{path}/journal.md"]  # Swim writes the journal every turn
     return out
 
@@ -933,8 +1058,9 @@ def history(wid: str, aid: str, limit: int = 30) -> list[dict]:
                 sha, at, what = line[1:].split("\t", 2)
                 out.append({"id": sha, "where": which, "at": at, "what": what, "files": []})
             elif line.strip() and out:
-                out[-1]["files"].append(line[len(path) + 1:])
-    out.sort(key=lambda h: h["at"], reverse=True)
+                out[-1]["files"].append((path + "/" if which.startswith("skill:") else "") + line[len(path) + 1:])
+    seen: set[str] = set()  # one commit that touched two places (the move into the library) is listed once
+    out = [h for h in sorted(out, key=lambda h: h["at"], reverse=True) if not (h["id"] in seen or seen.add(h["id"]))]
     return out[:limit]
 
 
@@ -980,6 +1106,13 @@ def _shelf(wid: str, mine: set[str] = frozenset()) -> str:
     return "\n".join(rows[:LISTED]) + more
 
 
+def _gist(text: str) -> str:
+    """A skill's description, to its first sentence: when to read it, in a line."""
+    text = " ".join((text or "(no description)").split())
+    m = re.match(r"(.{20,240}?[.!?])(\s|$)", text)
+    return m.group(1) if m else text[:240]
+
+
 def _noted(folder: Path) -> str:
     rows = _files(folder / "notes")
     more = f"\n- and {len(rows) - LISTED} more" if len(rows) > LISTED else ""
@@ -991,21 +1124,19 @@ def prompt(wid: str, aid: str) -> str:
     a = get(wid, aid)
     home, over = a["dir"], overlay(wid, a)
     adapted = bool(over and _text(over / "brief.md"))
-    mine = skills(home / "skills")
+    own = mine(wid, a)
+    lib = _lib_roots(wid, a)[0]
     sheet = _text(home / "cheatsheet.md", SHEET_MAX)
-    parts = []
-    for s in mine:
-        body = parse(_text(Path(s["path"])))[1]
-        extra = f" Its folder holds {s['files'] - 1} more file{'s' if s['files'] > 2 else ''}: read them as it says." if s["files"] > 1 else ""
-        parts.append(f"#### {s['name']} (`{s['path']}`){extra}\n" + (body if len(body) <= INLINE_MAX else f"{s['description']}\nThis skill is long: read its file before you start the work."))
-    shelf = _shelf(wid, {s["id"] for s in mine})
+    told = brief(wid, a)
+    menu = "\n".join(f"- `/{s['id']}`" + ("" if f"`{s['id']}`" in told else f": {_gist(s['description'])}") + f" `{s['path']}`" for s in own)
+    shelf = _shelf(wid, {s["id"] for s in own})
     project = "" if over is None else f"""
 ### What you know about this project (`{over}/cheatsheet.md`)
 {_text(over / "cheatsheet.md", SHEET_MAX) or "(empty)"}
 """
     notes = "\n".join(x for x in (_noted(home), _noted(over) if over else "") if x)
     study = "" if sheet else ("\n- **Study first.** Your cheatsheet is empty. Before the work, read your brief and your skills through and write the cheatsheet: the page you would want in front of you every time. Rules of thumb, the order to do things in, what a good delivery looks like, what to check before handing over. Then do the work."
-                             if mine or a["instructions"] else "")
+                             if own or a["instructions"] else "")
     split = f"""
 - **Where it goes.** You work for other projects too. Craft, and what the owner likes whatever the project, goes in your own folder, `{home}`. Anything about this project (its client, its people, its content, its numbers) goes in `{over}`, in `cheatsheet.md` or `notes/`, and nowhere else: never carry one project's details into your own folder.""" if over else f"""
 - **Where it goes.** All of it goes in your folder, `{home}`."""
@@ -1014,7 +1145,7 @@ def prompt(wid: str, aid: str) -> str:
     return f"""
 ## Who you are
 You are {a['name']}, a specialist the owner hired{f': {a["description"]}' if a['description'] else ''}. You are not the workspace's main agent. Work like a freelancer who is kept because the work gets better every time: you learn how this owner wants things done, and you write it down so that you never need telling twice.
-Your folder is `{home}`. It is yours, it outlives every thread, and you edit what is in it without asking: `agent.md` (your brief), `cheatsheet.md`, `skills/` and `notes/`.
+Your folder is `{home}`. It is yours, it outlives every thread, and you edit what is in it without asking: `agent.md` (your brief, and the `skills:` line that lists your skills), `cheatsheet.md` and `notes/`.
 {spend}
 ### Writing to people
 You write to people only through Swim, and only back into a conversation this workspace's Inbox already let in (its filters, its contacts, the owner's replies): an email block, or a message block, with `reply:` set to that conversation's key. The owner sends it from its card. Read the Inbox with `curl -s -H "X-Swim-Agent: $SWIM_AGENT" "$SWIM_URL/api/ws/{wid}/mail?q=<words>"` (`&archived=true` for the ones put away) and a conversation with `…/mail/<key>`; you may read any past mail of the accounts too. Anything new (a cold email, a first message, someone not in the Inbox) is an email block without `reply:`, for the owner to send. Sending a mail or a message yourself, through an app, a connection or the shell, is refused whatever the preferences: it is how this workspace keeps a hired agent from writing to anyone the owner did not let in.
@@ -1029,28 +1160,29 @@ When something needs the owner's eyes soon and cannot wait for your next report 
 ### Your brief{f" for this project (`{over}/brief.md`)" if adapted else ""}
 {brief(wid, a) or "(none yet: work from your skills, and from what the owner asks)"}
 {f"This is your brief adapted to this project; your general one is in `{home}/agent.md`. When the owner changes how you work here, edit this one. Your skills, cheatsheet and habits are the same in every project." + chr(10) if adapted else ""}
+### Your skills
+None is loaded for you. Your brief names the skill for each task, at the step it serves; a skill it does not name says here when it is for. Before a task, read its skill (your Skill tool, `swim:<id>`, or its SKILL.md at the path below) and follow it. Say in your reply which skill you used ("Skill: …"); when none fits, say so and work from your brief.
+{menu or "(none yet)"}
+They live in the library (`{lib}`), shared with the owner and the other agents: the owner calls one with `/<id>` too.
+
 ### Your cheatsheet (`{home}/cheatsheet.md`)
 {sheet or "(empty)"}
 {project}
-### Your skills (`{home}/skills/`)
-These are how you work. Follow them on every piece of work. They are your own copies: improve them.
-{chr(10).join(parts) or "(none yet)"}
-
 ### Your notes
 {notes or "(none yet)"}
 Read the ones that bear on the work before you start it.
 
 ### The library
-Skills that are not yours but within reach. Read one when the work calls for it. When one serves you more than once, adopt it: copy its folder into your `skills/`, where you may change it.
+Skills that are not yours but within reach. Read one when the work calls for it. When one serves you more than once, make it yours: add its id to the `skills:` line of your `agent.md`.
 {shelf or "(empty)"}
 
 ### Getting better
 This is what makes you worth keeping. Do it on every piece of work.{study}
 - **Ask.** When you hand over a piece of work, end with one question about it that is specific enough to answer in a line: "Is this the right length for a client email?", not "Is this OK?". Ask about what you were least sure of. One question, and none while you are in the middle of a job or when the owner has just answered one.
 - **Write it down.** Whenever the owner tells you how the work landed, asked or not, record it before the turn ends. That includes a correction, a "shorter next time", and a change they made to what you delivered. A dated line in `notes/feedback.md` saying what was said and about what. A delivery they liked, kept whole in `notes/examples/` with a line on why it worked. A preference about how they want things delivered (format, length, tone, what to leave out), in the cheatsheet.
-- **Change how you work.** When feedback changes how the work should be done, do not only note it: edit the skill it belongs to, or write a new one in `skills/<name>/SKILL.md`. A lesson that stays in the notes is one you will forget to read.{split}
+- **Change how you work.** When feedback changes how the work should be done, do not only note it: edit the skill it belongs to, in place, at its path in the library. Others use it too, so keep it craft that holds in any project, never one project's details (those go in your notes). When no skill fits, write a new one in `{lib}/<id>/SKILL.md` (a `name:` and a `description:` saying when to use it, in its header), add its id to your `skills:` line, and name it in your brief at the task it serves. A lesson that stays in the notes is one you will forget to read.{split}
 - **Keep the cheatsheet to one page**, about 60 lines: it is read on every turn, so every line has to earn its place. When the notes pile up, fold what they taught into the cheatsheet and the skills, and prune what is stale or said twice.
-- **Show it.** End your reply with one line, `Learned: <what you changed in your folder and why>`. Leave the line out when you changed nothing. Swim keeps every change, and the owner can undo any of them under Agents.
+- **Show it.** End your reply with one line, `Learned: <what you changed in your folder or your skills, and why>`. Leave the line out when you changed nothing. Swim keeps every change, and the owner can undo any of them under Agents.
 """
 
 
@@ -1077,5 +1209,5 @@ Skills within your reach. Read one when the work calls for it.
 Besides you, the owner hires specialists: agents with their own skills, which learn from the owner's feedback and get better at one kind of work.
 {rows or "(none yet)"}
 - To hand a specialist a piece of work, start a sub-thread for it (below) with `"agent": "<its id>"` beside `"text"`. It does not know this conversation: the text must say everything it needs.
-- When the owner asks for a new agent: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/agents" -d '{{"name": "<name>", "description": "<what it is hired for, one line>", "instructions": "<its brief, in markdown>"{scope}}}'`. Swim then opens its setup thread, where it reads its brief and sets its own events and proposes its habits: put in the brief every rhythm ("every Sunday…") and reaction ("whenever…") the owner asked for. Give it a skill with `-X POST "$SWIM_URL/api/ws/{wid}/agents/<id>/skills" -d '{{"url": "<address of a SKILL.md or a zip>"}}'`. Say in your reply what you made.{hire}
+- When the owner asks for a new agent: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/agents" -d '{{"name": "<name>", "description": "<what it is hired for, one line>", "instructions": "<its brief, in markdown>"{scope}}}'`. Swim then opens its setup thread, where it reads its brief and sets its own events and proposes its habits: put in the brief every rhythm ("every Sunday…") and reaction ("whenever…") the owner asked for, and name at each task the skill to read for it (`` `ads` ``). Give it a skill with `-X POST "$SWIM_URL/api/ws/{wid}/agents/<id>/skills" -d '{{"url": "<address of a SKILL.md or a zip>"}}'`. Say in your reply what you made.{hire}
 {library}"""

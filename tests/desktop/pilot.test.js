@@ -42,6 +42,26 @@ test('a submit button that only moves the form on is clicked without asking; any
   assert.ok(touch.length === 3);
 });
 
+test('a button outside any form only shows something: clicked without asking, unless its label is final', () => {
+  const { FINAL, STEP, touch } = require('../../swim/page.js');
+  /* A <button> with no type attribute is "submit" to the DOM even with no form (a video page's Show transcript) */
+  const button = (label, more = {}) => ({ type: 'submit', tagName: 'BUTTON', form: null, disabled: false, innerText: label,
+    getAttribute: () => null, scrollIntoView() {}, click() { this.clicked = true; }, ...more });
+  const on = (el) => {
+    global.document = { querySelector: () => el };
+    try { return touch({ do: 'click', ref: 1 }, FINAL.source, STEP.source); } finally { delete global.document; }
+  };
+  for (const el of [button('Show transcript'), button('...more'), button('Open panel'), button('Comments', { type: 'image', tagName: 'INPUT' })]) {
+    assert.deepEqual(on(el), { ok: true }, el.innerText);
+    assert.ok(el.clicked, el.innerText);
+  }
+  /* a final word still asks, wherever the button is, and the answer says which rule held it */
+  const del = button('Delete video');
+  assert.deepEqual(on(del), { final: 'Click "Delete video"', why: 'its label says "Delete"' });
+  assert.ok(!del.clicked);
+  assert.deepEqual(on(button('OK', { form: {} })), { final: 'Click "OK"', why: 'it sends its form' });
+});
+
 test('open: only a web address, and the page comes back', async () => {
   const wc = pane([PAGE]);
   assert.match((await pilot.run({ do: 'open', url: 'file:///etc/passwd' }, wc)).error, /http/);
@@ -58,8 +78,8 @@ test('fill: done in the page, then the page as it stands', async () => {
 });
 
 test('a final click comes back not done, and nothing else is asked of the page', async () => {
-  const wc = pane([{ final: 'Click "Submit"' }]);
-  assert.deepEqual(await pilot.run({ do: 'click', ref: 3 }, wc), { final: 'Click "Submit"', url: 'https://portal.example/form' });
+  const wc = pane([{ final: 'Click "Submit"', why: 'its label says "Submit"' }]);
+  assert.deepEqual(await pilot.run({ do: 'click', ref: 3 }, wc), { final: 'Click "Submit"', why: 'its label says "Submit"', url: 'https://portal.example/form' });
   assert.equal(wc.asked.length, 1);
 });
 

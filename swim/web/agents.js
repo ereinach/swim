@@ -182,11 +182,11 @@ async function agentPage(aid) {
     <section class="stack"><h2>Scratchpad</h2>${a.scratchpad ? `<div class="hist" style="padding:0"><div class="body">${md(a.scratchpad)}</div></div>` : `<div class="note">Empty. ${esc(a.name)} writes what it notices here, and reads it on every turn.</div>`}</section>
     <section class="stack"><h2>Journal</h2>${a.journal ? `<details><summary class="note">${plural(a.journal.trim().split('\n').length, 'line')}, the last: ${esc(a.journal.trim().split('\n').pop().replace(/^- /, ''))}</summary><div class="hist" style="padding:0"><div class="body">${md(a.journal.trim().split('\n').reverse().join('\n'))}</div></div></details>` : `<div class="note">Empty. Swim writes a line here after each of its turns, so it knows what it already did.</div>`}</section>
     <section class="stack"><h2>Skills</h2>
-      <div>${a.skills.map((s) => `<div class="line"><button class="link on" data-note="skills/${esc(s.id)}/SKILL.md" style="text-align:left">${esc(s.name)}</button><span style="flex:3 1 0">${esc(s.description)}</span>
-        <span class="cond fix">${s.update ? '<span title="Changed in its repo, and you changed it here: nothing was overwritten">Update waiting · </span>' : ''}${s.source ? `<a href="${esc(s.source)}" target="_blank" rel="noopener" title="${esc(s.source)}">Source</a>` : ''}</span><button class="fix" data-drop="${esc(s.id)}" aria-label="Remove ${esc(s.name)}">Remove</button></div>`).join('')}</div>
+      <div>${a.skills.map((s) => `<div class="line"><button class="link on" data-skill="${esc(s.path)}" style="text-align:left">${esc(s.name)}</button><span style="flex:3 1 0">${esc(s.description)}</span>
+        <span class="cond fix">${s.update ? '<span title="Changed in its repo, and you changed it here: nothing was overwritten">Update waiting · </span>' : ''}${s.source ? `<a href="${esc(s.source)}" target="_blank" rel="noopener" title="${esc(s.source)}">Source</a>` : ''}</span><button class="fix" data-drop="${esc(s.id)}" aria-label="Take ${esc(s.name)} off ${esc(a.name)}'s skills" title="It stays in the library">Remove</button></div>`).join('')}</div>
       <form class="inline" id="addskill"><input class="field" id="skillurl" placeholder="Address of a SKILL.md, a GitHub folder or a zip" aria-label="Address of a skill" style="flex-grow:3"><button class="pill">Add</button>${filePick('skillfile', 'Upload', '.md,.zip')}
-        ${lib.length ? `<select class="field" id="adopt" aria-label="Adopt from the library" style="flex:0 1 220px"><option value="">From the library…</option>${lib.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>` : ''}</form>
-      <div class="note">${esc(a.name)} follows these on every piece of work. They are its own copies: it rewrites them as you give it feedback. It can also read the library and adopt from it.</div></section>
+        ${lib.length ? `<select class="field" id="adopt" aria-label="Add from the library" style="flex:0 1 220px"><option value="">Add from the library…</option>${lib.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>` : ''}</form>
+      <div class="note">${esc(a.name)} picks the one that matches each piece of work and follows it; you can call one too, with /its-id. They live in the library, shared with you and the other agents: ${esc(a.name)} improves them there as you give it feedback, and Undo below takes a change back. A skill added here goes to the library too.</div></section>
     <section class="stack"><h2>Notes</h2>
       ${a.notes.length ? `<div class="inline" style="gap:6px 18px">${noteLinks(a.notes.map((f) => ({ name: 'notes/' + f.name })))}</div>` : `<div class="note">None yet. It writes down your feedback, examples of work you liked, and how you want things delivered.</div>`}
       ${a.here ? `<h2 style="padding-top:8px">About ${esc(ws().name)}</h2>
@@ -195,9 +195,9 @@ async function agentPage(aid) {
         <div class="note">${esc(a.name)} works in every workspace. What it learns about this project stays in this project${a.here.cheatsheet || a.here.notes.length ? '' : ': nothing yet'}.</div>` : ''}
       <div id="shown"></div></section>
     <section class="stack"><h2>What it changed</h2>
-      <div>${a.history.map((h) => `<div class="line"><span class="cond fix" style="flex:0 0 110px">${when(h.at)}</span><span>${esc(h.what)}</span><span class="cond" title="${esc(h.files.join(', '))}">${esc(h.files.slice(0, 3).join(', '))}${h.files.length > 3 ? ` and ${h.files.length - 3} more` : ''}${h.where === 'here' ? ' (this project)' : ''}</span>
+      <div>${a.history.map((h) => `<div class="line"><span class="cond fix" style="flex:0 0 110px">${when(h.at)}</span><span>${esc(h.what)}</span><span class="cond" title="${esc(h.files.join(', '))}">${esc(h.files.slice(0, 3).join(', '))}${h.files.length > 3 ? ` and ${h.files.length - 3} more` : ''}${h.where === 'here' ? ' (this project)' : h.where.startsWith('skill:') ? ' (library)' : ''}</span>
         <button class="fix" data-undo="${h.id}" data-where="${h.where}">Undo</button></div>`).join('')}</div>
-      <div class="note">Every change to ${esc(a.name)}'s folder, by you or by itself. Undo takes one back.</div></section></div>`;
+      <div class="note">Every change to ${esc(a.name)}'s folder and its skills, by you, by itself or by another agent that shares a skill. Undo takes one back.</div></section></div>`;
   const again = () => agentPage(aid);
   $('#edit').onsubmit = (e) => {
     e.preventDefault();
@@ -216,21 +216,22 @@ async function agentPage(aid) {
     await api(`${path}/hire`, 'DELETE'); AG.list = null; go(`${base()}/admin/agents`);
   });
   $('#fire').onclick = () => guard(async () => {
-    if (!confirm(`Remove ${a.name}${a.scope === 'global' && wid !== 'zero' ? ' from every workspace' : ''}? Its skills and what it learned go with it.`)) return;
+    if (!confirm(`Remove ${a.name}${a.scope === 'global' && wid !== 'zero' ? ' from every workspace' : ''}? What it learned goes with it; its skills stay in the library.`)) return;
     await api(path, 'DELETE'); AG.list = null; go(`${base()}/admin/agents`);
   });
   $('#addskill').onsubmit = (e) => { e.preventDefault(); guard(async () => { await api(`${path}/skills`, 'POST', { url: $('#skillurl').value }); await again(); }); };
   onFile('skillfile', async (f) => { await sendFile(`${path}/skills/upload`, f); await again(); });
   if ($('#adopt')) $('#adopt').onchange = () => guard(async () => { if ($('#adopt').value) { await api(`${path}/skills`, 'POST', { adopt: $('#adopt').value }); await again(); } });
   $('#main').querySelectorAll('[data-drop]').forEach((b) => {
-    b.onclick = () => guard(async () => { if (confirm(`Remove the skill ${b.dataset.drop} from ${a.name}?`)) { await api(`${path}/skills/${b.dataset.drop}`, 'DELETE'); await again(); } });
+    b.onclick = () => guard(async () => { if (confirm(`Take ${b.dataset.drop} off ${a.name}'s skills? It stays in the library.`)) { await api(`${path}/skills/${b.dataset.drop}`, 'DELETE'); await again(); } });
   });
   $('#main').querySelectorAll('[data-undo]').forEach((b) => {
     b.onclick = () => guard(async () => { await api(`${path}/undo`, 'POST', { id: b.dataset.undo, where: b.dataset.where }); await again(); });
   });
-  $('#main').querySelectorAll('[data-note]').forEach((b) => {
+  $('#main').querySelectorAll('[data-note], [data-skill]').forEach((b) => {
     b.onclick = () => guard(async () => {
-      const f = await api(`${path}/file?name=${encodeURIComponent(b.dataset.note)}${b.dataset.here ? '&here=true' : ''}`);
+      const f = b.dataset.skill ? await api(`/ws/${wid}/skills/file?path=${encodeURIComponent(b.dataset.skill)}`)
+        : await api(`${path}/file?name=${encodeURIComponent(b.dataset.note)}${b.dataset.here ? '&here=true' : ''}`);
       $('#shown').innerHTML = `<div class="hist" style="padding:12px 0 0"><div class="top"><span class="on">${esc(f.name)}</span></div><div class="body">${md(f.text.replace(/^---\n[\s\S]*?\n---\n/, ''))}</div></div>`;
       $('#shown').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });

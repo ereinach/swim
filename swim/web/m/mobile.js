@@ -80,8 +80,8 @@ async function load(force = true) {
   return d;
 }
 const wsOf = (id) => (M.data?.workspaces || []).find((w) => w.id === id) || { id, num: '', name: id, colour: null };
-const needsYou = (t) => !!(t.approval || t.needs_you);
-const isActive = (t) => needsYou(t) || t.running || t.unread || t.focus || Date.now() - new Date(t.updated) < RECENT_MS;
+const waitsOnYou = (t) => !!(t.approval || t.needs_you);
+const isActive = (t) => waitsOnYou(t) || t.running || t.unread || t.focus || Date.now() - new Date(t.updated) < RECENT_MS;
 
 /* ---------------------------------------------------------------- router */
 function route() {
@@ -156,7 +156,7 @@ window.addEventListener('hashchange', () => guard(render));
 function mTabs() {
   const r = S.route || {}, cur = r.page === 'threads' ? (r.only || '') : r.page === 'new' ? '' : r.wid;
   const waiting = {};
-  for (const t of M.data?.threads || []) if (needsYou(t)) waiting[t.workspace] = (waiting[t.workspace] || 0) + 1;
+  for (const t of M.data?.threads || []) if (waitsOnYou(t)) waiting[t.workspace] = (waiting[t.workspace] || 0) + 1;
   const chips = (M.data?.workspaces || []).map((w) => { const on = cur === w.id, n = waiting[w.id] || 0;
     return `<a class="mw${on ? ' on' : ''}" style="--wc:${accent(w.colour)}" href="${w.id === 'zero' ? '#/' : '#/w/' + esc(w.id)}"${on ? ' aria-current="page"' : ''} aria-label="${esc(w.name)}${n ? `, ${n} waiting on you` : ''}"><span class="num">${esc(w.num)}</span>${on ? `<span class="nm">${esc(w.name)}</span>` : ''}${n ? `<b>${n}</b>` : ''}</a>`; }).join('');
   const all = r.page === 'threads' && !r.only;
@@ -322,9 +322,9 @@ function threadsDraw() {
   const r = S.route, every = M.data.threads.filter((t) => !r.only || t.workspace === r.only);
   let html;
   if (M.filter === 'all') { const hits = every.filter((t) => found(t, r.only)); html = tree(hits, M.find.q.trim() ? hits : every); }   /* a search shows only what matches */
-  else if (M.filter === 'you') html = tree(every.filter(needsYou), every);
+  else if (M.filter === 'you') html = tree(every.filter(waitsOnYou), every);
   else {   /* a family goes whole to the first section one of its members belongs to */
-    const [you, work, rest] = familySections(every, [needsYou, (t) => t.running && !needsYou(t), (t) => !needsYou(t) && !t.running && isActive(t)]);
+    const [you, work, rest] = familySections(every, [waitsOnYou, (t) => t.running && !waitsOnYou(t), (t) => !waitsOnYou(t) && !t.running && isActive(t)]);
     const part = (title, fams) => { const rs = fams.flatMap((f) => f.rows); return rs.length ? `<h2 class="msec">${title}<small>${rs.length}</small></h2>${rs.map(([t, d]) => row(t, d)).join('')}` : ''; };
     html = part('Needs you', you) + part('Working', work) + part('Recent', rest);
   }
@@ -381,7 +381,7 @@ document.addEventListener('click', (e) => {
    Nothing recent, nothing drawn: the box and the button are enough. What is typed or said here starts a chat with
    Zero; the last chat is the Zero tab (#/chat). */
 const HOME_MS = 3 * 3600 * 1000, HOME_MAX = 5;
-const homeThreads = () => (M.data?.threads || []).filter((t) => !bgQuiet(t)).filter((t) => needsYou(t) || t.running || Date.now() - new Date(t.updated) < HOME_MS)
+const homeThreads = () => (M.data?.threads || []).filter((t) => !bgQuiet(t)).filter((t) => waitsOnYou(t) || t.running || Date.now() - new Date(t.updated) < HOME_MS)
   .sort((a, b) => new Date(b.updated) - new Date(a.updated)).slice(0, HOME_MAX);
 function zeroHead(t) {
   head(t ? `<a class="icon" href="#/chats" aria-label="Chats with Zero">${M_ICON.chats}</a>` : '',

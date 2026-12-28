@@ -17,13 +17,14 @@ function skillsCatalog(library) {
   const mine = $('#cattab'), words = SKC.q.toLowerCase().split(/\s+/).filter(Boolean);
   const tagsOf = (s) => (s.tags && s.tags.length ? s.tags : [UNTAGGED]);
   const shown = library.filter((s) => (!SKC.tag || tagsOf(s).includes(SKC.tag))
-    && words.every((w) => `${s.name} ${s.description} ${s.tags.join(' ')}`.toLowerCase().includes(w)));
+    && words.every((w) => `${s.name} ${s.description} ${s.tags.join(' ')} ${(s.agents || []).join(' ')}`.toLowerCase().includes(w)));
   const count = {};
   library.forEach((s) => tagsOf(s).forEach((t) => { count[t] = (count[t] || 0) + 1; }));
   const groups = {};
   shown.forEach((s) => { const t = SKC.tag || tagsOf(s)[0]; (groups[t] = groups[t] || []).push(s); });
   const line = (s) => `<div class="line"><span class="on">${esc(s.name)}</span><span style="flex:3 1 0">${esc(s.description)}</span>
       <span class="tg">${s.tags.map((t) => '#' + esc(t)).join(' ')}</span>
+      ${s.agents && s.agents.length ? `<span class="cond" title="The agents that have it among their skills">used by ${esc(s.agents.join(', '))}</span>` : ''}
       <span class="cond fix">${wid === 'zero' ? '' : SCOPE[s.scope]}</span><button class="fix" data-tags="${esc(s.id)}" data-scope="${s.scope}" data-cur="${esc(s.tags.join(', '))}">Tags</button>
       <button class="fix" data-unshelve="${esc(s.id)}" data-scope="${s.scope}" aria-label="Remove ${esc(s.name)} from the library">Remove</button></div>`;
   mine.innerHTML = `<input class="field" id="catq" placeholder="Search the library" aria-label="Search the library" value="${esc(SKC.q)}" style="margin-top:10px;width:100%">
@@ -32,7 +33,7 @@ function skillsCatalog(library) {
     ${Object.keys(groups).sort((a, b) => (a === UNTAGGED) - (b === UNTAGGED) || a.localeCompare(b)).map((t) => `<h3>${esc(t)}</h3>${groups[t].map(line).join('')}`).join('')
       || '<div class="note">No skill here matches.</div>'}
     <form class="inline" id="shelve" style="padding-top:12px"><input class="field" id="shelfurl" placeholder="Address of a SKILL.md, a GitHub folder or a zip" aria-label="Address of a skill" style="flex-grow:3">${scopeSelect('shelfscope', 'global')}<button class="pill">Add</button>${filePick('shelffile', 'Upload', '.md,.zip')}</form>
-    <div class="note">Skills every agent here can read when the work calls for one. A specialist can adopt one into its own skills, and then shape it to you. Tags group them: a skill brings its own, you add yours. Find skills to install in the Find tab.</div>`;
+    <div class="note">Skills every agent here can read when the work calls for one. A specialist takes the ones it uses among its skills, and improves them here as you give it feedback: one copy, shared by all. Tags group them: a skill brings its own, you add yours. Find skills to install in the Find tab.</div>`;
   const q = $('#catq');
   q.oninput = () => { SKC.q = q.value; const at = q.selectionStart; skillsCatalog(library); const n = $('#catq'); n.focus(); n.setSelectionRange(at, at); };
   mine.querySelectorAll('[data-tag]').forEach((b) => { b.onclick = () => { SKC.tag = b.dataset.tag; skillsCatalog(library); }; });
@@ -47,7 +48,7 @@ function skillsCatalog(library) {
   });
   mine.querySelectorAll('[data-unshelve]').forEach((b) => {
     b.onclick = () => guard(async () => {
-      if (!confirm(`Remove ${b.dataset.unshelve} from the library? Agents that adopted it keep their own copy.`)) return;
+      if (!confirm(`Remove ${b.dataset.unshelve} from the library? Agents that use it lose it too.`)) return;
       await api(`/ws/${wid}/skills/${b.dataset.unshelve}?scope=${b.dataset.scope}`, 'DELETE'); await again();
     });
   });

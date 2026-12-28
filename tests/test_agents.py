@@ -71,14 +71,17 @@ def test_skills_are_added_listed_adopted_and_removed(lambi, monkeypatch):
     z = _zip({"deck/SKILL.md": "# Decks\nOne idea per slide.\n", "deck/examples/good.md": "x", "__MACOSX/deck/._x": "junk"})
     s = agents.put_skill(lambi, "", "deck.zip", z, scope="global")  # into the library
     assert (s["id"], s["files"], s["description"]) == ("deck", 2, "Decks")
-    assert [(x["id"], x["scope"]) for x in agents.library(lambi)] == [("deck", "global")]
-    agents.adopt(lambi, "writer", "deck")
-    mine = store.state_dir(lambi) / "agents" / "writer" / "skills"
-    assert (mine / "deck" / "examples" / "good.md").read_text() == "x"
+    # an agent's skill goes to the library (this workspace's, for a workspace agent), and on its list
+    assert [(x["id"], x["scope"]) for x in agents.library(lambi)] == [("cold-email", "workspace"), ("deck", "global")]
+    assert not (store.state_dir(lambi) / "agents" / "writer" / "skills").exists()
+    assert "skills: cold-email" in (store.state_dir(lambi) / "agents" / "writer" / "agent.md").read_text()
+    agents.adopt(lambi, "writer", "deck")  # put on its list: no copy
+    assert [x["id"] for x in agents.view(lambi, "writer")["skills"]] == ["cold-email", "deck"]
     with pytest.raises(ValueError):
         agents.adopt(lambi, "writer", "deck")
-    agents.remove_skill(lambi, "writer", "cold-email")
+    agents.remove_skill(lambi, "writer", "cold-email")  # off its list, still in the library
     assert [x["id"] for x in agents.view(lambi, "writer")["skills"]] == ["deck"]
+    assert "cold-email" in {x["id"] for x in agents.library(lambi)}
     with pytest.raises(ValueError):
         agents.put_skill(lambi, "writer", "evil.zip", _zip({"SKILL.md": "x", "../../doctrine.md": "pwned"}))
     with pytest.raises(ValueError):
@@ -87,6 +90,44 @@ def test_skills_are_added_listed_adopted_and_removed(lambi, monkeypatch):
     monkeypatch.setattr(agents, "fetch", lambda url: ("cold-email.md", SKILL.encode()))
     s = agents.put_skill(lambi, "writer", url="https://example.com/cold-email/SKILL.md")
     assert s["source"] == "https://example.com/cold-email/SKILL.md"
+
+
+def test_skills_an_agent_kept_in_its_folder_move_into_the_library(lambi):
+    """Before the library held them all, an agent kept copies in its own `skills/`: they move there once, on its list."""
+    agents.create(lambi, "Writer", scope="global")
+    agents.create(lambi, "Editor")
+    agents.put_skill(lambi, "", "deck.md", b"# Decks\n", scope="global")
+    zero, here = store.state_dir("zero"), store.state_dir(lambi)
+    for folder, sid, text in [(zero / "agents" / "writer", "deck", "# Decks\n"), (zero / "agents" / "writer", "cold-email", SKILL),
+                              (here / "agents" / "editor", "deck", "# Other decks\n")]:
+        (folder / "skills" / sid).mkdir(parents=True)
+        (folder / "skills" / sid / "SKILL.md").write_text(text)
+    assert set(agents.migrate()) == {"writer", "editor"}
+    assert agents.migrate() == []  # once
+    assert [s["id"] for s in agents.view(lambi, "writer")["skills"]] == ["cold-email", "deck"]  # the same deck: kept once
+    assert (zero / "skills" / "cold-email" / "SKILL.md").read_text() == SKILL
+    ed = agents.view(lambi, "editor")["skills"]  # another deck of that id, in its own library: there is none yet, so it keeps the name
+    assert [(s["id"], s["scope"]) for s in ed] == [("deck", "workspace")]
+    assert not (zero / "agents" / "writer" / "skills").exists() and not (here / "agents" / "editor" / "skills").exists()
+    (here / "agents" / "editor" / "skills" / "deck").mkdir(parents=True)  # again, now that its library holds one that differs
+    (here / "agents" / "editor" / "skills" / "deck" / "SKILL.md").write_text("# Third decks\n")
+    agents.migrate()
+    assert [s["id"] for s in agents.view(lambi, "editor")["skills"]] == ["deck", "editor-deck"]
+    assert "name: editor-deck" in (here / "skills" / "editor-deck" / "SKILL.md").read_text()
+
+
+def test_an_agent_improves_its_skill_in_the_library_and_can_undo_it(lambi):
+    agents.create(lambi, "Writer", scope="global")
+    agents.put_skill(lambi, "writer", "cold-email.md", SKILL.encode())
+    lib = store.state_dir("zero") / "skills" / "cold-email" / "SKILL.md"
+    assert lib.parent.parent in agents.folders(lambi, "writer")  # within its reach to write
+    before = agents.mark(lambi, "writer")
+    lib.write_text(SKILL + "\nNever open with the weather.\n")
+    assert agents.learned(lambi, "writer", before, "An email") == ["library: skills/cold-email/SKILL.md"]
+    change = next(h for h in agents.history(lambi, "writer") if h["what"].startswith("Writer learned"))
+    assert (change["where"], change["files"]) == ("skill:cold-email", ["skills/cold-email/SKILL.md"])
+    agents.undo(lambi, "writer", change["id"], change["where"])
+    assert lib.read_text() == SKILL
 
 
 def test_github_pages_are_fetched_as_plain_files():
@@ -129,7 +170,12 @@ def test_a_specialist_is_told_who_it_is_and_main_who_they_are(lambi):
     t = store.create_thread(lambi, "An email to Acme", agent_id="writer")
     told = agent.system_prompt(ws, 4747, t)
     assert told.startswith('You are Writer, a specialist agent working in the "Lambi" workspace')
-    assert "Write like a person." in told and "Keep it under 90 words." in told  # its brief, and its skill in full
+    assert "Write like a person." in told and "Keep it under 90 words." not in told  # its brief, and its skills as a menu
+    lib = store.state_dir("zero") / "skills" / "cold-email" / "SKILL.md"  # a general agent's skill goes to Zero's library
+    assert f"- `/cold-email`: Write a first email to a stranger `{lib}`" in told  # not named in its brief: when it is for
+    assert "None is loaded for you. Your brief names the skill for each task" in told
+    assert agents.called(lambi, "/cold-email")[0]["path"] == str(lib)  # the owner calls it here, ticked or not
+    assert (agents.plugin(lambi) / "skills" / "cold-email" / "SKILL.md").is_file()
     assert "Your cheatsheet is empty" in told and "Learned: <" in told
     assert f"{store.state_dir(lambi)}/agents/writer`, in `cheatsheet.md` or `notes/`" in told  # project detail stays in the project
     assert "deck: Decks" in told and "Cold email: Write a first" not in told  # the library lists what is not its own
@@ -185,7 +231,7 @@ def test_agents_api(lambi):
         assert client.post(f"/api/ws/{lambi}/agents/scout/skills", json={"adopt": "deck"}, headers=H).json()["id"] == "deck"
         got = client.get(f"/api/ws/{lambi}/agents").json()
         assert [x["skills"] for x in got["agents"]] == [2] and [x["id"] for x in got["library"]] == ["deck"]
-        assert client.get(f"/api/ws/{lambi}/agents/scout/file", params={"name": "skills/deck/SKILL.md"}).json()["text"] == "# Decks"
+        assert [(x["id"], x["agents"]) for x in got["library"]] == [("deck", ["Scout"])]  # used by
         assert client.get(f"/api/ws/{lambi}/agents/scout/file", params={"name": "../../workspace.json"}).status_code == 404
         a = client.patch(f"/api/ws/{lambi}/agents/scout", json={"instructions": "Look in Lyon first.", "model": "claude-sonnet-5-5"}, headers=H).json()
         assert (a["instructions"], a["model"], a["description"]) == ("Look in Lyon first.", "claude-sonnet-5-5", "Finds leads")

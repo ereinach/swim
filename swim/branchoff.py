@@ -27,8 +27,11 @@ def _step():
         """Compact a conversation between the owner and their agent into the brief a new agent reads before it
         takes over. It must be able to carry on as if it had been there: what the work is, what was decided and
         why, what was done (the files and the places), where it stands, what is open or was promised, and what the
-        owner prefers or refused. Keep names, paths, commands, numbers and errors exact. Drop greetings, what was
-        tried and dropped (unless it explains a decision), and anything said twice. Plain markdown, short lines."""
+        owner prefers or refused. Keep names, paths, commands, numbers and errors exact. End with "Ruled out" when
+        there is something to say there: each cause or approach that was checked and found wrong, one line each
+        with what showed it, so the new agent does not start there again; only what the conversation's own
+        evidence settled. Drop greetings, the account of the attempts themselves, and anything said twice.
+        Plain markdown, short lines."""
         thread: str = dspy.InputField(desc="the conversation: its messages in order, then its plan and the state of its branch")
         brief: str = dspy.OutputField(desc="the brief, in markdown")
 

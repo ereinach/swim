@@ -646,7 +646,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   terminals, and what Zero keeps (started threads, people, interactions, screen time, guardian). Waits while a thread runs.
   Anything new that stores a workspace id must be added there.
 - `swim/history.py`: history, a workspace's changelog. Archiving a thread writes its entry,
-  `.swim/history/<thread id>.md`: what the thread decided and did, compressed by one step in the background.
+  `.swim/history/<thread id>.md`: what the thread decided and did, and what it ruled out (a cause or an approach checked and
+  found wrong, with what showed it: a later thread does not start there again; in a carried brief too, branchoff.py), compressed by one step in the background.
   A routine then compacts each past day, week, month and year into a few lines, in `.swim/history/digests/`.
 - `swim/tidy.py`: each night (4:00, or on waking after it), one step reads every thread at rest whose last word is the
   agent's and says whether it looks finished; if so it gets `suggest_archive`, as when the agent ends with an archive
@@ -750,9 +751,18 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   owner's, in `.tags.json`, `agents.set_tags`) and a Find tab that searches GitHub repos (`REPOS`, and the owner's in Zero's
   `skillrepos.json`) for any folder holding a SKILL.md, and installs one into the library. Standard library only.
 - `swim/agents.py`: the specialists the owner hires beside Main. An agent is a folder that grows (brief,
-  its own skills, a cheatsheet it writes, notes on feedback), general in Zero's `.swim/agents/` or in one
+  a cheatsheet it writes, notes on feedback), general in Zero's `.swim/agents/` or in one
   workspace's; the skills library; import from Claude Code, a file or a URL; what an agent changed in its
-  folder each turn, and undo. Standard library only.
+  folder and its skills each turn, and undo. Standard library only.
+  Every skill lives in a library: an agent's own are the ids on the `skills:` line of its `agent.md` (`mine`), found in
+  Zero's library for a general agent, its workspace's then Zero's for a workspace agent (`_lib_roots`), ticks aside. Its
+  prompt shows them as a menu to pick from before any work (never pasted in full); they reach the plugin, `/id` and
+  `used` with the library (`reach`). It improves one in place, in the library, which every agent using it shares: the
+  skill's folder is one of its `_places`, so `learned`, `history` and `undo` follow it. Adding a skill to an agent puts it
+  in the library and on its list; Remove takes it off the list only; `adopt` puts a library skill on it (copied into
+  Zero's first for a general agent). A `skills/` folder an agent still holds (from before, a bundled or imported agent)
+  is moved into its library once (`absorb`: the same skill kept once, another of that id named `<aid>-<id>`; `migrate`
+  at start). The Library tab says which agents use each (`users`).
   A workspace gets the general agents and skills it ticks in its Preferences (`general`), and People once ticked (`people`):
   all off until ticked. Zero has them all. The Agents page lists Zero's agents not hired yet: Hire ticks one; Hire and adapt
   also opens a thread where it rewrites its brief for the project (`brief.md` in its folder there, read instead of its own).

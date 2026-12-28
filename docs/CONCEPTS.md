@@ -95,8 +95,8 @@ Code: `swim/store.py`, `swim/agent.py`, `swim/branchoff.py`.
 **An AI agent, run on your own subscription.** Claude Code or Codex, running headless, picked per workspace (its
 **runner**); the agent is one piece, so another can take its place. Codex is newer: Claude Code's own extras (writing a
 reply again, compacting in place, a sub-thread copying the conversation, Swim's approvals) are not there on it. Each workspace has a **Main** agent, named after it
-(Kestrel's is Kestrely). You can also hire **specialists**: an agent is a folder that grows (a brief, its own
-skills, a cheatsheet it writes for itself, notes on your feedback), so it gets better at one kind of work the way a
+(Kestrel's is Kestrely). You can also hire **specialists**: an agent is a folder that grows (a brief, the
+skills it uses, a cheatsheet it writes for itself, notes on your feedback), so it gets better at one kind of work the way a
 freelancer does. A specialist can be general (hired in any workspace, keeping what it learns about a project in that
 project) or belong to one workspace. Swim comes with six, in Zero, ready to hire: an SDR, a demand-generation
 specialist (Demand Jenny), an asset producer, an accountant, a project manager and a defensive security specialist
@@ -106,7 +106,11 @@ itself, whatever the sliders say. Specialists share your subscription: a share o
 (Settings → Agents, 30 % by default), and while only that is left, the turns you did not ask for wait and start by
 themselves later. Each one's page shows what it spent this week and the cards it left for you to send.
 
-Agents keep working when you close the window or restart Swim. A **skills library** is in every agent's reach. Swim also comes with skills of its own that every agent
+Agents keep working when you close the window or restart Swim. A **skills library** is in every agent's reach, and it
+is the one place skills live: a specialist holds a list of the library's skills that are its own, shown first on every
+turn as a menu it picks from before any piece of work (you call one with `/its-id` too), and it improves them where
+they are, so the library is shaped by your feedback to every agent that uses it (each change kept, and undone from the
+agent's page; the Library tab says which agents use each skill). Swim also comes with skills of its own that every agent
 has in every workspace, ticked nowhere: how to draw a surface, and Avalanche, the open-source runtime an agent builds a
 **workflow** with when you want one (a process that runs the same way each time: fixed steps, checks, approvals).
 A project's own skills, kept where every coding agent looks (`.agents/skills/`), reach its agents too, whatever they run on.
@@ -127,6 +131,7 @@ fetched a thread opens in Kestrel, its agent reads the conversation and your cal
 event beside it. Your Mac says "Reply ready for Jane"; you open it, change a word, send.*
 
 Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`, `swim/h2h.py`.
+
 
 ## Blocks
 
@@ -204,7 +209,8 @@ Code: `swim/sources.py`, `swim/links.py`, `swim/bookmarks.py`, `swim/routes/know
 
 ## History
 
-**The project's changelog, written for you.** Archiving a thread writes one entry: what it decided and what it did.
+**The project's changelog, written for you.** Archiving a thread writes one entry: what it decided, what it did, and what it
+ruled out (a cause or an approach it checked and found wrong, so a later thread does not start there again).
 Past days, weeks, months and years are compacted into digests of a few lines. You read it as an overview; agents read
 it when a past decision matters.
 

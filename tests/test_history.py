@@ -41,6 +41,12 @@ Sign-ups go to a CSV for now.
 Built `index.html` with the pitch and the form.
 </item>
 </done>
+
+<ruled_out>
+<item>
+Not the form's script: sign-ups fail with it off too.
+</item>
+</ruled_out>
 """
 
 
@@ -104,6 +110,7 @@ def test_archiving_a_thread_writes_its_history(home, claude):
     text = file.read_text()
     assert text.startswith(f"# Build the landing page\n\n") and f"· thread `{t['id']}` · 2 messages\n\n" in text
     assert "Built the landing page and merged it.\n\n## Decisions\n- Plain HTML, no framework: the page is one screen.\n- Sign-ups go to a CSV for now.\n\n## Done\n- Built `index.html`" in text
+    assert text.endswith("## Ruled out\n- Not the form's script: sign-ups fail with it off too.\n")  # so a later thread does not start there
     sent = _calls(claude)
     assert len(sent) == 1 and "One page, the pitch, a sign-up form." in sent[0]["stdin"] and "[Main, " in sent[0]["stdin"]
     assert sent[0]["args"][sent[0]["args"].index("--tools") + 1] == ""  # a model call, not an agent

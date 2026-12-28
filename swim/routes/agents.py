@@ -44,7 +44,7 @@ class AgentImport(BaseModel):
 
 class SkillAdd(BaseModel):
     url: str = ""  # the address of a SKILL.md or of a zip of the skill's folder
-    adopt: str = ""  # or the id of a skill of the library, copied into the agent's own
+    adopt: str = ""  # or the id of a skill of the library, put on the agent's list
     scope: str = "workspace"  # for the library: this workspace's, or "global"
     tags: list[str] = []  # the owner's tags for a skill added to the library
 
@@ -72,7 +72,8 @@ async def _sent(request: Request) -> bytes:
 
 @router.get("/api/ws/{wid}/agents")
 def list_agents(wid: str):
-    return {"agents": agents.listing(wid), "library": agents.library(wid), "importable": agents.importable(wid),
+    used = agents.users(wid)
+    return {"agents": agents.listing(wid), "library": [{**s, "agents": used.get(s["path"], [])} for s in agents.library(wid)], "importable": agents.importable(wid),
             "hireable": agents.hireable(wid)}
 
 

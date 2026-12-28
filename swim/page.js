@@ -65,7 +65,7 @@ function look() {
     frames: document.querySelectorAll('iframe').length };
 }
 
-/* In the page: do one thing to the part with that ref. Answers { ok }, { error } or { final: what it is }, not done. */
+/* In the page: do one thing to the part with that ref. Answers { ok }, { error } or { final: what it is, why: the rule that held it }, not done. */
 function touch(cmd, finalSource, stepSource) {
   const FINAL = new RegExp(finalSource, 'i');   /* given as text: in the page there is only this function */
   const STEP = stepSource ? new RegExp(stepSource, 'i') : null;
@@ -81,9 +81,13 @@ function touch(cmd, finalSource, stepSource) {
   };
   el.scrollIntoView({ block: 'center' });
   if (cmd.do === 'click') {
-    const submits = el.type === 'submit' || el.type === 'image' || (el.tagName === 'BUTTON' && el.type !== 'button' && el.form);
+    /* It sends a form only when it has one: a <button> with no type is "submit" to the DOM even outside any form, where a
+       click sends nothing (a page's Show more, Show transcript, a tab). */
+    const submits = !!el.form && (el.type === 'submit' || el.type === 'image');
     const step = submits && STEP && label && STEP.test(label);   /* Next, Continue, Search: the form is not sent for good */
-    if (!cmd.sure && (FINAL.test(label) || (submits && !step))) return { final: `Click "${label || 'a button that sends its form'}"` };
+    const word = label.match(FINAL);
+    const why = word ? `its label says "${word[0].trim()}"` : submits && !step ? 'it sends its form' : '';
+    if (!cmd.sure && why) return { final: `Click "${label || 'a button that sends its form'}"`, why };
     el.click();
     return { ok: true };
   }

@@ -2489,3 +2489,10 @@ def test_a_thread_of_zeros_leaves_the_other_workspaces_kept(home):
     assert pulse.mark(ws["id"]) != before
     heads = store.thread_heads("zero", shared=True)
     assert store.thread_heads("zero")[0] is not heads[0]
+
+
+def test_a_turn_taken_up_again_checks_before_redoing_what_left_the_computer():
+    """Cut short, a turn may have acted without hearing the answer: both messages say to look before doing it again."""
+    for text in (agent.CARRY_ON, agent.RETRY):
+        assert "Carry on where you stopped." in text and agent.RECONCILE in text
+    assert "look at what is there now" in agent.RECONCILE

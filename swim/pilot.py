@@ -256,9 +256,10 @@ def act(wid: str, command: dict, tid: str = "") -> dict:
 def _act(wid: str, command: dict, tid: str) -> dict:
     got = ask(wid, command, tid=tid)
     if got.get("final") and tid:
-        why = _approved(wid, tid, f"{got['final']}\non {got.get('url', '')}")
+        held = got["final"] + (f", held because {got['why']}" if got.get("why") else "")
+        why = _approved(wid, tid, f"{held}\non {got.get('url', '')}")
         if why:
-            return {"error": why, "refused": True}
+            return {"error": why, "refused": True, "held": held}
     if got.get("final"):
         got = ask(wid, {**command, "sure": True}, tid=tid)
     _note(wid, "agent" if tid else "you", command, got)
@@ -293,7 +294,7 @@ You can act in this workspace's browser, the one the owner sees in the projector
 - One thing at a time: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/browser" -d '{{"do": "open", "url": "https://…"}}'`. Also `{{"do": "read"}}`, `{{"do": "click", "ref": 12}}`, `{{"do": "fill", "ref": 7, "text": "1250.00"}}`, `{{"do": "select", "ref": 9, "value": "<an option>"}}`, `{{"do": "check", "ref": 4, "on": true}}`, `{{"do": "press", "key": "Tab"}}`, `{{"do": "back"}}`, `{{"do": "shot"}}` (a picture of the page, saved to the path it gives: read it when the text is not enough).
 - Each answer is the page as it then stands: `url`, `title`, `text`, and `parts`, its links, buttons and fields, each with the `ref` to name it by, and `errors`, what its console reported as errors since it loaded, when any. Refs change with the page: use the ones of the last answer.
 {CONSOLE}{_profiles(wid)}- The owner signs in themselves: when a page asks for a password or a code, say so and wait for them. You cannot type in a password field. In the server's browser (`signin` in the answer), stop there: the owner signs in again on their computer, or shares the site with the lock in the browser's bar when they never did.
-- Fill forms and move them on (Next, Continue, Search) without asking. A click that looks final (Submit, Pay, Send, Delete, Enter outside a search field) waits for the owner's answer in this thread; your call holds until then. Before it, show them exactly what will be sent (a confirm block with each figure). Refused, do not get it done another way.
+- Fill forms and move them on (Next, Continue, Search) without asking. A click that looks final (Submit, Pay, Send, Delete, Enter outside a search field) waits for the owner's answer in this thread; your call holds until then, and a refusal says which click was held and why (`held`). A button outside any form (Show more, Show transcript, a tab) is clicked at once. Before it, show them exactly what will be sent (a confirm block with each figure). Refused, do not get it done another way.
 - In the desktop app your thread has its own page, the first tab of its projector: no other thread changes it, and it stays as you left it between turns. The sign-ins are the workspace's, shared by all its threads. The server's own browser is one for the workspace, one thread at a time: when another thread is using it, your call waits up to a minute, then answers 409 with which thread holds it: tell the owner and stop, never work around it.
 - After every fill, read the value back from the answer. On a page that does not look as expected, stop and say what you see rather than guess.
 """

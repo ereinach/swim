@@ -1492,7 +1492,12 @@ def _auth_failed(wid: str, tid: str, detail: str, sent: list[int], prev_session:
 # carries on by itself once the limit has reset. In the desktop app the owner may also have the computer
 # kept awake until then (desktop/main.js asks `waiting(awake=True)`).
 LIMIT_MARGIN = 60  # seconds after the announced reset before trying again
-CARRY_ON = "(From Swim: the session limit has reset. Carry on where you stopped.)"
+# A turn cut short may have acted without hearing the answer: a retry made blind does it twice (a second comment, pull
+# request or ad). So the agent is told to look at what is there first, and go on from what it finds.
+RECONCILE = ("Your last turn was cut short: something you did outside this computer (a comment, a pull request, a "
+             "message, an ad, a deploy, a record in a service) may have gone through without you seeing its answer. "
+             "Before you do any such thing again, look at what is there now, and go on from what you find.")
+CARRY_ON = f"(From Swim: the session limit has reset. Carry on where you stopped. {RECONCILE})"
 
 
 def _limited(wid: str, tid: str, text: str, resets: int | None, **finish) -> dict:
@@ -1534,7 +1539,7 @@ def carry_on(wid: str, tid: str, port: int) -> dict:
 RETRY_MAX, RETRY_WAIT = 3, 60  # tries by itself; seconds before the first, tripled each time
 TRANSIENT_RE = re.compile(r"overloaded|timed? ?out|ECONNRESET|ETIMEDOUT|socket hang up|network|fetch failed|"
                           r"Internal server error|Service Unavailable|Bad Gateway", re.I)
-RETRY = "(From Swim: your last turn stopped on an error, shown in the thread. Carry on where you stopped.)"
+RETRY = f"(From Swim: your last turn stopped on an error, shown in the thread. Carry on where you stopped. {RECONCILE})"
 
 
 def transient(text: str, status: int | None = None) -> bool:

@@ -133,8 +133,10 @@ def _step():
         a changelog does: "Added table support to the markdown renderer.", never "The thread added…"
         or "The user asked…". Start with a verb in the past tense. Never mention the thread, the
         conversation, the user, the owner, the agent or who asked for what. Keep only what lasts:
-        what was decided and what was actually done. Plain words and short lines. No praise, nothing
-        that was only discussed, or tried and dropped."""
+        what was decided, what was actually done, and what was ruled out: a cause or an approach that
+        was looked into and found wrong, so that whoever takes up the same subject later does not start
+        there again. Plain words and short lines. No praise, nothing that was only discussed, and no
+        account of the attempts themselves."""
         thread: str = dspy.InputField(desc="the thread: its messages in order, then its plan and the state of its branch")
         summary: str = dspy.OutputField(desc="one or two sentences: what changed, starting with a past-tense verb (Added, Fixed, "
                                                    "Reworked, Removed); then what is left open, if anything (not merged, not built). "
@@ -142,14 +144,17 @@ def _step():
         decisions: list[str] = dspy.OutputField(desc="each decision made, with its reason when one was given; none when nothing was decided")
         done: list[str] = dspy.OutputField(desc="each thing done, in the past tense, naming the file or the place when it helps; "
                                                 "what was left unfinished comes last, said as such")
+        ruled_out: list[str] = dspy.OutputField(desc="each cause or approach that was checked and found wrong, with what showed it: "
+                                                     "\"Not the cache: the bug stays with it off.\" Only what the thread's own evidence "
+                                                     "settled, never a guess nor an idea nobody tried; none for most threads")
 
     return ThreadToHistory
 
 
 def compress(ws: dict, discussion: str) -> dict:
-    """One model call: the thread's summary, its decisions and what was done."""
+    """One model call: the thread's summary, its decisions, what was done and what was ruled out."""
     got = steps.run(_step(), ws, thread=discussion)
-    return {"summary": got.summary, "decisions": got.decisions, "done": got.done}
+    return {"summary": got.summary, "decisions": got.decisions, "done": got.done, "ruled_out": got.ruled_out}
 
 
 def write(wid: str, tid: str) -> dict:
@@ -158,7 +163,7 @@ def write(wid: str, tid: str) -> dict:
     got = compress(store.workspace(wid), _discussion(wid, t))
     lines = [f"# {t['title']}", "", f"{store.now()} · thread `{tid}` · {len(t['messages'])} messages",
              "", " ".join(str(got["summary"]).split())]
-    for head, items in (("Decisions", got["decisions"]), ("Done", got["done"])):
+    for head, items in (("Decisions", got["decisions"]), ("Done", got["done"]), ("Ruled out", got.get("ruled_out"))):
         items = [" ".join(str(i).split()) for i in items or [] if str(i).strip()]
         if items:
             lines += ["", f"## {head}", *(f"- {i}" for i in items)]

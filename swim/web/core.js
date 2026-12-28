@@ -253,7 +253,14 @@ const seated = () => S.workspaces.find((w) => w.id === seatId());
 const home = () => `#/w/${seatId()}`;
 /* The address of a thread of a list: one kept in a project and listed in Zero opens from Zero. */
 const threadAt = (t) => (t.across ? acrossHash({ workspace: t.across.workspace, id: t.id }) : `${home()}/t/${t.id}`);
-function grow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, window.innerHeight * 0.4) + 'px'; }
+/* A box grows with its text up to 40% of the window, and scrolls only past that: a scrollbar while it still grows
+   would only be a pixel's rounding (a line of 22.5px measured as 22). */
+function grow(el) {
+  el.style.height = 'auto';
+  const max = window.innerHeight * 0.4;
+  el.style.height = Math.min(el.scrollHeight, max) + 'px';
+  el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+}
 function onEnter(el, fn) {
   el.addEventListener('input', () => grow(el));
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); fn(e); } });
