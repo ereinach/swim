@@ -126,6 +126,27 @@ def test_ad_platforms_are_in_the_catalog_and_spending_is_asked():
         assert gate.critical(tool, {}) == "", tool
 
 
+def test_an_ad_platforms_api_from_the_shell_is_ad_money_too():
+    def bash(cmd):
+        return gate.critical("Bash", {"command": cmd})
+    g = "https://graph.facebook.com/v21.0"
+    for cmd in (f"curl -X POST {g}/act_1/campaigns -d name=x -d status=ACTIVE",
+                f"curl {g}/23851 -F daily_budget=5000 -H \"Authorization: Bearer $META_ADS_ACCESS_TOKEN\"",
+                f"curl -s {g}/act_1/insights > /tmp/a.json && curl --request POST {g}/23851 --data status=ACTIVE",
+                f"python3 -c \"import requests; requests.post('{g}/23851', data={{'status': 'ACTIVE'}})\"",
+                f"python3 - <<'PY'\nimport urllib.request\nurllib.request.urlopen('{g}/23851', data=b'status=ACTIVE')\nPY",
+                f"http POST graph.facebook.com/v21.0/23851 status=ACTIVE",
+                "curl -X POST https://googleads.googleapis.com/v18/customers/1/campaignBudgets:mutate -d @b.json"):
+        assert "ad money" in bash(cmd), cmd
+    for cmd in (f"curl -s -H \"Authorization: Bearer $META_ADS_ACCESS_TOKEN\" '{g}/act_1/insights?fields=spend'",
+                f"curl -G {g}/act_1/campaigns -d fields=id,status",
+                f"curl -s {g}/act_1/adsets | python3 -m json.tool",
+                f"curl -s {g}/act_1/insights -o /tmp/a.json; curl -s -X POST \"$SWIM_URL/api/ws/x/records/task\" -d '{{}}'",
+                "grep -rn graph.facebook.com tools/",
+                "python3 tools/report.py --since 2026-12-01"):
+        assert bash(cmd) == "", cmd
+
+
 def test_demand_jenny_ships_with_her_skills(lambi):
     agents.seed_agents()
     agents.hire(lambi, "demand-jenny")

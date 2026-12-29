@@ -15,6 +15,8 @@ import json
 import mimetypes
 import re
 import secrets
+import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.utils import formataddr, getaddresses, parseaddr
@@ -27,6 +29,7 @@ GMAIL_UP = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
 GRAPH = "https://graph.microsoft.com/v1.0/me"
 PAGE = 25  # messages asked for in one call; halved while Composio finds the answer too large
 BODY = 20000  # characters of a body kept
+FOUND = 25  # messages a mailbox's own search gives in one page (mailsearch.py)
 
 
 class Error(ValueError):
@@ -49,6 +52,8 @@ def _run(slug: str, account: str, arguments: dict) -> dict:
     return got.get("data") or {}
 
 
+SENDER_KEPT = 1800  # seconds a mailbox's From line and signature are kept (Gmail.sender)
+_SENDERS: dict[str, tuple[float, tuple[str, str]]] = {}
 MIME_MAX = 25 * 1024 * 1024  # a whole message, files in: Gmail's own limit (Outlook takes 4 MB this way)
 
 
@@ -78,6 +83,14 @@ def _get(account: str, url: str) -> dict:
     got = composio._call("POST", "/tools/execute/proxy", {"endpoint": url, "method": "GET", "connected_account_id": account,
                                                           "user_id": composio.user()})
     return (got.get("data") or {}) if 200 <= int(got.get("status") or 0) < 300 else {}
+
+
+def _peek(account: str, url: str) -> tuple[int, dict]:
+    """One GET to the service's own API (Composio's proxy), with its status: a quick look that tells a refusal apart."""
+    got = composio._call("POST", "/tools/execute/proxy", {"endpoint": url, "method": "GET", "connected_account_id": account,
+                                                          "user_id": composio.user()})
+    data = got.get("data")
+    return int(got.get("status") or 0), data if isinstance(data, dict) else {}
 
 
 def _paged(page) -> list[dict]:
@@ -303,6 +316,34 @@ class Gmail:
             _run("GMAIL_ADD_LABEL_TO_EMAIL", account, {"message_id": ms[-1]["id"], "add_label_ids": ["UNREAD"], "remove_label_ids": []})
 
     @staticmethod
+    def search(account: str, query: str, page: str = "") -> tuple[list[dict], str]:
+        """Gmail's own search, the query as typed (its operators too), one page of FOUND messages without bodies, and the
+        token of the next page ("" at the end): mailsearch.py."""
+        data = _run("GMAIL_FETCH_EMAILS", account, {"query": query, "max_results": FOUND, "verbose": False,
+                                                    "include_payload": False, **({"page_token": page} if page else {})})
+        return [Gmail.read(account, m) for m in _list(data, "messages")], str(data.get("nextPageToken") or "")
+
+    @staticmethod
+    def _batch(account: str, ids: list[str], add: list[str], remove: list[str]) -> None:
+        """Labels added or removed on many messages, a thousand a call (Gmail's batchModify)."""
+        ids = list(dict.fromkeys(i for i in ids if i))
+        for i in range(0, len(ids), 1000):
+            _run("GMAIL_BATCH_MODIFY_MESSAGES", account, {"messageIds": ids[i:i + 1000], **({"addLabelIds": add} if add else {}),
+                                                          **({"removeLabelIds": remove} if remove else {})})
+
+    @staticmethod
+    def archive_many(account: str, convs: list[list[dict]], back: bool = False) -> None:
+        """Many conversations archived (or put back) in one call: the messages Swim holds of each (mailbatch.py)."""
+        ids = [m["id"] for ms in convs for m in ms]
+        Gmail._batch(account, ids, ["INBOX"] if back else [], [] if back else ["INBOX"])
+
+    @staticmethod
+    def mark_many(account: str, convs: list[list[dict]], read: bool) -> None:
+        """Many conversations read (every message held) or unread (each one's last message), in one call."""
+        ids = [m["id"] for ms in convs for m in ms] if read else [ms[-1]["id"] for ms in convs if ms]
+        Gmail._batch(account, ids, [] if read else ["UNREAD"], ["UNREAD"] if read else [])
+
+    @staticmethod
     def thread(account: str, thread: str) -> list[dict]:
         """A conversation whole, as Gmail shows it: every message, the owner's own replies too, with its HTML."""
         data = _run("GMAIL_FETCH_MESSAGE_BY_THREAD_ID", account, {"thread_id": thread})
@@ -345,13 +386,23 @@ class Gmail:
 
     @staticmethod
     def sender(account: str) -> tuple[str, str]:
-        """The From line and the signature (HTML) of the mailbox's default address, as Gmail's own tools add them."""
-        try:
-            me = next((x for x in _get(account, f"{GMAIL}/settings/sendAs").get("sendAs") or [] if x.get("isDefault")), {})
-        except composio.Error:
-            me = {}
-        return formataddr((str(me.get("displayName") or ""), str(me.get("sendAsEmail") or ""))) if me.get("sendAsEmail") else "", \
-            str(me.get("signature") or "")
+        """The From line and the signature (HTML) of the mailbox's default address, as Gmail's own tools add them. Kept
+        `SENDER_KEPT` seconds per account (a minute when Gmail did not answer): a draft is saved at every pause in the
+        typing, and the writer shows the signature, so it is never asked each time. The owner's own signature for the
+        mailbox (Preferences → Mail & calls, mailwrite.py) wins over Gmail's."""
+        hit = _SENDERS.get(account)
+        if not hit or time.time() > hit[0]:
+            try:
+                me = next((x for x in _get(account, f"{GMAIL}/settings/sendAs").get("sendAs") or [] if x.get("isDefault")), {})
+                ttl = SENDER_KEPT
+            except composio.Error:
+                me, ttl = {}, 60
+            hit = (time.time() + ttl, (formataddr((str(me.get("displayName") or ""), str(me.get("sendAsEmail") or ""))) if me.get("sendAsEmail") else "",
+                                       str(me.get("signature") or "")))
+            _SENDERS[account] = hit
+        from . import mailwrite
+        own = mailwrite.own_signature(account)
+        return hit[1][0], own if own is not None else hit[1][1]
 
     @staticmethod
     def out(account: str, m: dict, draft: bool, reply: dict | None = None) -> None:
@@ -421,15 +472,100 @@ class Gmail:
                 heads = {"In-Reply-To": hs["message-id"], "References": f"{hs.get('references', '')} {hs['message-id']}".strip()}
             was = hs.get("subject") or reply.get("subject") or ""
             subject = was if re.match(r"(?i)re\s*:", was) else f"Re: {was}" if was else subject
-        raw = mime.build(sender, m["to"], m["cc"], m["bcc"], subject, m["body"], m["images"], m["attached"], signature, heads)
+        raw = mime.build(sender, m["to"], m["cc"], m["bcc"], subject, m["body"], m["images"], m["attached"],
+                         signature if m.get("sig", True) else "", heads, m.get("html", ""), m.get("quote", ""))
         if len(raw) > MIME_MAX:
             raise Error(f"With its files this email weighs {len(raw) // (1024 * 1024)} MB, more than the 25 MB a mailbox "
                         "takes: leave out a file, or share it by a link.")
         return raw
 
+    MOVES = True  # changed() says what was read and archived: a watched fetch need not ask what is unread
+    HISTORY = 3  # pages of history read at most by one look (changed); past them, a fetch says the rest
+    _NOT_MAIL = {"DRAFT", "SPAM", "TRASH", "CHAT"}  # a message added there is no mail the Inbox shows
+
+    @staticmethod
+    def changed(account: str, state: dict) -> tuple[bool, dict]:
+        """Whether anything came or moved in the mailbox since `state` (mailwatch.py): Gmail's history from the
+        historyId kept, one small call. Mail added (received or sent, not a draft) says yes; a message read, marked
+        unread, archived or put back in the inbox goes into `moves` (its id -> {"read": …} or {"archived": …}), which
+        the watcher applies without a fetch. No state yet, or one too old for Gmail (404): yes, and the profile's
+        historyId is kept from now on."""
+        start = str(state.get("history") or "")
+        if not start:
+            status, data = _peek(account, f"{GMAIL}/profile")
+            if not 200 <= status < 300 or not data.get("historyId"):
+                raise Error(f"Gmail did not say where its mailbox stands (status {status}).")
+            return True, {"history": str(data["historyId"])}
+        added, moves, token, last = False, {}, "", start
+        for _ in range(Gmail.HISTORY):
+            status, data = _peek(account, f"{GMAIL}/history?startHistoryId={start}&maxResults=100" + (f"&pageToken={token}" if token else ""))
+            if status == 404:  # too old: Gmail keeps a week or so of history
+                return Gmail.changed(account, {})
+            if not 200 <= status < 300:
+                raise Error(f"Gmail's history refused (status {status}).")
+            last = str(data.get("historyId") or last)
+            for h in data.get("history") or []:
+                for a in h.get("messagesAdded") or []:
+                    if not set((a.get("message") or {}).get("labelIds") or []) & Gmail._NOT_MAIL:
+                        added = True
+                for kind, on in (("labelsAdded", True), ("labelsRemoved", False)):
+                    for x in h.get(kind) or []:
+                        mid, labels = str((x.get("message") or {}).get("id") or ""), set(x.get("labelIds") or [])
+                        if not mid:
+                            continue
+                        if "UNREAD" in labels:
+                            moves.setdefault(mid, {})["read"] = not on
+                        if "INBOX" in labels:
+                            moves.setdefault(mid, {})["archived"] = not on
+            token = data.get("nextPageToken") or ""
+            if not token:
+                break
+        else:
+            added = True  # more than a look reads: a fetch brings the new mail and what is read
+        return added, {"history": last, **({"moves": moves} if moves else {})}
+
     @staticmethod
     def forward(account: str, m: dict, to: list[str], cc: list[str], text: str) -> None:
         _run("GMAIL_FORWARD_MESSAGE", account, {"message_id": m["id"], "recipients": to, "cc": cc, "additional_text": text})
+
+    # Sent and Drafts (mailfolders.py): a page at a time, on the owner's opening of the view, metadata only.
+
+    @staticmethod
+    def sent_page(account: str, size: int, token: str = "") -> tuple[list[dict], str]:
+        """A page of the mail the owner sent, newest first, without bodies: one call."""
+        data = _run("GMAIL_FETCH_EMAILS", account, {"query": "in:sent", "max_results": size, "verbose": False,
+                                                    "include_payload": False, **({"page_token": token} if token else {})})
+        return [Gmail.read(account, m) for m in _list(data, "messages")], str(data.get("nextPageToken") or "")
+
+    @staticmethod
+    def drafts_page(account: str, size: int, token: str = "") -> tuple[list[dict], str]:
+        """A page of the drafts, newest first, without bodies: one call. A draft is named by its message here; its
+        draft id is asked when the owner opens or discards it (`draft_id`)."""
+        data = _run("GMAIL_FETCH_EMAILS", account, {"query": "in:drafts", "max_results": size, "verbose": False,
+                                                    "include_payload": False, **({"page_token": token} if token else {})})
+        return [Gmail.read(account, m) for m in _list(data, "messages")], str(data.get("nextPageToken") or "")
+
+    @staticmethod
+    def draft_whole(account: str, mid: str) -> dict:
+        """One draft whole, to edit: its id, who it goes to, its text, whether it answers a conversation (In-Reply-To)
+        and its files. Two calls: the drafts' ids, then the draft."""
+        did = Gmail.draft_id(account, {"id": mid})
+        got = _get(account, f"{GMAIL}/drafts/{did}?format=full")
+        m = got.get("message") or {}
+        heads = {str(h.get("name", "")).lower(): str(h.get("value") or "") for h in (m.get("payload") or {}).get("headers") or []}
+        return {**Gmail.read(account, m), **_whole(m.get("payload") or {}), "did": did, "replies": bool(heads.get("in-reply-to")),
+                "bcc": [_who(n, a) for n, a in getaddresses([heads.get("bcc", "")]) if a]}
+
+    @staticmethod
+    def keep_new(account: str, did: str, m: dict, send: bool = False) -> str:
+        """A new email's draft written again as the owner edited it (`m`: to, cc, bcc, subject, body, attached), and
+        sent from there with `send`. Its signature is the mailbox's, as for a reply."""
+        raw = Gmail._raw(account, {"images": {}, "attached": [], **m}, None)
+        got = Gmail._upload(account, "PUT", f"{GMAIL_UP}/drafts/{did}?uploadType=multipart", {"id": did}, raw)
+        did = str((got or {}).get("id") or did)
+        if send:
+            _json(account, "POST", f"{GMAIL}/drafts/send", {"id": did})
+        return did
 
     @staticmethod
     def read(account: str, m: dict) -> dict:
@@ -521,6 +657,35 @@ class Outlook:
         return Outlook._headers(account, {"folder": "allfolders", "filter": f"from/emailAddress/address eq "
                                           f"'{address.replace(chr(39), '')}' and receivedDateTime ge {when}"}, 2)
 
+    # Gmail's operators Outlook's search (KQL) writes otherwise
+    KQL = ((re.compile(r"(?i)\bhas:attachments?\b"), "hasattachments:true"), (re.compile(r"(?i)\bis:unread\b"), "isread:false"),
+           (re.compile(r"(?i)\bis:read\b"), "isread:true"))
+
+    @staticmethod
+    def search(account: str, query: str, page: str = "") -> tuple[list[dict], str]:
+        """Microsoft Graph's `$search` in every folder, one page of FOUND messages without bodies, and the address of the
+        next page. Not tried on a live account yet."""
+        for pat, kql in Outlook.KQL:
+            query = pat.sub(kql, query)
+        url = page if page.startswith(GRAPH + "/") else f"{GRAPH}/messages?" + urllib.parse.urlencode({
+            "$search": '"' + query.replace('"', "'") + '"', "$top": FOUND,
+            "$select": "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,"
+                       "bodyPreview,isRead,hasAttachments,webLink,categories,isDraft"}, quote_via=urllib.parse.quote)
+        data = _json(account, "GET", url)
+        return [Outlook.read(account, m) for m in _list(data, "value")], str(data.get("@odata.nextLink") or "")
+
+    @staticmethod
+    def found(account: str, conv: str) -> list[dict]:
+        """A conversation Swim does not hold, whole, its HTML in (mailsearch.py). Not tried on a live account yet."""
+        url = f"{GRAPH}/messages?" + urllib.parse.urlencode({"$filter": f"conversationId eq '{conv.replace(chr(39), '')}'",
+                                                               "$top": 50}, quote_via=urllib.parse.quote)
+        out = []
+        for m in _list(_json(account, "GET", url), "value"):
+            b = m.get("body") or {}
+            out.append({**Outlook.read(account, m), "html": str(b.get("content") or "") if str(b.get("contentType") or "").lower() == "html" else "",
+                        "inline": [], "files": []})
+        return out
+
     @staticmethod
     def _move(account: str, ids: list[str], to: str) -> None:
         for i in range(0, len(ids), 20):
@@ -545,6 +710,11 @@ class Outlook:
     def archive(account: str, ms: list[dict], back: bool = False) -> None:
         """To the Archive folder, the messages Swim holds of the conversation; `back` returns them to the inbox."""
         Outlook._move(account, [m["id"] for m in ms], "inbox" if back else "archive")
+
+    @staticmethod
+    def archive_many(account: str, convs: list[list[dict]], back: bool = False) -> None:
+        """Many conversations moved at once, twenty messages a call. Not tried on a live account yet."""
+        Outlook._move(account, [m["id"] for ms in convs for m in ms], "inbox" if back else "archive")
 
     @staticmethod
     def mark(account: str, ms: list[dict], read: bool) -> None:
@@ -577,8 +747,10 @@ class Outlook:
 
     @staticmethod
     def sender(account: str) -> tuple[str, str]:
-        """Outlook fills in the From line itself; its signature lives in the mail app, out of the API's reach."""
-        return "", ""
+        """Outlook fills in the From line itself; its signature lives in the mail app, out of the API's reach: the one
+        the owner wrote for the mailbox in Preferences → Mail & calls (mailwrite.py) is used instead."""
+        from . import mailwrite
+        return "", mailwrite.own_signature(account) or ""
 
     ATTACH_MAX = 25 * 1024 * 1024  # Exchange Online sends 35 MB by default, base64 included: 25 MiB of files before it
     MIME_ROOM = 3 * 1024 * 1024  # a whole message Graph takes as base64 text, up to 4 MB once encoded
@@ -596,14 +768,15 @@ class Outlook:
             raise Error(f"The files come to more than Outlook sends ({Outlook.ATTACH_MAX // (1024 * 1024)} MB): leave one out, or share it by a link.")
         if reply:
             who = lambda xs: [{"emailAddress": {"address": a}} for _, a in getaddresses([", ".join(xs)]) if a]  # noqa: E731
-            text = mime.IMAGE.sub(lambda x: f"[Image: {x[1] or Path(x[2]).name}]", m["body"])
+            text = richtext.plain(m["html"]) if m.get("html") else mime.IMAGE.sub(lambda x: f"[Image: {x[1] or Path(x[2]).name}]", m["body"])
             got = _json(account, "POST", f"{GRAPH}/messages/{reply['id']}/createReplyAll",
                         {"comment": text, "message": {"toRecipients": who(m["to"]), "ccRecipients": who(m["cc"] + m["bcc"])}})
             later = [*images.values(), *attached]
         else:
             inside, later = list(attached), []
             while True:
-                raw = mime.build("", m["to"], m["cc"], m["bcc"], m["subject"], m["body"], images, inside, "")
+                raw = mime.build("", m["to"], m["cc"], m["bcc"], m["subject"], m["body"], images, inside,
+                                 Outlook.sender(account)[1] if m.get("sig", True) else "", None, m.get("html", ""))
                 if len(raw) <= Outlook.MIME_ROOM or not inside:
                     break
                 big = max(inside, key=lambda f: f.stat().st_size)
@@ -664,8 +837,14 @@ class Outlook:
             did = str(_json(account, "POST", f"{GRAPH}/messages/{reply['id']}/{how}", {}).get("id") or "")
             if not did:
                 raise Error("Outlook gave no id for the draft: look in its drafts.")
+        if m.get("html"):  # the writer's (web/mailwriter.js): HTML, the owner's signature and the quote under it
+            sig = Outlook.sender(account)[1] if m.get("sig", True) else ""
+            body = {"contentType": "HTML", "content": richtext.clean(m["html"]) + (f'<br><div class="signature">{sig}</div>' if sig else "")
+                    + (f'<br><div class="gmail_quote">{m["quote"]}</div>' if m.get("quote") else "")}
+        else:
+            body = {"contentType": "Text", "content": m["body"]}
         _json(account, "PATCH", f"{GRAPH}/messages/{did}", {"toRecipients": who(m["to"]), "ccRecipients": who(m["cc"]),
-                                                             "body": {"contentType": "Text", "content": m["body"]}})
+                                                             "bccRecipients": who(m.get("bcc") or []), "body": body})
         if send:
             _json(account, "POST", f"{GRAPH}/messages/{did}/send")
         return did
@@ -675,8 +854,62 @@ class Outlook:
         _json(account, "DELETE", f"{GRAPH}/messages/{did}")
 
     @staticmethod
+    def changed(account: str, state: dict) -> tuple[bool, dict]:
+        """Whether the inbox changed since `state` (mailwatch.py): its counts of messages and of unread ones, one small
+        call to Microsoft Graph. They move when mail comes, is read or is moved; no state yet says yes."""
+        status, data = _peek(account, f"{GRAPH}/mailFolders/inbox?$select=totalItemCount,unreadItemCount")
+        if not 200 <= status < 300:
+            raise Error(f"Outlook's inbox refused (status {status}).")
+        now = [int(data.get("totalItemCount") or 0), int(data.get("unreadItemCount") or 0)]
+        return state.get("inbox") != now, {"inbox": now}
+
+    @staticmethod
     def forward(account: str, m: dict, to: list[str], cc: list[str], text: str) -> None:
         _run("OUTLOOK_FORWARD_MESSAGE", account, {"message_id": m["id"], "to_recipients": to + cc, "comment": text})
+
+    # Sent and Drafts (mailfolders.py). Not tried on a live account yet.
+    LISTED = ["id", "conversationId", "subject", "from", "toRecipients", "ccRecipients", "sentDateTime",
+              "receivedDateTime", "lastModifiedDateTime", "bodyPreview", "isDraft", "hasAttachments", "webLink"]
+
+    @staticmethod
+    def _folder(account: str, folder: str, size: int, token: str) -> tuple[list[dict], str]:
+        data = _run("OUTLOOK_LIST_MESSAGES", account, {"folder": folder, "top": size, "select": Outlook.LISTED,
+                                                       **({"page_token": token} if token else {})})
+        return [Outlook.read(account, m) for m in _list(data, "value", "messages")], str(data.get("next_page_token") or "")
+
+    @staticmethod
+    def sent_page(account: str, size: int, token: str = "") -> tuple[list[dict], str]:
+        return Outlook._folder(account, "sentitems", size, token)
+
+    @staticmethod
+    def drafts_page(account: str, size: int, token: str = "") -> tuple[list[dict], str]:
+        return Outlook._folder(account, "drafts", size, token)
+
+    @staticmethod
+    def draft_whole(account: str, mid: str) -> dict:
+        """One draft whole, to edit. Graph names a draft by its message; whether it answers a conversation is said by
+        the conversation Swim holds (mailfolders.open_draft)."""
+        m = _json(account, "GET", f"{GRAPH}/messages/{mid}")
+        b = m.get("body") or {}
+        raw = str(b.get("content") or "")
+        html_ = raw if str(b.get("contentType") or "").lower() == "html" else ""
+        bcc = [_who((x.get("emailAddress") or {}).get("name", ""), (x.get("emailAddress") or {}).get("address", "")) for x in m.get("bccRecipients") or []]
+        return {**Outlook.read(account, m), "html": html_, "text": "" if html_ else raw, "did": mid, "replies": False, "bcc": bcc,
+                "files": [{"name": "attachments"}] if m.get("hasAttachments") else []}
+
+    @staticmethod
+    def keep_new(account: str, did: str, m: dict, send: bool = False) -> str:
+        """A new email's draft written again (`m`: to, cc, bcc, subject, body, attached), its new files put on it, and
+        sent from there with `send`."""
+        who = lambda xs: [{"emailAddress": {"address": a}} for _, a in getaddresses([", ".join(xs)]) if a]  # noqa: E731
+        body, is_html = richtext.rich(m["body"])
+        _json(account, "PATCH", f"{GRAPH}/messages/{did}", {"toRecipients": who(m["to"]), "ccRecipients": who(m["cc"]),
+              "bccRecipients": who(m["bcc"]), "subject": m["subject"], "body": {"contentType": "HTML" if is_html else "Text", "content": body}})
+        for f in m.get("attached") or []:
+            Outlook._attach(account, did, f)
+        if send:
+            _json(account, "POST", f"{GRAPH}/messages/{did}/send")
+        return did
 
     @staticmethod
     def read(account: str, m: dict) -> dict:

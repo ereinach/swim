@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from .. import compose
+from .. import compose, mailfolders
 from .threads import full
 
 router = APIRouter()
@@ -40,6 +40,7 @@ def email_go(wid: str, tid: str, body: Go, request: Request):
     if getattr(request.state, "agent", None):
         raise HTTPException(403, "only the owner sends an email or saves its draft")
     fields = {k: v for k, v in body.model_dump().items() if k in compose.FIELDS and v is not None}
+    mailfolders.forget()  # a draft saved or a mail sent: Sent and Drafts are asked again
     return full(compose.go(wid, tid, body.message, body.item, body.do, fields, body.account, body.at))
 
 
@@ -65,6 +66,8 @@ class Write(BaseModel):
     subject: str = ""
     body: str = ""
     attach: list[str] = []  # files the owner added to the sheet, uploaded first: `uploads/<id>/<name>`
+    html: str = ""  # the writer's text (web/mailwriter.js), in place of `body`: cleaned before it goes (richtext.clean)
+    sig: bool = True  # the mailbox's signature under it
 
 
 @router.post("/api/ws/{wid}/emails")
@@ -72,4 +75,5 @@ def email_write(wid: str, body: Write, request: Request):
     """A new email the owner wrote in the composer (Cmd+M): a draft in the mailbox, or sent. Never an agent's."""
     if getattr(request.state, "agent", None):
         raise HTTPException(403, "only the owner sends an email or saves its draft")
+    mailfolders.forget()
     return compose.write(wid, body.do, body.model_dump(exclude={"do", "account", "at"}), body.account, body.at)

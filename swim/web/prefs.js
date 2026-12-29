@@ -250,7 +250,13 @@ ${zero ? `      <div class="line"><span class="on">Runs on</span><span style="ov
       <div class="note">What the agent may use without asking${zero ? ', in Zero and every workspace that does not choose otherwise' : ' here. "Same as everywhere" follows <a href="' + settingsTab('agents') + '">Settings</a>'}. "Always accept" and "Never accept" answers given in a thread are saved here. Tools that are not listed ask the first time they are needed.</div></section>
     ${zero ? `<section class="stack"><h2>Your share of the subscription</h2><div>
       <div class="line"><span class="on">Kept for you</span><span style="overflow:visible;flex-grow:2"><input class="field" id="greserve" type="number" min="0" max="90" step="5" value="${p.agent_reserve ?? 30}" aria-label="Share of each window kept for you, in %" style="width:90px"> % of each window</span></div></div>
-      <div class="note">The specialists work on their own clock, on the subscription you use too. While less than this is left of the five-hour or the weekly window, the turns you did not ask for wait, and start by themselves once there is room. What you send them always runs, and a turn that started always finishes. Each one's page shows what it spent.</div></section>` : generalPrefs(w)}
+      <div class="note">The specialists work on their own clock, on the subscription you use too. While less than this is left of the five-hour or the weekly window, the turns you did not ask for wait, and start by themselves once there is room. What you send them always runs, and a turn that started always finishes. Each one's page shows what it spent.</div></section>
+    <section class="stack"><h2>Automated threads</h2><div>
+      <div class="line"><span class="on">At a time</span><span style="overflow:visible;flex-grow:2"><input class="field" id="gatonce" type="number" min="0" max="50" value="${p.auto_at_once ?? 1}" aria-label="Automated threads at a time, 0 for no limit" style="width:90px"> (0 for no limit)</span></div></div>
+      <div class="note">What the calendar, a habit, H2H or Noctambulist starts, over every workspace. The others wait in line and start by themselves. What you send always runs at once.</div></section>
+    <section class="stack"><h2>The queue</h2><div>
+      <div class="line"><span class="on">Memory kept free</span><span style="overflow:visible;flex-grow:2"><input class="field" id="groom" type="number" min="0" step="100" value="${p.agent_room ?? 1000}" aria-label="Memory kept free before another turn starts, in MB" style="width:90px"> MB</span></div></div>
+      <div class="note">For a small server. While the machine Swim runs on has less than this available and an agent is at work, a new turn is queued instead of started: your messages first, then the oldest. It starts by itself when a turn ends or memory frees up, and Start now on the thread starts it anyway. A turn that started is never stopped. 0: no queue. Read on Linux only; elsewhere nothing is queued.</div></section>` : generalPrefs(w)}
     ${leftoverSection()}
     ${partOn(w, 'agents') ? `<section class="stack"><div class="head" style="padding-bottom:0"><h2>Specialists</h2>
       <div class="inline"><button data-go="${base()}/agents/import">Import</button><button class="pill" data-go="${base()}/agents/new">New agent</button></div></div><div id="specialists"></div></section>
@@ -264,7 +270,9 @@ function bindAgents(w, zero, c) {
     const prefs = () => guard(async () => { await api('/preferences', 'PUT', modelValue($('#gmodel'))); await c.again(); });
     $('#gmodel').onchange = prefs;
     $('#grunner').onchange = () => guard(async () => { await api('/preferences', 'PUT', { runner: $('#grunner').value }); await c.again(); });
+    $('#groom').onchange = () => guard(async () => { await api('/preferences', 'PUT', { agent_room: Number($('#groom').value) }); await c.again(); });
     $('#greserve').onchange = () => guard(async () => { await api('/preferences', 'PUT', { agent_reserve: Number($('#greserve').value) }); await c.again(); });
+    $('#gatonce').onchange = () => guard(async () => { await api('/preferences', 'PUT', { auto_at_once: Number($('#gatonce').value) }); await c.again(); });
     return;
   }
   $('#wmodel').onchange = () => c.save(modelValue($('#wmodel')));
@@ -281,12 +289,14 @@ function mailTab() {
     <section class="stack" id="wrules" hidden></section>
     <section class="stack" id="wroutes" hidden></section>
     <section class="stack" id="wsolicit" hidden></section>
+    <section class="stack" id="wsigs" hidden></section>
     <div class="note" id="wmailnone">Nothing here yet. Mail shows once a mailbox is ticked under Access and fetched; call routes are kept in Zero.</div>`;
 }
 function bindMail(w) {
-  const shown = () => { if ($('#wmailnone')) $('#wmailnone').hidden = !$('#wfilters').hidden || !$('#wroutes').hidden || !$('#wsolicit').hidden || !$('#wrules').hidden; };
+  const shown = () => { if ($('#wmailnone')) $('#wmailnone').hidden = !$('#wfilters').hidden || !$('#wroutes').hidden || !$('#wsolicit').hidden || !$('#wrules').hidden || !($('#wsigs')?.hidden ?? true); };
   mailFilters(w.id).catch(() => {}).then(shown);   /* mail.js */
   callRoutes(w.id).catch(() => {}).then(shown);   /* calls.js */
   solicitPrefs(w.id).catch(() => {}).then(shown);   /* solicit.js */
   mailRules(w.id).catch(() => {}).then(shown);   /* mailrules.js */
+  if (typeof mailSignatures === 'function') mailSignatures(w.id).catch(() => {}).then(shown);   /* mailwriter.js */
 }

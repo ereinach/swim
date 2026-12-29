@@ -24,6 +24,9 @@ def home(tmp_path, monkeypatch):
         found = REAL_WHICH(name, *args, **kw)
         return None if name == "claude" and found and not found.startswith(str(tmp_path)) else found
     monkeypatch.setattr(shutil, "which", which)
+    from swim import mailboxes, mailwrite
+    monkeypatch.setattr(mailboxes, "_SENDERS", {})  # what a mailbox's From line and signature were, kept per account
+    monkeypatch.setattr(mailwrite, "_CONTACTS", {})
     store.init()
     return tmp_path
 

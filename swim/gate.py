@@ -26,7 +26,8 @@ thread's, a temp folder or the system's programs, and it runs nothing that reach
 without the classifier: what it does there stays on the thread's branch until the merge.
 
 In the "Broad" mode (Claude Code's `bypassPermissions`), nothing is asked but what is critical
-(`critical()`): a payment (`paying()`), and deleting data that lives beyond this computer's working copies
+(`critical()`): a payment (`paying()`; ad money too, through an ad platform's tools or its own API reached from the
+shell with a change, `_ad_api()`: a report read there is not asked), and deleting data that lives beyond this computer's working copies
 (`production()`): a database's rows or tables, infrastructure, a remote's history or a repository, a DELETE
 sent to another server, a connection's delete, a disk erased, something removed from Swim. And, as in every
 mode, what would let an agent lift that floor itself (answering an approval, changing what is asked).
@@ -602,12 +603,47 @@ _STRIPE = re.compile(r"\bstripe\s+(charges|payment_intents|payouts|transfers|ref
                      r"|\bstripe\s+post\b")
 
 
+# An ad platform's own API, reached from the shell with the key the workspace holds: the same money as through its tools.
+_AD_HOST = re.compile(r"\b(graph\.facebook\.com|googleads\.googleapis\.com|api\.linkedin\.com|ads-api\.(x|twitter|reddit)\.com"
+                      r"|business-api\.tiktok\.com|bingads\.microsoft\.com|ads\.microsoft\.com)\b", re.I)
+_SCRIPTED = re.compile(r"^(python[\d.]*|node|deno|bun|ruby|php|perl|bash|sh|zsh|uv|uvx|npx|http|https|xh|xargs|env)$")
+_AD_WHY = "It may spend ad money: it reaches an ad platform's own API ({host}) from the shell with a change."
+
+
+def _ad_api(raw: str, cmd: str) -> str:
+    """Why a shell command may change an ad account through the platform's API, or "". A curl or wget that only reads
+    there (a report) is not asked; one that sends, a program that names the API, or a script fed to one is."""
+    hit = _AD_HOST.search(raw)
+    if not hit:
+        return ""
+    why = _AD_WHY.format(host=hit.group(1).lower())
+    segs = _segments(cmd)
+    if segs is None:
+        return why  # not read: asked
+    runs = any(_SCRIPTED.match(os.path.basename(seg[0])) for seg in segs)
+    if runs and len(_AD_HOST.findall(raw)) > len(_AD_HOST.findall(cmd)):
+        return why  # named in a script handed to a program (a heredoc)
+    for seg in segs:
+        if not any(_AD_HOST.search(w) for w in seg):
+            continue
+        prog = os.path.basename(seg[0])
+        if prog in ("curl", "wget"):
+            if _SEND.search(" ".join(seg)) and _targets(shlex.join(seg)) != []:  # a `curl -G` only asks
+                return why
+        elif _SCRIPTED.match(prog):
+            return why
+    return ""
+
+
 def paying(tool: str, tool_input: dict) -> str:
     """Why this call spends or moves money, or "". Asked in every mode but Free, `!!go` included."""
     if tool == "Bash":
-        cmd = _plain(_renamed(str(tool_input.get("command") or "")))
+        raw = _renamed(str(tool_input.get("command") or ""))
+        cmd = _plain(raw)
         if _STRIPE.search(cmd):
             return "It pays or moves money (Stripe)."
+        if why := _ad_api(raw, cmd):
+            return why
         if not _SEND.search(cmd):
             return ""
         told = _targets(_SELF.sub(lambda _: os.environ.get("SWIM_URL", ""), cmd)) if "SWIM_URL" not in \

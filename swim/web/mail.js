@@ -27,6 +27,7 @@ const FUNNEL_ICON = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0
 
 /* One conversation in the Inbox, among the threads. In Zero, a hover shows Filter out beside it. */
 function mailRow(c) {
+  if (typeof mailTriageLine === 'function') return mailTriageLine(c);   /* with its hover icons and its checkbox (mailtriage.js) */
   const row = mailRowButton(c);
   return S.route.wid === 'zero' ? `<div class="mailline">${row}<button class="icon mailoutrow" data-mailout="${esc(c.key)}" title="Filter out: keep mail like this out of Zero" aria-label="Filter out ${esc(c.subject)}">${FUNNEL_ICON}</button></div>` : row;
 }
@@ -158,7 +159,7 @@ function mailMessage(m, last, open = true) {
 }
 
 /* A message's attachments, each a preview: an image as itself, a PDF as its first page, the rest as a card with its kind.
-   A click opens it in the projector (`mailAttOpen`). Only a message held whole has its `files` (Gmail): the others'
+   A click opens it in a modal, a carousel of the message's files (`mailAttOpen`, attachments.js); Cmd or Ctrl click, as a projector tab. Only a message held whole has its `files` (Gmail): the others'
    are named, not fetched. */
 function mailAttSrc(m, n) { return `/api/ws/${encodeURIComponent(S.route.wid)}/mail/attachment/${encodeURIComponent(m.key)}/${n}`; }
 function mailAtts(m) {
@@ -171,14 +172,18 @@ function mailAtts(m) {
     const pic = /^image\/(png|jpe?g|gif|webp|avif)$/.test(type) || /^(png|jpe?g|gif|webp|avif)$/.test(ext) ? `<img src="${src}" alt="" loading="lazy">`
       : type === 'application/pdf' || ext === 'pdf' ? `<iframe src="${src}#toolbar=0&navpanes=0&scrollbar=0&view=FitH" loading="lazy" tabindex="-1" title="${esc(a.name)}"></iframe>`
       : `<b>${esc(ext.toUpperCase() || 'FILE')}</b>`;
-    return `<button type="button" class="mailatt" data-mailatt="${n}" title="Open ${esc(a.name)} in the projector"><span class="mailattpic">${pic}</span><span class="nm">${esc(a.name)}</span>${a.size ? `<small class="mu">${fileSize(a.size)}</small>` : ''}</button>`;
+    return `<button type="button" class="mailatt" data-mailatt="${n}" title="Look at ${esc(a.name)} (⌘ click: in the projector)"><span class="mailattpic">${pic}</span><span class="nm">${esc(a.name)}</span>${a.size ? `<small class="mu">${fileSize(a.size)}</small>` : ''}</button>`;
   }).join('')}</div>`;
 }
 /* An attachment opened in the projector: a tab of the place on screen, kept in this browser as a file opened from a
    link is (files.js), drawn from Swim's address for it (`src`). */
-function mailAttOpen(m, n) {
+function mailAttOpen(m, n, e) {
   const f = (m.files || [])[n];
   if (!f) return;
+  if (!(e && (e.metaKey || e.ctrlKey))) {   /* a look, in a modal over the mail: every file of the message, one after the other */
+    const list = (m.files || []).map((x, i) => ({ id: `mail:${m.key}/${i}`, name: x.name, title: x.name, size: x.size || 0, src: mailAttSrc(m, i) }));
+    return attOpen(list, n);
+  }
   const { wid, tid } = fileCtx(), all = fileTabsAll(), k = `${wid}/${tid}`, id = `f:mail:${m.key}/${n}`;
   let p = (all[k] || []).find((x) => x.id === id);
   if (!p) { p = { id, title: f.name, name: f.name, size: f.size || 0, src: mailAttSrc(m, n) }; all[k] = [...(all[k] || []), p]; }
@@ -205,6 +210,7 @@ function mailDraftMsg(m) {
         <button type="button" data-discard>Discard</button><span class="mu mailerr"></span></div></form>`}`;
 }
 function mailDraftEdit(c) {
+  if (typeof mwDraftEdit === 'function') return mwDraftEdit(c);   /* the writer (mailwriter.js) */
   const els = [...document.querySelectorAll('#main .mailmsg.isdraft')];
   els.forEach((el) => {
     const view = el.querySelector('.maildraftview'), form = el.querySelector('.maildraftform');
@@ -372,6 +378,7 @@ function mailActions(c, archive = true) {
    it is typed (`mailKeeper`): leave and come back, it is the conversation's draft, open where it was. Close keeps it,
    Discard deletes it. Outlook's is not tried on a live account yet. */
 function mailReplyBar(c) {
+  if (typeof mwReplyBar === 'function') return mwReplyBar(c);   /* the writer (mailwriter.js) */
   return `<div class="mailreply"><div class="mailreplybtns">
     <button data-reply="reply" class="pill">${ICON.reply} Reply</button><button data-reply="all" class="pill">${ICON.replyall} Reply all</button><button data-reply="forward" class="pill">${ICON.fwd} Forward</button></div>
     <form class="mailform" hidden><input name="to" placeholder="To" aria-label="To"><input name="cc" placeholder="Cc" aria-label="Cc">
@@ -380,6 +387,7 @@ function mailReplyBar(c) {
         <button type="button" data-discard>Discard</button><span class="mu mailerr"></span></div></form></div>`;
 }
 function mailReplyWire(c) {
+  if (typeof mwReplyWire === 'function') return mwReplyWire(c);
   const box = $('#main .mailreply'), form = box.querySelector('form'), last = c.messages[c.messages.length - 1];
   const mine = new Set([c.me, ...c.messages.filter((m) => m.me).map((m) => m.from.address)].filter(Boolean));
   const heard = [...c.messages].reverse().find((m) => !m.me) || last;
@@ -600,13 +608,14 @@ async function mail(fresh) {
   if (!fresh) return;
   const who = mailPeople(c.messages);
   const names = who.length ? who.slice(0, 2).map((p) => p.name || p.address).join(', ') + (who.length > 2 ? ` and ${who.length - 2} more` : '') : 'You';
+  const back = backTo('messages');   /* the tab it was opened from, else Messages (core.js) */
   $('#main').innerHTML = `<div class="page">
-    <div class="head" style="padding-bottom:44px"><div class="inline mailhead"><button class="icon back" data-go="${base()}" data-back data-layer="ctrl" data-key="Backspace" title="Back to ${esc(ws().name)}" aria-label="Back to ${esc(ws().name)}">${ICON.back}</button>${mailPlacedChip(c)}${mailPrioChip(c)}</div>
+    <div class="head" style="padding-bottom:44px"><div class="inline mailhead"><button class="icon back" data-go="${back.go}" data-back data-layer="ctrl" data-key="Backspace" title="Back to ${esc(back.name)}" aria-label="Back to ${esc(back.name)}">${ICON.back}</button>${mailPlacedChip(c)}${mailPrioChip(c)}${typeof mailFoundChip === 'function' ? mailFoundChip(c) : ''}</div>
       <div class="inline"><button id="mailarchive" data-layer="ctrl" data-key="i" title="${c.session ? (c.archived ? 'Back to the inbox, here only' : `Archive here only: Swim does not change ${mailService(last)}`) : `${c.archived ? 'Back to the inbox, here and' : 'Archive here and'} in ${mailService(last)}`}">${c.archived ? 'Move to inbox' : 'Archive'}</button>
       ${S.route.wid === 'zero' ? '<button id="mailoutbtn" title="Keep mail like this out of Zero from now on">Filter out</button>' : ''}
       ${c.url ? `<a class="pill" href="${esc(c.url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center">Open in ${mailService(last)}</a>` : ''}</div></div>
     <div class="cols"><div class="conv">
-      <div class="tbar" id="tbar">${floatBar({ title: c.subject, back: { go: base(), name: ws().name }, faces: who.map((p) => mailFace(p, 20)), most: 2, actions: mailActions(c) })}</div>
+      <div class="tbar" id="tbar">${floatBar({ title: c.subject, back, faces: who.map((p) => mailFace(p, 20)), most: 2, actions: mailActions(c) })}</div>
       <h1 class="title-edit" id="mailsubj" style="margin:0">${esc(c.subject)}</h1>
       <div class="mu with mailwith"><span class="faces">${who.slice(0, 2).map((p) => mailFace(p, 20)).join('')}</span>
         <span>${esc(names)}, ${c.messages.length} message${c.messages.length === 1 ? '' : 's'}</span>${mailActions(c, false)}</div>
@@ -619,7 +628,7 @@ async function mail(fresh) {
   mailFaces($('#main'));
   mailAllShow(root);
   floatWatch($('#tbar'), $('#mailsubj'));
-  if (c.session) mailDraftWire(c, last); else mailReplyWire(c);
+  if (c.session) { mailDraftWire(c, last); if (typeof mwChatAi === 'function') mwChatAi(c); } else mailReplyWire(c);
   mailDraftEdit(c);
   $('#mailwhere')?.addEventListener('click', () => mailPlacedOpen(c));
   $('#mailprio')?.addEventListener('click', () => mailPrioOpen(c));
@@ -627,13 +636,14 @@ async function mail(fresh) {
   if ($('#mailoutbtn')) $('#mailoutbtn').onclick = () => mailOut($('#mailout'), c.key, () => go(base()));
   $('#main .conv').addEventListener('click', (e) => {
     const att = e.target.closest('[data-mailatt]');
-    if (att) { const m = c.messages.find((x) => x.key === att.closest('[data-mk]')?.dataset.mk); if (m) mailAttOpen(m, +att.dataset.mailatt); return; }
+    if (att) { const m = c.messages.find((x) => x.key === att.closest('[data-mk]')?.dataset.mk); if (m) mailAttOpen(m, +att.dataset.mailatt, e); return; }
     if (e.target.closest('[data-mailall]')) mailAll(root);
     else if (e.target.closest('[data-mailfwd]')) $('#main [data-reply=forward]')?.click();
     else if (e.target.closest('[data-mailarch]')) $('#mailarchive').click();
     else if (e.target.closest('[data-mailunread]')) mailUnread(c);
     else if (e.target.closest('.mailtop-line, .mailolder')) mailAllShow(root);
   });
+  window.mailSnoozeButton?.(c);   /* Snooze beside Archive (mailtriage.js) */
   /* Archiving is done on the mailbox too: Gmail takes it out of the inbox, Outlook moves it to Archive */
   $('#mailarchive').onclick = () => guard(async () => {
     const b = $('#mailarchive');
@@ -692,7 +702,7 @@ async function mailOut(box, ck, done, note = '', earlier = null) {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-mailout]');
   if (!b) return;
-  const row = b.parentElement.querySelector('.mailrow');
+  const row = (b.closest('.mailline') || b.parentElement).querySelector('.mailrow');
   const box = overlay('mailmodal');
   box.innerHTML = `<div class="mailsheet" role="dialog" aria-modal="true" aria-labelledby="mailouttitle">
     <div class="mailtop"><h2 id="mailouttitle" style="margin:0">Filter out</h2><button class="icon" id="mailx" aria-label="Close">×</button></div>

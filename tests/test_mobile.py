@@ -45,3 +45,28 @@ def test_an_agent_cannot_read_every_workspace_through_it(home):
     t = store.create_thread("zero", "Hello")
     r = TestClient(app).get("/api/mobile", headers={"X-Swim-Agent": permissions.badge("zero", t["id"])})
     assert r.status_code == 403
+
+
+def test_messages_gather_the_mail_that_matters_from_every_workspace(home, tmp_path, monkeypatch):
+    """The Messages tab: every workspace's mail above Information, once each, newest first; words search every panel."""
+    from swim import mail
+    from swim.routes import mail as mail_routes
+    from swim.server import app
+    folder = tmp_path / "lambi"
+    folder.mkdir()
+    ws = store.add_workspace(folder, "Lambi")
+    conv = lambda k, d, s: {"key": k, "app": "gmail", "from": "Ann", "subject": s, "snippet": "", "date": d, "count": 1, "unread": 1}
+    rows = {"zero": [conv("a", "2026-12-20T10:00:00-05:00", "Invoice due"), conv("n", "2026-12-21T10:00:00-05:00", "Weekly news")],
+            ws["id"]: [conv("b", "2026-12-22T10:00:00+01:00", "The site"), conv("a", "2026-12-20T10:00:00-05:00", "Invoice due")]}
+    marks = {"a": ("urgent", "", ""), "n": ("info", "", ""), "b": ("important", "", ""), "u": ("other", "", ""), "o": ("other", "", "")}
+    now = __import__("datetime").datetime.now().astimezone()
+    rows["zero"] += [conv("u", now.isoformat(), "Just in"), conv("o", "2025-01-01T10:00:00+00:00", "Long ago")]
+    monkeypatch.setattr(mail, "boxes", lambda w: {"x": "gmail"})
+    monkeypatch.setattr(mail_routes, "_placed", lambda wid, archived, focused: (rows[wid], [marks[r["key"]] for r in rows[wid]], {}))
+    c = TestClient(app)
+    d = c.get("/api/mobile/mail").json()
+    assert [(x["key"], x["workspace"]) for x in d["conversations"]] == [("u", "zero"), ("b", ws["id"]), ("a", "zero")]  # no newsletter nor old unsorted mail, "a" once
+    assert [x["key"] for x in c.get("/api/mobile/mail", params={"q": "news"}).json()["conversations"]] == ["n"]
+    assert [x["key"] for x in c.get("/api/mobile/mail", params={"ws": ws["id"]}).json()["conversations"]] == ["b", "a"]
+    t = store.create_thread("zero", "Hello")
+    assert c.get("/api/mobile/mail", headers={"X-Swim-Agent": permissions.badge("zero", t["id"])}).status_code == 403

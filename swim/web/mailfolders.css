@@ -1,0 +1,5 @@
+/* Sent and Drafts (mailfolders.js): two tabs at the right of the priority panels, after a divider. */
+.panels .mfolders { display: flex; gap: 6px; margin-left: auto; padding-left: 12px; border-left: 1px solid var(--line); }
+.mdraftword { color: #d93025; font-weight: 500; margin-right: 4px; }
+.mfnote { padding: 0 14px 12px; }
+.mailline .mailoutrow.sure { width: auto; padding: 0 8px; color: #d93025; font-size: 12px; }

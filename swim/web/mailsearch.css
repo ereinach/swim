@@ -1,0 +1,5 @@
+/* Mail search beyond what Swim holds (mailsearch.js) */
+.msall { margin-top: 10px; }
+.msall .title { font-weight: 500; }
+.msnote { padding: 6px 14px; font-size: 13px; }
+.msfound { margin-top: 18px; }

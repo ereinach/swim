@@ -90,11 +90,11 @@ function alertRows(convs) {
 }
 function inboxRows(threads, convs = []) {
   const at = (x) => x.key ? x.date : x.at;   /* a mail conversation has a key; a family of threads its newest member's date */
-  const calm = (t) => !t.running && !t.later && !forYou(t);
+  const calm = (t) => !t.running && !t.later && !t.queued && !t.tight && !forYou(t);
   const tests = [
     forYou,
     (t) => t.running && !t.approval,
-    (t) => t.later && !t.running && !forYou(t),   /* sent with !!later: they wait for the 5-hour window to have room */
+    (t) => (t.later || t.queued || t.tight) && !t.running && !forYou(t),   /* sent with !!later: they wait for the 5-hour window to have room; or automated, in line (waitline.py); or queued for memory (ram.py) */
     (t) => calm(t) && isToday(t.updated),
     (t) => calm(t) && !isToday(t.updated),
   ];
@@ -114,7 +114,7 @@ function inboxRows(threads, convs = []) {
   ].filter((g) => g[1].length);
   if (!groups.length) return `<div class="empty">${Life.icon('sending', { size: 36, board: true })}<span>Nothing here yet. Start a thread to talk to ${esc(agentName())}.</span></div>`;
   const one = (x) => x.key ? mailRow(x) : `<div class="family">${x.rows.map(([t, depth]) => {   /* mail.js draws a conversation */
-      const meta = t.focus && calm(t) ? esc(t.focus) : t.approval ? `Wants to use ${esc(t.approval)}` : t.running ? esc(t.activity || 'Working') : t.later ? 'Waits for room' : t.tasks_total ? (t.tasks_done === t.tasks_total ? 'Done' : `${t.tasks_done} of ${t.tasks_total}`) : '';
+      const meta = t.focus && calm(t) ? esc(t.focus) : t.approval ? `Wants to use ${esc(t.approval)}` : t.running ? esc(t.activity || 'Working') : t.later ? 'Waits for room' : t.queued ? 'In line' : t.tight ? 'Queued: waits for memory' : t.tight ? 'Queued: waits for memory' : t.tasks_total ? (t.tasks_done === t.tasks_total ? 'Done' : `${t.tasks_done} of ${t.tasks_total}`) : t.goal ? `<span title="${esc('For your goal: ' + t.goal)}">${esc(t.goal)}</span>` : '';
       const state = t.running && !t.approval ? Life.icon('working', { size: 10, label: 'Working' })
         : t.approval ? Life.icon('asking', { size: 10, label: 'Waiting for permission' })
         : t.needs_you ? Life.icon('waiting', { size: 10, label: 'Needs you' })
@@ -137,7 +137,7 @@ document.addEventListener('toggle', (e) => { if (e.target.matches && e.target.ma
    of the week and the day and the backlog; what is older or not sorted yet is in Other. The first panel shows the threads
    and its mail, with the focus picked from every panel; each other panel shows only its mail. Every tab shows, with its
    unread count, Other once it holds something; the one picked is kept per workspace. */
-const INBOX_PANELS = [['urgent_important', 'Urgent & important'], ['urgent', 'Urgent'], ['important', 'Important'], ['delegate', 'Delegate'], ['info', 'Information'], ['invoices', 'Invoices'], ['other', 'Other']];
+const INBOX_PANELS = [['urgent_important', 'Urgent & important'], ['urgent', 'Urgent'], ['important', 'Important'], ['delegate', 'Delegate'], ['info', 'Information'], ['invoices', 'Invoices'], ['other', 'Other'], ['snoozed', 'Snoozed']];   /* Snoozed: mailtriage.js */
 const panelKey = (wid) => `swim.prio.${wid}`;
 const PANEL_FIRST = INBOX_PANELS[0][0];
 /* How many of a panel's conversations the Home list shows, newest first: a page more at each Show more, back to one
@@ -151,15 +151,21 @@ function panelOf(wid, panels) {
 }
 function panelTabs(panels, on) {
   if (!panels || !Object.values(panels).some((p) => p.count)) return '';
-  return `<div class="panels" role="tablist">${INBOX_PANELS.filter(([p]) => p !== 'other' || (panels.other || {}).count).map(([p, label]) => {
+  return `<div class="panels" role="tablist">${INBOX_PANELS.filter(([p]) => !['other', 'snoozed'].includes(p) || (panels[p] || {}).count).map(([p, label]) => {
     const n = (panels[p] || {}).unread || 0;
     return `<button role="tab" aria-selected="${p === on}" class="${p === on ? 'on' : ''}" data-panel="${esc(p)}">${esc(label)}${n ? `<span class="cond">${n}</span>` : ''}</button>`;
-  }).join('')}</div>`;
+  }).join('')}${window.mailFolderTabs ? mailFolderTabs() : ''}</div>`;   /* Sent and Drafts, apart (mailfolders.js) */
 }
-/* Home: only what waits on the owner, For you and the alerts. */
+/* Home: the owner's list, and the people who wait on them. While today has goals (goallink.py), the threads that work
+   toward one of them or one of the week's (`goal` on the row), whatever their state, and no other: a side quest
+   (`side`) is in Threads only, even when it asks something. A day with no goals: what waits on the owner, as before.
+   Mail from a person who waits, and the alerts, either way. */
 function needsYou(threads, convs) {
-  const html = inboxRows(threads.filter(forYou), convs.filter((c) => c.attn));
-  return html.includes('class="section') ? html : `<div class="empty">${Life.icon('done', { size: 36, board: true })}<span>Nothing waits on you. Every thread is in Threads, every mail in Messages.</span></div>`;
+  const list = threads.some((t) => t.goal || t.side);
+  const html = inboxRows(threads.filter((t) => list ? t.goal : forYou(t)), convs.filter((c) => c.attn));
+  const side = threads.filter((t) => t.side).length;
+  const none = list ? `Nothing on your list here${side ? `. ${side} other thread${side === 1 ? ' is' : 's are'} in Threads` : ''}.` : 'Nothing waits on you. Every thread is in Threads, every mail in Messages.';
+  return html.includes('class="section') ? html : `<div class="empty">${Life.icon('done', { size: 36, board: true })}<span>${none}</span></div>`;
 }
 /* Messages: the mail alone, by its panels. */
 function panelMail(convs, on) {
@@ -215,8 +221,9 @@ async function inbox(fresh, given) {   /* given: the answers as last seen, drawn
   const wid = S.route.wid, arg = S.route.arg, dash = view === 'dashboard';
   const lists = dash || view === 'messages' ? null : view === 'history' ? `/ws/${wid}/history/overview` : `/ws/${wid}/threads${view === 'archived' ? '?archived=true' : ''}`;
   const mailed = ['home', 'messages', 'archived'].includes(view);
+  const folder = view === 'messages' && !MAIL_Q[wid] && window.mailFolder ? mailFolder(wid) : '';   /* Sent or Drafts (mailfolders.js): the Inbox's status and counts alone */
   const panel = view === 'messages' || view === 'archived' ? localStorage.getItem(panelKey(wid)) || PANEL_FIRST : PANEL_FIRST;   /* Home asks the first panel: it holds the conversations that wait on the owner, from every panel */
-  const box = mailed ? `/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel, limit: mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}` : null;   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
+  const box = mailed ? `/ws/${wid}/mail?${new URLSearchParams({ ...(view === 'archived' ? { archived: 'true' } : {}), panel, limit: folder ? 0 : mailShown(wid), ...(MAIL_Q[wid] ? { q: MAIL_Q[wid] } : {}) })}` : null;   /* the mailboxes' conversations that are let in (mail.js): the panel on screen, its newest first */
   if (fresh && !given && (lists || box) && [lists, box].every((u) => !u || keptAnswer(u))) {   /* been here: drawn at once as it was, then as it is */
     await inbox(true, [lists && keptAnswer(lists), box && keptAnswer(box)]);
     inbox(false).catch(() => {});
@@ -238,6 +245,10 @@ async function inbox(fresh, given) {   /* given: the answers as last seen, drawn
       </div>${view === 'home' ? '<div id="projects"></div>' : ''}${dash ? '<div id="dash"></div>' : `${searched ? `<div class="msearch"><input id="msearch" type="search" placeholder="${words}" aria-label="${words}" value="${esc(MAIL_Q[wid] || '')}"></div>` : ''}<div id="list"></div>`}</div>`;
     const qi = $('#msearch'); let qt;
     if (qi) qi.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { MAIL_Q[wid] = qi.value.trim(); delete MAIL_SHOWN[wid]; inbox(false); }, 200); };
+    if (qi) qi.onkeydown = (e) => {   /* Enter: the mailbox's own search too (mailsearch.js) */
+      if (e.key !== 'Enter' || view === 'threads' || typeof mailRemoteAsk !== 'function') return;
+      clearTimeout(qt); MAIL_Q[wid] = qi.value.trim(); delete MAIL_SHOWN[wid]; mailRemoteAsk(wid, MAIL_Q[wid]);
+    };
   }
   if (dash) return dashboard(fresh).catch(() => {});   /* dashboard.js */
   window.projectsDraw?.();   /* the workspace's projects, above its threads (projects.js) */
@@ -250,16 +261,20 @@ async function inbox(fresh, given) {   /* given: the answers as last seen, drawn
   const found = q.length && view !== 'history' && view !== 'dashboard';
   const hit = (t) => q.every((w) => `${t.title} ${t.preview || ''}`.toLowerCase().includes(w));
   const html = view === 'history' ? historyRows(got) : found
-    ? (inboxRows(threads.filter(hit), view === 'threads' ? [] : convs.map((c) => ({ ...c, focus: '', attn: '' }))) || '<div class="empty"><span>Nothing matches.</span></div>') + more
+    ? (inboxRows(threads.filter(hit), view === 'threads' ? [] : convs.map((c) => ({ ...c, focus: '', attn: '' }))) || '<div class="empty"><span>Nothing matches.</span></div>') + more + (typeof mailRemoteRows === 'function' ? mailRemoteRows(wid, MAIL_Q[wid], mailbox, convs, view) : '')
     : view === 'home' ? needsYou(threads, convs)
     : view === 'threads' ? inboxRows(threads, [])
+    : view === 'messages' && folder ? panelTabs(panels, '') + mailFolderList(wid, fresh)
     : view === 'messages' ? panelTabs(panels, on) + panelMail(convs, on) + more
     : panelTabs(panels, on) + panelRows(threads, convs, on) + more;
   if (html === S.last || !$('#list')) return;
   $('#list').innerHTML = html; S.last = html;
+  if (found && typeof mailRemoteWire === 'function') mailRemoteWire(wid);
+  window.mailTriageDrawn?.();   /* the selection's bar and the focus kept across a redraw (mailtriage.js) */
   document.querySelectorAll('#list [data-panel]').forEach((b) => {
     b.onclick = () => { localStorage.setItem(panelKey(wid), b.dataset.panel); delete MAIL_SHOWN[wid]; inbox(false); };
   });
+  window.mailFolderWire?.(wid);
   if ($('#mailmore')) $('#mailmore').onclick = () => guard(async () => { MAIL_SHOWN[wid] = mailShown(wid) + MAIL_PAGE; await inbox(false); });
   document.querySelectorAll('#list details[data-open]').forEach((d) => {   /* what is open stays open when the list is drawn again */
     d.ontoggle = () => { histOpen[d.open ? 'add' : 'delete'](d.dataset.open); };

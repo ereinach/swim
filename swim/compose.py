@@ -334,10 +334,17 @@ def write(wid: str, do: str, fields: dict, account: str = "", at: str = "") -> d
     if do == "later":  # kept in the queue with what it says, sent by the clock
         with store.lock:
             store.write_json(_later_path(wid), [*(store.read_json(_later_path(wid)) or []), {"tid": "", "message": 0, "item": 0, "at": at.strip(),
-                             "new": {"to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body, "account": account} | ({"attach": refs} if refs else {})}])
+                             "new": {"to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body, "account": account} | ({"attach": refs} if refs else {})
+                             | ({"html": fields["html"], "sig": fields.get("sig", True) is not False} if fields.get("html") else {})}])
         return {"account": account, "done": do}
     svc = mail.SERVICES[next(b["app"] for b in boxes if b["id"] == account)]
-    if attached:
+    if fields.get("html"):  # the writer's (web/mailwriter.js): HTML, its images by ref, the signature unless taken off
+        from . import mailwrite, richtext
+        images, attached = mailwrite._files(wid, str(fields["html"]), refs)
+        html_body = str(fields["html"])[:mailwrite.HTML_MAX]
+        svc.out(account, {"to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": richtext.plain(richtext.clean(html_body)),
+                          "html": html_body, "sig": fields.get("sig", True) is not False, "images": images, "attached": attached}, do == "draft")
+    elif attached:
         svc.out(account, {"to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body, "images": {}, "attached": attached}, do == "draft")
     else:
         (svc.draft if do == "draft" else svc.compose)(account, bare(to), bare(cc), bare(bcc), subject, body)

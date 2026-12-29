@@ -88,7 +88,7 @@ def move(wid: str, ck: str, cat: str, text: str = "") -> dict:
     that the next reads follow. Their why, sent after the move, completes that lesson."""
     if cat not in CATS:
         raise ValueError(f"no panel {cat!r}: one of {', '.join(CATS)}")
-    row = next((r for r in mail.inbox(wid) if r["key"] == ck), None) or next((r for r in mail.inbox(wid, archived=True) if r["key"] == ck), None)
+    row = next((r for r in mail.inbox(wid, snoozed=True) if r["key"] == ck), None) or next((r for r in mail.inbox(wid, archived=True) if r["key"] == ck), None)
     if not row:
         raise KeyError(ck)
     with lock:

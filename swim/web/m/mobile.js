@@ -5,8 +5,11 @@
    answer what they ask with a tap, start a thread anywhere. It loads the desktop page's renderers (index.html's
    scripts, less the dock, the rail and the projector's panel) and draws its own pages around them:
      #/                    Zero: the chat with Zero's agent (the last one opened here), its other chats a tap away
-     #/threads             every workspace's threads: needs you, working, recent; or all of them
-     #/w/<wid>             one workspace's threads
+     #/threads             every workspace's lists, in three tabs: Threads (the owner's with the agents), Messages (the mail
+                           that matters) and Agents (agent-to-agent threads and the agents' own work), each searched and
+                           narrowed by workspace and time
+     #/w/<wid>             one workspace's lists
+     #/w/<wid>/m/<key>     a mail conversation: read it, reply
      #/w/<wid>/t/<tid>     a thread: read it, reply, answer its cards
      #/new[/<wid>]         start a thread in any workspace
    The renderers call `thread(false)` and `load()` once an answer is sent: this file defines both again, for the phone.
@@ -17,14 +20,15 @@ const M = {
   read: 0,                                      /* when it was read, to read it again at most every M.every */
   every: 2500,
   chat: localStorage.getItem('m:chat') || '',   /* Zero's thread the Zero tab shows */
-  filter: localStorage.getItem('m:filter') || 'active',
+  filter: ['threads', 'messages', 'agents'].includes(localStorage.getItem('m:filter')) ? localStorage.getItem('m:filter') : 'threads',
+  mail: { want: null, ask: null, list: null, more: 0, at: 0, timer: 0, busy: false },  /* the Messages tab: what was asked (/api/mobile/mail), what came back */
   pick: localStorage.getItem('m:pick') || '',   /* the workspace a new thread was last started in */
   files: [],                                    /* attached, waiting to be sent: { id, name, size, type } */
   sending: false,
   model: localStorage.getItem('m:model') || '',  /* the model a new thread starts on; '' is Auto */
   agent: '',                                    /* who a new thread of the New page is with; '' is the workspace's main agent */
   agents: {},                                   /* workspace -> its specialists, read once when it is picked on the New page */
-  /* The All list narrowed: a workspace ('' every one), a time ('' any, 'yesterday' since yesterday began, '3' or '7' days),
+  /* The lists narrowed: a workspace ('' every one), a time ('' any, 'yesterday' since yesterday began, '3' or '7' days),
      words looked for in the title, the last message and the workspace's name. Kept for the session only. */
   find: { ws: '', since: '', q: '' },
 };
@@ -66,7 +70,6 @@ function openProjection(p) {
   window.open(p.url || `/api/ws/${S.route.wid}/threads/${S.thread.id}/projections/${encodeURIComponent(p.id)}`, '_blank', 'noopener');
 }
 function stale() { return false; }      /* dashboard.js: the phone has no dashboard */
-function mailArchived() {}              /* mail.js: the phone has no mail list to update */
 function sendLabel() {}
 function place() {}
 
@@ -81,7 +84,6 @@ async function load(force = true) {
 }
 const wsOf = (id) => (M.data?.workspaces || []).find((w) => w.id === id) || { id, num: '', name: id, colour: null };
 const waitsOnYou = (t) => !!(t.approval || t.needs_you);
-const isActive = (t) => waitsOnYou(t) || t.running || t.unread || t.focus || Date.now() - new Date(t.updated) < RECENT_MS;
 
 /* ---------------------------------------------------------------- router */
 function route() {
@@ -89,6 +91,7 @@ function route() {
   let m;
   if ((m = /^\/w\/([^/]+)\/browser/.exec(h))) return { page: 'browser', wid: m[1] };
   if ((m = /^\/w\/([^/]+)\/t\/([^/?]+)/.exec(h))) return { page: 'thread', wid: m[1], arg: m[2] };
+  if ((m = /^\/w\/([^/]+)\/m\/([^/?]+)/.exec(h))) return { page: 'mail', wid: m[1], arg: decodeURIComponent(m[2]) };
   if ((m = /^\/w\/([^/]+)/.exec(h))) return { page: 'threads', wid: '', only: m[1] };
   if (h.startsWith('/threads')) return { page: 'threads', wid: '' };
   if ((m = /^\/new(?:\/([^/]+))?/.exec(h))) return { page: 'new', wid: '', into: m[1] || '' };
@@ -143,6 +146,7 @@ async function render() {
   if (r.page === 'thread' || (r.page === 'zero' && r.arg)) return threadOpen();
   if (r.page === 'zero') return zeroEmpty();
   if (r.page === 'browser') return mBrowser();
+  if (r.page === 'mail') return mail(true);
   if (r.page === 'chats') return chats();
   if (r.page === 'new') return newPage();
   return threadsPage();
@@ -227,7 +231,7 @@ function row(t, depth = 0) {
     <div class="l3">${why ? `<b>${esc(why)}</b> · ` : ''}${t.from ? `${esc(t.from)}: ` : ''}${esc(plain(t.preview))}</div></a></div>`;
 }
 /* Rows with each sub-thread under the thread it came from, indented (inbox.js): a parent left out comes back, unless archived. */
-const tree = (rows, every = M.data?.threads || []) => threadTree(rows, every).map(([t, d]) => row(t, d)).join('');
+const tree = (rows, every = M.data?.threads || [], loud) => threadTree(rows, every, loud).map(([t, d]) => row(t, d)).join('');
 
 /* Swipe a row left to archive its thread, as a phone's mail app does. Past a third of the row it goes; short of it, it
    comes back. Archived, the row leaves every list at once and a toast offers Undo for a few seconds. Work not merged
@@ -298,58 +302,98 @@ function undoToast(text, undo) {
   const end = setTimeout(() => el.remove(), 5000);
   el.querySelector('button').onclick = () => { clearTimeout(end); el.remove(); guard(undo); };
 }
+/* The three tabs of the lists. Threads: the owner's conversations with the agents (a background thread that needs them
+   too). Messages: the mail. Agents: the threads only agents talk in, and what they do alone (Noctambulist's nights). */
+const M_TABS = [['threads', 'Threads'], ['messages', 'Messages'], ['agents', 'Agents']];
+const byAgents = (t) => !!(t.background || t.nightly);
 function threadsPage() {
   theme(null);
   const r = S.route, only = r.only ? wsOf(r.only) : null;
   head(only ? `<a class="icon" href="#/threads" aria-label="All workspaces">${ICON.back}</a>` : '',
-    only ? `${esc(only.num)} ${esc(only.name)}` : 'Threads', `${only ? `<a class="icon" href="#/w/${esc(only.id)}/browser" aria-label="Browser">${M_ICON.globe}</a>` : ''}<a class="icon" href="#/new${only ? '/' + esc(only.id) : ''}" aria-label="New thread">${M_ICON.pen}</a>`);
-  $('#main').innerHTML = `<div class="mseg" role="group" aria-label="Which threads">
-      ${[['active', 'Active'], ['you', 'Needs you'], ['all', 'All']].map(([k, l]) => `<button data-filter="${k}" aria-pressed="${M.filter === k}">${l}</button>`).join('')}</div>
-    ${M.filter === 'all' ? findBar(only) : ''}
+    only ? `${esc(only.num)} ${esc(only.name)}` : 'All workspaces', `${only ? `<a class="icon" href="#/w/${esc(only.id)}/browser" aria-label="Browser">${M_ICON.globe}</a>` : ''}<a class="icon" href="#/new${only ? '/' + esc(only.id) : ''}" aria-label="New thread">${M_ICON.pen}</a>`);
+  $('#main').innerHTML = `<div class="mseg" role="group" aria-label="Which list">
+      ${M_TABS.map(([k, l]) => `<button data-filter="${k}" aria-pressed="${M.filter === k}">${l}</button>`).join('')}</div>
+    ${findBar(only)}
     <div id="mlist" class="mlist"></div>`;
   $('#main').scrollTop = 0;   /* the newest first, at the top */
   $('.mseg').onclick = (e) => { const b = e.target.closest('[data-filter]'); if (!b) return; M.filter = b.dataset.filter; localStorage.setItem('m:filter', M.filter); threadsPage(); };
   const bar = $('.mfind');
-  if (bar) {
-    bar.oninput = bar.onchange = (e) => { const k = e.target.dataset.find; if (!k) return; M.find[k] = e.target.value; threadsDraw(); };
-    bar.onsubmit = (e) => { e.preventDefault(); document.activeElement?.blur(); };   /* Search on the keyboard closes it */
-  }
+  bar.oninput = bar.onchange = (e) => { const k = e.target.dataset.find; if (!k) return; M.find[k] = e.target.value; threadsDraw(k === 'q'); };
+  bar.onsubmit = (e) => { e.preventDefault(); document.activeElement?.blur(); };   /* Search on the keyboard closes it */
   threadsDraw();
 }
-function threadsDraw() {
+function threadsDraw(typing = false) {
   const box = $('#mlist');
   if (!box || !M.data) return;
-  const r = S.route, every = M.data.threads.filter((t) => !r.only || t.workspace === r.only);
-  let html;
-  if (M.filter === 'all') { const hits = every.filter((t) => found(t, r.only)); html = tree(hits, M.find.q.trim() ? hits : every); }   /* a search shows only what matches */
-  else if (M.filter === 'you') html = tree(every.filter(waitsOnYou), every);
-  else {   /* a family goes whole to the first section one of its members belongs to */
-    const [you, work, rest] = familySections(every, [waitsOnYou, (t) => t.running && !waitsOnYou(t), (t) => !waitsOnYou(t) && !t.running && isActive(t)]);
-    const part = (title, fams) => { const rs = fams.flatMap((f) => f.rows); return rs.length ? `<h2 class="msec">${title}<small>${rs.length}</small></h2>${rs.map(([t, d]) => row(t, d)).join('')}` : ''; };
-    html = part('Needs you', you) + part('Working', work) + part('Recent', rest);
-  }
-  const narrowed = M.filter === 'all' && (M.find.q.trim() || M.find.since || (M.find.ws && !r.only));
-  html = html || `<div class="mempty">${M.filter === 'you' ? 'Nothing waits on you.' : narrowed ? 'No thread matches.' : 'No thread here.'}</div>`;
+  if (M.filter === 'messages') return messagesDraw(typing);
+  const r = S.route, here = M.data.threads.filter((t) => !r.only || t.workspace === r.only);
+  const agents = M.filter === 'agents', every = here.filter((t) => agents ? byAgents(t) : !byAgents(t) || waitsOnYou(t));
+  const hits = every.filter((t) => found(t, r.only)), all = M.find.q.trim() ? hits : every;   /* a search shows only what matches */
+  /* a family goes whole to the first section one of its members belongs to */
+  const [you, work, rest] = familySections(hits, [waitsOnYou, (t) => t.running && !waitsOnYou(t), () => true], all);
+  const loud = agents ? () => true : undefined;
+  const part = (title, fams) => { const rs = fams.flatMap((f) => f.rows); return rs.length ? `<h2 class="msec">${title}<small>${rs.length}</small></h2>${rs.map(([t, d]) => row(t, d)).join('')}` : ''; };
+  let html = agents ? tree(hits, all, loud) : part('Needs you', you) + part('Working', work) + part('Recent', rest);
+  html = html || `<div class="mempty">${narrowed(r) ? 'No thread matches.' : agents ? 'No agent works on its own here.' : 'No thread here.'}</div>`;
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
-/* Above the All list: words to look for, a workspace (not on one workspace's own list) and a time. */
+const narrowed = (r) => !!(M.find.q.trim() || M.find.since || (M.find.ws && !r.only));
+/* The Messages tab: the mail of every workspace (or the one on screen, or the one picked), read from the server, which
+   searches every panel when words are typed; the time is narrowed here. Asked again only when what is asked changes. */
+function messagesDraw(typing = false) {
+  const box = $('#mlist'), r = S.route, f = M.find, m = M.mail;
+  const ask = new URLSearchParams({ ws: r.only || f.ws || '', q: f.q.trim() }).toString();
+  if (m.want !== ask || (m.ask === ask && Date.now() - m.at > 30000 && !m.busy)) {   /* new words, or read over 30 seconds ago */
+    m.want = ask;
+    clearTimeout(m.timer);
+    m.timer = setTimeout(() => guard(async () => {
+      m.busy = true;
+      try {
+        const d = await api(`/mobile/mail?${ask}`);
+        if (m.want !== ask) return;
+        Object.assign(m, { ask, list: d.conversations, more: d.more, at: Date.now() });
+      } finally { m.busy = false; }
+      if (S.route.page === 'threads' && M.filter === 'messages') messagesDraw();
+    }), typing ? 300 : 0);
+  }
+  let html;
+  if (m.ask !== ask && !m.list) html = '<div class="mempty">Reading the mail…</div>';
+  else {
+    html = (m.list || []).filter((c) => since(c.date)).map(mailLine).join('')
+      || `<div class="mempty">${narrowed(r) ? 'No message matches.' : 'No message waits here.'}</div>`;
+    if (m.more && !f.q.trim()) html += `<div class="mempty">${m.more} more not shown: search to find one.</div>`;
+  }
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+}
+/* One mail conversation in the list: its workspace, who wrote, the subject and its first words. */
+function mailLine(c) {
+  const w = wsOf(c.workspace);
+  return `<a class="mrow-t mrow-m ${c.unread ? 'unread' : ''}" href="#/w/${esc(c.workspace)}/m/${encodeURIComponent(c.key)}">
+    <div class="l1">${wsChip(w)}<span class="time cond">${when(c.date)}</span></div>
+    <div class="l2"><span class="st">${mailIcon(c)}</span><span class="nm">${esc(c.from)}</span>${c.count > 1 ? `<small class="mu">${c.count}</small>` : ''}${c.attn === 'you' ? '<span class="readytag">Waits on you</span>' : ''}</div>
+    <div class="l3"><b>${esc(c.subject)}</b>${c.snippet ? ` · ${esc(c.snippet)}` : ''}</div></a>`;
+}
+/* Above every list: words to look for, a workspace (not on one workspace's own list) and a time. */
 function findBar(only) {
   const f = M.find, opt = (v, l, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(l)}</option>`;
   const spaces = only ? '' : `<select data-find="ws" aria-label="Workspace">${opt('', 'All workspaces', !f.ws)}${(M.data?.workspaces || []).map((w) => opt(w.id, `${w.num} ${w.name}`, f.ws === w.id)).join('')}</select>`;
   const times = [['', 'Any time'], ['yesterday', 'Since yesterday'], ['3', 'Past 3 days'], ['7', 'Past 7 days']];
-  return `<form class="mfind" role="search"><input type="search" data-find="q" value="${esc(f.q)}" placeholder="Search threads" enterkeyhint="search" autocomplete="off">
+  return `<form class="mfind" role="search"><input type="search" data-find="q" value="${esc(f.q)}" placeholder="${M.filter === 'messages' ? 'Search messages' : 'Search threads'}" enterkeyhint="search" autocomplete="off">
     <div class="mfind-row">${spaces}<select data-find="since" aria-label="When">${times.map(([v, l]) => opt(v, l, f.since === v)).join('')}</select></div></form>`;
 }
-/* Whether a thread passes the All list's search: every word found (any case, accents ignored), in its workspace, recent enough. */
+/* Whether a thread passes the search: every word found (any case, accents ignored), in its workspace, recent enough. */
 const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function since(date) {
+  const f = M.find;
+  if (!f.since) return true;
+  const from = new Date(); from.setHours(0, 0, 0, 0);
+  from.setDate(from.getDate() - (f.since === 'yesterday' ? 1 : Number(f.since)));
+  return new Date(date) >= from;
+}
 function found(t, only) {
   const f = M.find;
   if (f.ws && !only && t.workspace !== f.ws) return false;
-  if (f.since) {
-    const from = new Date(); from.setHours(0, 0, 0, 0);
-    from.setDate(from.getDate() - (f.since === 'yesterday' ? 1 : Number(f.since)));
-    if (new Date(t.updated) < from) return false;
-  }
+  if (!since(t.updated)) return false;
   const words = fold(f.q).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const w = wsOf(t.workspace), text = fold([t.title, t.preview, t.from, w?.name].join(' '));
@@ -376,12 +420,13 @@ document.addEventListener('click', (e) => {
 });
 
 /* ------------------------------------------------------- the Zero chat */
-/* Home: the app's first page. The quick bar's door (⌘K), a big voice button, the box, and the threads of the last
-   three hours (at most five, the latest first): what is working, what waits on the owner, what was just touched.
-   Nothing recent, nothing drawn: the box and the button are enough. What is typed or said here starts a chat with
-   Zero; the last chat is the Zero tab (#/chat). */
-const HOME_MS = 3 * 3600 * 1000, HOME_MAX = 5;
-const homeThreads = () => (M.data?.threads || []).filter((t) => !bgQuiet(t)).filter((t) => waitsOnYou(t) || t.running || Date.now() - new Date(t.updated) < HOME_MS)
+/* Home: the app's first page, Zero's (its chip on the strip). The quick bar's door (⌘K), a big voice button, the box,
+   and Zero's own threads of the last two days (at most eight, the latest first), with what works or waits on the
+   owner whenever it started: the other workspaces are a chip or the list icon away. Nothing recent, nothing drawn:
+   the box and the button are enough. What is typed or said here starts a chat with Zero; the last chat is #/chat. */
+const HOME_MAX = 8;
+const homeThreads = () => (M.data?.threads || []).filter((t) => t.workspace === 'zero' && !bgQuiet(t))
+  .filter((t) => waitsOnYou(t) || t.running || Date.now() - new Date(t.updated) < RECENT_MS)
   .sort((a, b) => new Date(b.updated) - new Date(a.updated)).slice(0, HOME_MAX);
 function zeroHead(t) {
   head(t ? `<a class="icon" href="#/chats" aria-label="Chats with Zero">${M_ICON.chats}</a>` : '',
@@ -403,7 +448,8 @@ function zeroEmpty() {
   $('#main').innerHTML = `<div class="mhome">
     <a class="mk" href="/quick">Search or ask Zero<kbd>${KEYS}</kbd></a>
     <button class="mtalk" id="hometalk" type="button" aria-label="Talk to Zero">${VOICE_MIC}</button>
-    <div id="homebox"></div><div class="mhomemodel">${modelPick()}</div><div id="homelist" class="mlist"></div></div>`;
+    <div id="homebox"></div><div class="mhomemodel">${modelPick()}</div><div id="homelist" class="mlist"></div>
+    <a class="mhomeall mu" href="#/w/zero">All of Zero's threads</a></div>`;
   $('#homebox').append($('#mcompose'));
   $('#hometalk').onclick = () => guard(voiceToggle);
   modelBind();
@@ -464,6 +510,38 @@ function artsDraw(t) {
   box.append(view);
   Promise.resolve().then(() => SHOWS.find((k) => k.test(on)).draw(view, on, src)).catch(fail);
 }
+/* ----------------------------------------------------------- a mail conversation
+   Opened from the Messages tab: the messages as the desktop draws them (mail.js: the last one open, the earlier folded
+   to a line), then Reply, Reply all and Forward, sent from the mailbox on the owner's tap. Opening it marks it read.
+   Archive, top right, archives it on the mailbox too. mail.js calls `mail(true)` again once a reply is sent: this one. */
+async function mail(fresh) {
+  const r = S.route, w = wsOf(r.wid);
+  if (fresh) { theme(w.colour); head(`<a class="icon" href="#/threads" aria-label="Back to the messages">${ICON.back}</a>`, '', ''); }
+  const c = await api(`/ws/${r.wid}/mail/${encodeURIComponent(r.arg)}`);
+  if (S.route !== r) return;
+  const who = mailPeople(c.messages), last = c.messages[c.messages.length - 1];
+  const names = who.length ? who.slice(0, 2).map((p) => p.name || p.address).join(', ') + (who.length > 2 ? ` and ${who.length - 2} more` : '') : 'You';
+  head(`<a class="icon" href="#/threads" aria-label="Back to the messages">${ICON.back}</a>`, esc(c.subject),
+    `<button class="icon" data-mailarch aria-label="${c.archived ? 'Move to inbox' : 'Archive'}" title="${c.archived ? 'Move to inbox' : 'Archive'}">${ICON.archive}</button>`,
+    `${esc(names)} · ${c.messages.length} message${c.messages.length === 1 ? '' : 's'} · ${esc(w.name)}`);
+  $('#main').innerHTML = `<div class="mmail"><div class="msgs mailmsgs">${c.messages.map((m, i) => mailMessage(m, i === c.messages.length - 1, i === c.messages.length - 1)).join('')}</div>
+    ${c.session ? (last.url ? `<p><a href="${esc(last.url)}" target="_blank" rel="noopener">Answer in ${mailService(last)}</a></p>` : '') : mailReplyBar(c)}</div>`;
+  const root = $('#main .msgs');
+  mailWire(root, c.messages);
+  if (!c.session) mailReplyWire(c);
+  root.onclick = (e) => {
+    const att = e.target.closest('[data-mailatt]');
+    if (!att) return;
+    const m = c.messages.find((x) => x.key === att.closest('[data-mk]')?.dataset.mk);
+    if (m) window.open(mailAttSrc(m, +att.dataset.mailatt), '_blank', 'noopener');   /* no projector on the phone: a tab of its own */
+  };
+  $('#mhead [data-mailarch]').onclick = () => guard(async () => {
+    await api(`/ws/${r.wid}/mail/${encodeURIComponent(c.key)}/archive${c.archived ? '?back=true' : ''}`, 'POST');
+    M.mail.at = 0;   /* the list reads the mail again */
+    location.hash = '#/threads';
+  });
+}
+
 /* ----------------------------------------------------------- a thread */
 async function threadOpen() {
   const r = S.route;

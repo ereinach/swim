@@ -36,10 +36,12 @@ def kind(name: str) -> tuple[str, str]:
 
 
 def build(sender: str, to: list[str], cc: list[str], bcc: list[str], subject: str, body: str,
-          images: dict[str, Path], attachments: list[Path], signature: str = "", heads: dict | None = None) -> bytes:
+          images: dict[str, Path], attachments: list[Path], signature: str = "", heads: dict | None = None,
+          html_body: str = "", quote: str = "") -> bytes:
     """The message as bytes. `images` maps each image's path as the body writes it to its file; `attachments` are the
     files that go along. `signature` is the mailbox's own (HTML), added under the text as its tools add it; `heads`, more
-    header lines (a reply's)."""
+    header lines (a reply's). `html_body`, the writer's HTML (web/mailwriter.js), cleaned here, its images by their ref
+    (`<img data-ref>`), in place of the Markdown `body`; `quote`, the conversation quoted under a reply (HTML)."""
     msg = EmailMessage()
     for k, v in (("From", sender), ("To", ", ".join(to)), ("Cc", ", ".join(cc)), ("Bcc", ", ".join(bcc))):
         if v:
@@ -58,12 +60,23 @@ def build(sender: str, to: list[str], cc: list[str], bcc: list[str], subject: st
         marks[word] = (f'<img src="cid:{cids[ref][1:-1]}" alt="{html.escape(m[1])}" style="max-width:100%">'
                        if ref in cids else html.escape(m[0]))
         return word
-    rich = richtext.rich(IMAGE.sub(mark, body), always=True)[0]
-    for word, tag in marks.items():
-        rich = rich.replace(word, tag)
+    if html_body:  # the writer's: its own images by ref, the text part made from it
+        def img(m: re.Match) -> str:
+            ref = html.unescape(m[1])
+            return f'<img src="cid:{cids[ref][1:-1]}"' if ref in cids else "<img"
+        rich = '<div style="font-family:sans-serif;font-size:14px;line-height:1.5">' + \
+            re.sub(r'<img data-ref="([^"]*)"', img, richtext.clean(html_body)) + "</div>"
+        plain = richtext.plain(richtext.clean(html_body))
+    else:
+        rich = richtext.rich(IMAGE.sub(mark, body), always=True)[0]
+        for word, tag in marks.items():
+            rich = rich.replace(word, tag)
     if signature:
         plain += "\n\n-- \n" + re.sub(r"<[^>]+>", "", re.sub(r"(?i)<br\s*/?>|</(div|p)>", "\n", html.unescape(signature))).strip()
         rich += f'<br><div class="gmail_signature">{signature}</div>'
+    if quote:  # under the signature, as Gmail writes a reply; the text part quotes it too
+        rich += f'<br><div class="gmail_quote">{quote}</div>'
+        plain += "\n\n" + "\n".join("> " + ln for ln in richtext.plain(richtext.clean(quote)).split("\n"))
     msg.set_content(plain)
     msg.add_alternative(rich, subtype="html")
     if images:

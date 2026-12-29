@@ -41,6 +41,7 @@ async function render() {
     stamp(seatId());
     WHERE[seatId()] = S.route.arg === 'dashboard' && S.route.page === 'inbox' ? base() : location.hash;
     sessionStorage.setItem('where', JSON.stringify(WHERE));
+    if (S.route.page === 'inbox') { LISTED[seatId()] = location.hash.replace(/^#\/?/, '#/'); sessionStorage.setItem('listed', JSON.stringify(LISTED)); }   /* where Back goes (core.js, backTo) */
   }
   /* The state is asked again, but a workspace already known is drawn at once from what the last one said: going
      from one to another no longer waits for /api/state before its page asks for its own data. */
@@ -76,6 +77,7 @@ async function tick(here, only) {
   dock(); place(); picker(); gitBar(); healthLine(); if (typeof lockSync === 'function') lockSync();
   await dockView();
   if (here && S.route.page === 'inbox' && PROJ_ROLE !== 'projector') await inbox(false);
+  if (here && S.route.page === 'mail' && typeof mailLive === 'function') await mailLive(only);   /* new messages of the conversation on screen (mailwatch.js) */
   if (here && S.route.page === 'calendar' && !document.activeElement?.matches?.('input')) await calendar(false);
   if (here && S.route.page === 'thread') {
     if (only && !only.has(S.route.arg) && !(S.thread?.started || []).some((x) => only.has(x.id))) await threadList();   /* another thread's change: the list beside shows it, this thread is not read again */

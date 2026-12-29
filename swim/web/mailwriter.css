@@ -1,0 +1,75 @@
+/* The writer (mailwriter.js): a reply on a conversation's page, and the Cmd+M sheet */
+.mw { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; }
+.mwrow { position: relative; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 2px 0; }
+.mwrow[hidden] { display: none; }
+.mwrow > label, .mwrow > span:first-child { flex: 0 0 56px; color: var(--mu); font-size: 13px; }
+.mwrow > input, .mwrow > select { flex: 1; border: 0; background: transparent; color: var(--fg); font: inherit; padding: 6px 0; outline: none; }
+.mwbox { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 32px; cursor: text; }
+.mwbox input { flex: 1; min-width: 140px; border: 0; background: transparent; color: var(--fg); font: inherit; padding: 6px 0; outline: none; }
+.mwchip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--tint); font-size: 13px; }
+.mwchip button { border: 0; background: transparent; color: var(--mu); padding: 0 4px; min-height: 0; cursor: pointer; }
+.mwchip button:hover { color: var(--fg); }
+.mwccs { display: flex; gap: 2px; }
+.mwccs button { border: 0; background: transparent; color: var(--mu); font-size: 13px; padding: 2px 6px; min-height: 0; }
+.mwccs button:hover { color: var(--fg); }
+.mwsug { position: absolute; top: 100%; left: 66px; z-index: var(--z-pop); min-width: 280px; max-width: 460px; display: flex; flex-direction: column;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12); padding: 4px; }
+.mwsug[hidden] { display: none; }
+.mwsug button { text-align: left; border: 0; background: transparent; color: var(--fg); padding: 6px 10px; border-radius: 6px; min-height: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.mwsug button b { font-weight: 500; }
+.mwsug button.on, .mwsug button:hover { background: var(--tint); }
+.mwbar { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 4px 0; }
+.mwbar button { border: 0; background: transparent; color: var(--fg); padding: 4px 8px; border-radius: 6px; min-height: 0; font-size: 13px; }
+.mwbar button:hover { background: var(--tint); }
+.mwbar button[hidden] { display: none; }
+.mwsep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+.mwai { color: var(--ac) !important; }
+.mwbar .mwai { margin-left: auto; }
+.mwdraftask { display: flex; gap: 8px; align-items: center; }
+.mwdraftask[hidden] { display: none; }
+.mwdraftask input { flex: 1; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; }
+.mwed { min-height: 140px; max-height: 60vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  color: var(--fg); line-height: 1.5; outline: none; overflow-wrap: anywhere; }
+.mwed:focus { border-color: var(--ac); }
+.mwed:empty::before { content: attr(data-placeholder); color: var(--mu); pointer-events: none; }
+.mwed blockquote, .mwquote blockquote { margin: 4px 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--mu); }
+.mwed h1, .mwed h2, .mwed h3 { margin: 6px 0; font-size: 1.15em; }
+.mwed img { max-width: 100%; border-radius: 4px; }
+.mwed ul, .mwed ol { margin: 4px 0; padding-left: 24px; }
+.mwsig { position: relative; padding: 4px 32px 4px 12px; color: var(--mu); font-size: 13px; }
+.mwsig[hidden] { display: none; }
+.mwsig img { max-width: 240px; max-height: 80px; }
+.mwsig .icon { position: absolute; top: 0; right: 0; }
+.mwsigback, .mwmore { align-self: flex-start; border: 0; background: transparent; color: var(--mu); font-size: 13px; padding: 2px 8px; min-height: 0; }
+.mwsigback[hidden] { display: none; }
+.mwmore { background: var(--tint); border-radius: 6px; letter-spacing: 2px; margin-left: 12px; }
+.mwquote { padding: 4px 12px; font-size: 13px; max-height: 320px; overflow: auto; }
+.mwquote[hidden] { display: none; }
+.mwquote button { border: 0; background: transparent; color: var(--mu); text-decoration: underline; padding: 0; min-height: 0; font-size: 12px; }
+.mwfiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.mwfiles:empty, .mwwarn:empty { display: none; }
+.mwwarn { color: var(--adv); font-size: 13px; }
+.mwfoot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mwready { display: flex; gap: 8px; align-items: baseline; margin-top: 12px; padding: 8px 12px; border-radius: 10px; background: var(--tint); font-size: 13px; }
+.mwready[hidden] { display: none; }
+.mwsel { position: fixed; z-index: var(--z-float); display: flex; flex-wrap: wrap; gap: 2px; align-items: center; max-width: min(640px, calc(100vw - 16px));
+  padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .14); font-size: 13px; }
+.mwsel button { border: 0; background: transparent; color: var(--fg); padding: 4px 8px; border-radius: 6px; min-height: 0; }
+.mwsel button:hover { background: var(--tint); }
+.mwsel button[hidden] { display: none; }
+.mwsel input { width: 180px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+.mwsel [data-state]:empty { display: none; }
+.mwsheet .mw { padding-top: 0; }
+.mwsigpref textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; }
+
+/* a suggestion: the face, the name with what was typed marked, the address under it */
+.mwsug button { display: flex; align-items: center; gap: 8px; }
+.mwsug .mailface { flex: none; }
+.mwsugtext { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.mwsugtext > * { overflow: hidden; text-overflow: ellipsis; }
+.mwsugtext .mu { font-size: 12px; }
+.mwsug mark { background: transparent; color: var(--ac); font-weight: 600; }
+.mwsughint { font-size: 11px; padding: 4px 10px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+.mwfile[data-see] { cursor: pointer; }
+.mwfile[data-see]:hover { background: var(--tint); }

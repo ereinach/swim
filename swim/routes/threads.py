@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, guardian, h2h, habits, history, mail, noctambulist, office, permissions, projector, records, replan, reports, rewind, store, terminal, tidy
+from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, goallink, guardian, h2h, habits, history, mail, noctambulist, office, permissions, projector, records, replan, reports, rewind, store, terminal, tidy
 from .common import PORT, Text, fast
 
 router = APIRouter()
@@ -103,7 +103,9 @@ def summary(t: dict, plans: dict | None = None, unmerged: set | None = None, foc
         "approval": next((a["tool"] for a in permissions.pending(t)), ""),
         "context": t.get("context"),  # how much of the model's context the session fills
         "messages": t.get("count", len(t["messages"])),  # a head (store.thread_heads) keeps only the last
+        "tight": bool(t.get("tight")) and not agent.running(t),  # its turn waits for the machine's memory (ram.py)
         "later": bool(t.get("later")),  # sent with !!later: it waits for the window to have room
+        "queued": bool(t.get("queued")),  # automated, waiting for the ones before it (waitline.py)
         "suggest_archive": t.get("suggest_archive") or "",  # the agent, or Tidy at night, says it looks finished
         "artefacts": len(projector.artefacts(t)),  # what the owner or the agent pinned: the thread's central pieces
         "projections": len({p["title"] for p in t.get("projections") or []}),  # as the projector counts them: the last under each title
@@ -149,6 +151,22 @@ def _across(t: dict) -> dict:
     return out
 
 
+def _listed(rows: list[dict], wid: str) -> list[dict]:
+    """Each row with the goal of the owner's list it works toward (`goal`, its words), or `side`: today has a list and
+    the thread is not on it, so Home leaves it in Threads (goallink.py). A row of Zero kept in a project is asked there."""
+    on: dict[str, dict | None] = {}
+    for r in rows:
+        w = (r.get("across") or {}).get("workspace") or wid
+        if w not in on:
+            try:
+                on[w] = goallink.listed(w)
+            except Exception:  # the day cannot be read: Home shows what waits on the owner, as with no list
+                on[w] = None
+        r["goal"] = (on[w] or {}).get(r["id"], "")
+        r["side"] = on[w] is not None and r["id"] not in on[w]
+    return rows
+
+
 def _delegated(archived: bool) -> list[dict]:
     """The threads Zero started in the projects, for Zero's own lists: each is stored in its project and nowhere else,
     and shows in Zero too, under the thread of Zero it came from (`parent`), saying where it is (`across`)."""
@@ -161,6 +179,13 @@ def _delegated(archived: bool) -> list[dict]:
                 row = _there({"workspace": wid, "id": h["id"]}, known, heads)
                 out.append({**row, "parent": h["origin"], "across": {k: row[k] for k in ("workspace", "num", "name", "colour")}})
     return out
+
+
+def _for_goal(wid: str, t: dict) -> dict | None:
+    try:
+        return goallink.of(wid, t)
+    except Exception:
+        return None
 
 
 def full(t: dict) -> dict:
@@ -179,7 +204,7 @@ def full(t: dict) -> dict:
     work = store.work(wid, t)
     held = {t["id"]} if work and work.get("ahead") else set()  # its work not merged: Noctambulist leaves it
     return {**t, **about, "tasks": _plan(t), "running": agent.running(t), "who": agent.who(t), "work": work, **_across(t),
-            "archives_in": noctambulist.archives_in(t, held),
+            "archives_in": noctambulist.archives_in(t, held), "for_goal": _for_goal(wid, t),
             "parent_thread": next((link(x) for x in others if x["id"] == t.get("parent")), None),
             "children": [link(x) for x in reversed(others) if x.get("parent") == t["id"]]}
 
@@ -217,7 +242,7 @@ def _threads(wid: str, archived: bool, q: str):
         rows = [summary(t, plans, waiting, focused) for t in every if t["archived"] == archived and not (t.get("quick") and not archived) and not t.get("hidden")]
         if wid == "zero":  # what Zero started in the projects shows here too
             rows = sorted(rows + _delegated(archived), key=lambda r: r["updated"], reverse=True)
-        return fast(rows)
+        return fast(rows if archived else _listed(rows, wid))
     return fast([{**summary(t, plans, waiting, focused), "hit": hit} for t in every if not t.get("hidden") and (hit := _hit(t, words)) is not None])
 
 
@@ -409,9 +434,9 @@ def news(wid: str, tid: str):
 
 @router.post("/api/ws/{wid}/threads/{tid}/start")
 def start_now(wid: str, tid: str):
-    """A thread left for later, started now."""
+    """A thread left for later or waiting in line (waitline.py) or for memory (ram.py), started now."""
     store.update_thread(wid, tid, later=None)
-    return full(agent.start(wid, tid, PORT))
+    return full(agent.start(wid, tid, PORT, now=True))
 
 
 @router.patch("/api/ws/{wid}/threads/{tid}/limit")
@@ -684,6 +709,22 @@ def merge(wid: str, tid: str, request: Request):
     merged = store.merge(wid, tid)
     habits.happened(wid, "thread.merged", merged["title"], tid)
     return full(store.get_thread(wid, tid))
+
+
+class GoalLink(BaseModel):
+    task: str = ""
+    week: str = ""
+    none: bool = False  # a side quest: off the list, whatever a task says
+    clear: bool = False  # nothing said: back to what its tasks say
+
+
+@router.put("/api/ws/{wid}/threads/{tid}/goal")
+def thread_goal(wid: str, tid: str, body: GoalLink, request: Request):
+    """The owner says which goal of their list a thread is for (goallink.py). Theirs only."""
+    if getattr(request.state, "agent", None):
+        raise HTTPException(403, "only the owner says which goal a thread is for")
+    goal = None if body.clear else {} if body.none else {k: v for k, v in (("task", body.task), ("week", body.week)) if v}
+    return full(goallink.link(wid, tid, goal, goallink.YOU))
 
 
 @router.patch("/api/ws/{wid}/threads/{tid}")

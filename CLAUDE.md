@@ -424,7 +424,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   What was read on the service shows as read, and what the owner opens here is marked read there (Mark as unread too);
   archiving a conversation archives it there too.
   A reply written in a conversation (Reply, Reply all, a draft of the mailbox opened there) is kept in the mailbox's drafts as
-  it is typed (`mailKeeper` in `web/mail.js`, `mail.redraft`: each service's `keep_draft`, made once and written again by its id),
+  it is typed (the writer, `mwKeeper` in `web/mailwriter.js`, `mailwrite.keep`; before it `mailKeeper`, `mail.redraft`: each service's `keep_draft`, made once and written again by its id),
   saved at once when the owner leaves the page, a copy in the browser meanwhile; Send sends that draft, Discard deletes it.
   The Home list's panels are Zero's sort by priority (mailprio.py, from mailread.py's read): the first shows the threads, the rest only their mail,
   and the rail's unread count is the pressing panels'. `mail.panel` still reads Gmail's tabs (category labels; Outlook's
@@ -438,8 +438,30 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   Mail has its own lock (`mail.lock`), never `store.lock`: a fetch rewrites large files and keeps no thread waiting.
   The Inbox is kept while what it is made from does not change (`_made_from`: the stats of its accounts, the filters,
   People, routing, the workspaces); the rail and focus read it without waiting (`mail.ready`), made again in the background.
-  `web/mail.js` draws the rows, the mail page and the Filter out modal. A message's attachments are previews (an image as itself, a PDF's first page, else its kind; `mailAtts`), fetched once from the mailbox (`mail.attachment`, `GET …/mail/attachment/<mk>/<n>`, sandboxed but a PDF) and opened by a click as a projector tab of the place on screen (`mailAttOpen`: a local tab, as a file opened from a link, drawn from its `src`). The Home list asks only the panel on screen, a page of
+  `web/mail.js` draws the rows, the mail page and the Filter out modal. A message's attachments are previews (an image as itself, a PDF's first page, else its kind; `mailAtts`), fetched once from the mailbox (`mail.attachment`, `GET …/mail/attachment/<mk>/<n>`, sandboxed but a PDF) and opened by a click (`mailAttOpen`: the attachments modal, a carousel of the message's files, attachments.js; Cmd or Ctrl click, a local tab of the projector, as a file opened from a link, drawn from its `src`). The Home list asks only the panel on screen, a page of
   it at a time (`GET …/mail?panel=&limit=`, `more`; `limit=0` for the status alone).
+- `swim/mailsearch.py`, `web/mailsearch.js`: mail search on par with Gmail's. The Inbox's box (`q`, `local`) searches the
+  mail held at once: senders, recipients, subjects, starts and bodies, accents aside, with `from:`, `to:`, `subject:`,
+  `has:attachment`, `is:unread`/`is:read` and `"phrases"` (any other operator is said, `unsupported`). Bodies: each day's
+  file folded once and kept as bytes (`deep`, `_low`, LOW_MAX, newest days first), a word's offset naming its body
+  (`_STARTS`, no parse); BUDGET seconds of days not kept per search, then `warm` in the background (off under pytest);
+  each answer kept while the Inbox and the bodies stay the same. "Search all of Gmail" or Enter (`POST …/mail/search`,
+  the owner's only, `remote`): the query as typed to each mailbox's own `search` (Gmail's `q`, Outlook's `$search`, one
+  entry per class of mailboxes.SERVICES), metadata, one page of `mailboxes.FOUND`, kept KEEP seconds. A conversation it
+  found that Swim does not hold is kept in memory (`_FOUND`) for the workspace that found it, and mail.py reads it as
+  held (`_of`, `_mark`: opened, archived, marked, answered, drafted; Gmail's fetched whole as usual, Outlook's by
+  `found`), never put in the 90-day box; `found` on the conversation. A Gmail link to old mail is fetched the same way
+  (`lookup`, from `mail/find`). Zero sees every result; another workspace only those from a sender of its Inbox's
+  conversations, else Zero.
+- `swim/mailfolders.py`, `routes/mailfolders.py`, `web/mailfolders.js`: Sent and Drafts, two tabs at the right of the Messages
+  tab's panels, after a divider (`mailFolderTabs`, hooked in `panelTabs`; the folder kept per workspace, `swim.folder.<wid>`).
+  Asked of the mailbox only when opened, a page at a time (`PAGE`, one call per page and mailbox, no bodies: `sent_page`,
+  `drafts_page` on Gmail and Outlook in mailboxes.py), kept `KEEP` seconds, one fetch at a time per account, dropped when a
+  draft is saved, sent or discarded from Swim (`forget`, from the mail and compose routes); the routine never asks them. A held
+  conversation of a shared account shows only where the Inbox puts it (`mail.reason`). A conversation Swim holds none of
+  opens from its row all the same (`thread`, the fallback of `mail.conversation`, `_drafting`, `send`). A draft clicked
+  (`open_draft`): a reply goes to its conversation's card, a new email to the Cmd+M sheet (`newMail(draft)`), saved or sent
+  as that draft (`save_new`, `keep_new`); Discard is two clicks (`discard`). Saving, sending, discarding: the owner's only.
 - `swim/mailread.py`: Zero reads each new mail once. Every account a workspace reads, after each fetch (`soon`, from
   `mail.fetch` and `mail.run`) and every 10 minutes (`routine`): each conversation of the last `DAYS` that is new, got a
   message, or is urgent for `STALE` hours (`due`) is read by one step on Haiku, `BATCH` at a time, `MOST` a pass (`judge`):
@@ -473,13 +495,23 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   only; "Move to" on the conversation, `mailPrio` in `web/mail.js`) stays until a message comes and is a lesson in the
   mail manifest. The route lays the panel over the Inbox's rows; the rail counts the
   unread of `TOP` (`unread`). The moves are kept in the workspace's `runs/mail/prio.json`.
-  A workspace's home is in tabs (`INBOX_VIEWS` in `web/inbox.js`): Dashboard, Home (only what waits on the owner: the projects,
+  A workspace's home is in tabs (`INBOX_VIEWS` in `web/inbox.js`): Dashboard, Home (the threads of the owner's list while today has goals, goallink.py, else what waits on the owner; the projects,
   For you and the alerts, `needsYou`), Threads (every thread), Messages (the mail by its panels, `panelMail`), Archived, History.
   The Home list's top, "For you" (`inboxRows` in `web/inbox.js`), is who waits on whom: a person who wrote last
   (`mail.person`: not the owner, a list, nor a machine's address, `MACHINE`) sorted urgent or important or in focus
   (`attention`: `attn` "you" on the row, in the first panel from every panel), then the same with a reply ready, then a
   thread that asks the owner something this week (`forYou`: not a tool refused, `why` lock, nor Noctambulist's, `nightly`).
   A machine's urgent mail is an "alert", folded apart under it, the same one once. Focus is no section: it ranks within.
+- `swim/mailbatch.py`, `swim/mailsnooze.py`, `routes/mailbatch.py`, `web/mailtriage.js`: mail triaged from the list, as in Gmail. On a mail row
+  (hover or focus) Archive, Mark read/unread and Snooze in place of its time; a checkbox selects (Shift a range) and a bar acts on the
+  selection (Archive, read, unread, Snooze, Move to a panel). Shown at once, put back with the error when refused, an Undo toast. One
+  call for the lot (`POST …/mail/batch`, the owner's only): grouped by account, one service call each where it takes many (Gmail's
+  batchModify, `archive_many`/`mark_many` in mailboxes.py), the account file written once (`mail._mark`); a move writes prio.json once
+  and one lesson. Snooze is Swim's alone, never Gmail's: `runs/mail/snooze.json` per workspace ({until, last}); laid over the rows
+  (`mailsnooze.laid`, from `mail._made` and `_ready`, never in the sort), kept while the rows, the file and the count of snoozes come due
+  (`stamp`, a bisect) stay the same. Snoozed rows leave every list, the rail's count and focus (`mail.inbox(snoozed=True)` gives them
+  all); back at its time first and in For you (`snoozed.back`), at once on a new message; done when opened or archived. The Snoozed
+  tab (`panel=snoozed`) lists them with Unsnooze; the conversation page has Snooze beside Archive (`mailSnoozeButton`).
 - `swim/mailrules.py`: the mail rules, every workspace's IN filters listed in Zero's Preferences → Mail & calls (`every`),
   `edit` the owner's change, tested on the mail held (`test`: agrees with every placement before, not most mail) and
   refused with why. A rule's "caught N conversations" opens them in a modal (`caught`, `mrShow` in `web/mailrules.js`).
@@ -516,6 +548,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   always on the same one, at a lower priority: a sort never holds the server's interpreter. A worker ends once its server is
   gone (`_orphan`). On once the server starts it;
   a test or a script sorts in its own process. Large answers skip FastAPI's per-value walk (`routes/common.fast`).
+- `swim/mailwatch.py`, `web/mailwatch.js`: the mail watch, mail in about a minute. Each account a workspace reads gets a
+  cheap look (`changed(account, state)` on each class of mailboxes.SERVICES: Gmail's history from the historyId kept, one
+  call, ~0.3 s; Outlook's inbox counts), every `FAST` seconds while the owner is on Swim (the screen ping), `SLOW` after
+  `AWAY`, none after `GONE` (mail.routine's 15-minute fetch stays the fallback); a failed look waits twice as long each
+  time. Mail came: `mail.fetch` from the last fetch (`margin`, not an hour; `reads` False where the look says what was read,
+  `MOVES`). Read, unread or archived in Gmail: set on the messages held with no fetch (`apply`; nothing written when it shows
+  so already, an `owed` one kept). State in memory only. Off under pytest. A conversation on screen takes in its new
+  messages without a reload (`mailLive`, from `tick` in app.js; every 15 s at most, only on a change that is no thread's).
 - `swim/mailboxes.py`: the services mail is fetched from (Gmail, Outlook, a web session as `Session`), one class each
   in `SERVICES`, read through Composio's API. mail.py keeps and sorts what they bring.
 - `swim/sessions.py`: web sessions, services read through a sign-in in the desktop app's browser where no API reaches
@@ -662,7 +702,26 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `web/figures.js`: an agent's drawings in its reply: an `svg` block (cleaned: no scripts, styles or outside addresses; its ids
   made its own) or a `mindmap` block (an indented list, laid out here), drawn by `md` in the page's colours, one entry of
   `FIGURES` per kind. Enlarge keeps it as a projection of the thread (`projector.figure`, the same drawing once) and opens it.
-- `swim/richtext.py`: the email card's style bar (`emBar` in `web/compose.js`) writes Markdown (bold, italic, link, lists) into the text; `rich` makes it HTML when a new mail is sent or drafted (Gmail, Outlook), plain text when there is none. Replies in a conversation stay plain.
+- `swim/richtext.py`: the email card's style bar (`emBar` in `web/compose.js`) writes Markdown (bold, italic, link, lists) into the text; `rich` makes it HTML when a new mail is sent or drafted (Gmail, Outlook), plain text when there is none. The writer's HTML
+  (below) goes through `clean` (a few tags, a link's https/mailto address, an image by its upload's ref; never a script, a
+  style or an outside image) and `plain` (its text part), in `mime.build` (`html_body`, `quote`).
+- `swim/mailwrite.py`, `routes/mailwrite.py`, `web/mailwriter.js`: the writer, mail written as in Gmail: one component
+  (`mailWriter`) for Reply, Reply all, Forward and a draft opened again on a conversation's page (`mwReplyWire`,
+  `mwDraftEdit`, hooked from `mailReplyWire` and `mailDraftEdit` in `web/mail.js`) and the Cmd+M sheet (newmail.js). Rich
+  text as it reads, kept as HTML (contenteditable; Cmd+B/I/U/K, lists, quote, heading; a paste keeps simple formatting,
+  `mwClean`); To, Cc, Bcc as chips suggested from `contacts` (who the owner wrote to, directory.py, then People; made once
+  per workspace and kept `CONTACTS_KEPT`, loaded once by the page and filtered there); the mailbox's signature under the
+  text and taken off for one mail (`sig`; Gmail's own through `Gmail.sender`, kept `SENDER_KEPT` per account; the owner's
+  per mailbox in Preferences → Mail & calls, `own_signature`, which Outlook needs and wins for Gmail); the last message
+  quoted under a reply behind "•••" (`quote`); files and images pasted in place (uploads refs, `_files`, 25 MB said
+  first; a chip opens the file in the attachments modal; a text that speaks of a file with none attached, `mwForgot`, is said
+  and holds Send once); Send counts down 10 s with Undo, Cmd+Enter. A reply is kept in the mailbox's drafts as typed (`mwKeeper`, one
+  save per pause, as mailKeeper did) and sent from there as HTML (`keep`, `POST …/writer/<ck>/keep`); a forward goes by the
+  mailbox's forward, its note as text, no file. AI on the owner's click only, one Haiku step each: a selection's bar
+  (`mwSelAi`: Improve, Shorter, formal, friendly, spelling, Translate, an instruction; replaced in place, Undo/⌘Z) and Draft a
+  reply (`draft`, from a line of what to say and a few of the owner's replies to that person); both on LinkedIn and
+  WhatsApp's plain box too (`mwChatAi`). The reply H2H prepared opens in the writer (`prepared`), and is marked sent from it
+  (`_prepared`, compose._done). Routes under `/writer/` (`/mail/<ck>` takes any word), the owner's but the mailboxes.
 - `swim/compose.py`: an `email` block, a mail an agent wrote for the owner (header lines, a blank line, the body), kept on
   the message (`emails`). `web/compose.js` draws it as a card edited in place (edits kept in the browser until it goes); the
   owner saves it as a draft in a mailbox or sends it (`POST …/emails`, never an agent), through mail.py's services
@@ -684,15 +743,17 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   several picks in one cart) go to the workspace's browser, where the owner's synced cookies sign them in (`openBrowser`).
 - `web/post.js`: a `post` block, a text an agent wrote for the owner to publish (a LinkedIn post, a tweet), its site after the
   block's name: md() draws it as a card whose plain text is edited in place (kept in the browser by the text as written), copied, with its length against the site's limit (`POST_MAX`).
-- `web/newmail.js`: Cmd+M, a sheet for a new email the owner writes themselves, no thread (`compose.write`, `POST /api/ws/<id>/emails`, never an agent's). Also Cmd+N (new thread), Cmd+P (projector), Cmd+Shift+P (browser tab), in `web/shortcuts.js`.
+- `web/newmail.js`: Cmd+M, a sheet holding the writer (mailwriter.js) for a new email the owner writes themselves, no thread (`compose.write`, `POST /api/ws/<id>/emails`, never an agent's). Also Cmd+N (new thread), Cmd+P (projector), Cmd+Shift+P (browser tab), in `web/shortcuts.js`.
 - `swim/cards.py`: more cards of a reply: `event` (put on the calendar as edited: the owner's Google Calendar when the workspace ticks one, `google`, else Swim's) and `person` (added to People or linked,
   with who People may have already, `known`), applied by the owner's click (`POST …/cards`); `compare` (a table to sort and
   pick from, drawn as an A2UI surface, surfaces.py) and `revise` (a text before and after, each change accepted or turned down), answered as a message.
   `web/cards.js` draws them. A `message` block is an email block that answers a LinkedIn conversation (`compose.channel`).
   A `chart` block (CSV) is a figure, drawn by `web/figures.js`.
 - `web/m/`: the phone app, at `/m` (`routes/mobile.py`; the desktop page sends a phone there): Home (⌘K to the quick bar, a big voice button, the box, the threads of the last three hours, five at most) and the
-  last chat with Zero (`#/chat`), every
-  workspace's threads in one list (`GET /api/mobile`, the owner's only), a thread read, answered and its cards tapped, a new
+  last chat with Zero (`#/chat`); Home's list is Zero's own threads. Every workspace's lists in three tabs, each searched and
+  narrowed by workspace and time: Threads (the owner's with the agents, `GET /api/mobile`, the owner's only), Messages (the mail
+  above Information and the last days' unsorted, every workspace's once, `GET /api/mobile/mail`; a conversation read and answered
+  at `#/w/<ws>/m/<key>`, drawn by mail.js) and Agents (background threads and Noctambulist's, `byAgents`), a thread read, answered and its cards tapped, a new
   thread anywhere, with the workspace's main agent or one of its specialists where it has some (`whoPick`, as the desktop's `agentPicker`). A thread's top bar stays while it scrolls: its title, who it is with (the agent; the correspondent of a
   thread about a mail, `mail_with`), its count of messages, and Archive (`headSub`, `headArchive`). `index.html` loads the desktop page's renderers (thread.js, blocks.js, cards…) less the dock, rail and
   projector panel, then `mobile.js`, which draws its own pages and defines `thread()` and `load()` again for them. A PWA:
@@ -744,6 +805,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   Haiku, in the background, names the steps the reply shows are done, each with a quote Python finds in the reply (or a
   changed file's path). Forward only (todo or run to done; a blocked step is the owner's). Kept on the reply (`replan`), drawn
   under it by `web/replan.js` with an Undo on each (`POST …/threads/<tid>/replan/undo`).
+- `swim/goallink.py`, `web/goallink.js`: goal links, which threads work toward the owner's list (today's goals and the week's,
+  day.py), so a workspace's Home shows those and leaves side quests in Threads. A thread is on the list by a task of it
+  (as `day.thread_ids`), by its own link (`goal` on the thread: a task or a goal of the week; written by Swim when titles.py
+  names it, the same step asked, `offer`, `took`; or by the owner on the thread's page, `goal_by` "you", `{}` a side quest), or
+  by its parent. The thread list says `goal` or `side` on each row (`_listed` in `routes/threads.py`); Home (`needsYou` in
+  `web/inbox.js`) then shows the rows with a goal, whatever their state, and the mail of people who wait, never a side quest,
+  even one that asks something. A day with no goals or freestyle has no list (`listed` is None): Home as before, what waits
+  on the owner. `PUT …/threads/<tid>/goal` is the owner's only. No model of its own. Standard library only.
 - `swim/titles.py`: a thread's title, named again by a step on Haiku after its 1st, 5th and 15th exchange (one agent reply each),
   in the background. A title the owner wrote (`named` on the thread) stays.
 - `swim/skillfind.py`, `web/skills.js`: the skills catalogue, in the Agents page: a Library tab (the skills grouped by tag, filtered

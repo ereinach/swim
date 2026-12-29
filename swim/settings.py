@@ -44,7 +44,7 @@ from . import auth, store
 KEY_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 RESERVED = {"PATH", "HOME", "SHELL", "USER", "PWD", "MCP_TOOL_TIMEOUT"}
 DEFAULTS = {"permission_mode": "acceptEdits", "model": "", "model_source": "", "quick_keys": "Alt+Space",
-            "runner": "claude", "agent_reserve": 30}  # agent_reserve: % of each window kept for the owner (budget.py)  # what agents run on: an entry of runners.RUNNERS
+            "runner": "claude", "agent_reserve": 30, "auto_at_once": 1, "agent_room": 1000}  # agent_room: MB of memory kept free (ram.py)  # auto_at_once: automated turns at a time (waitline.py)  # agent_reserve: % of each window kept for the owner (budget.py)  # what agents run on: an entry of runners.RUNNERS
 # The quick bar's keys, as Electron names them (desktop/quick.js): modifiers, then one key. At least one modifier,
 # but for a function key alone.
 KEYS_RE = re.compile(r"((Command|Control|Alt|Shift|Super)\+){1,4}([A-Z0-9]|F\d{1,2}|Space|Up|Down|Left|Right|Enter|Tab|"
@@ -73,7 +73,8 @@ def preferences() -> dict:
 
 def set_preferences(permission_mode: str | None = None, model: str | None = None,
                     model_source: str | None = None, quick_keys: str | None = None, runner: str | None = None,
-                    agent_reserve: int | None = None) -> dict:
+                    agent_reserve: int | None = None, auto_at_once: int | None = None,
+                    agent_room: int | None = None) -> dict:
     with store.lock:
         cfg = store._load_config()
         prefs = {**DEFAULTS, **cfg.get("preferences", {})}
@@ -96,6 +97,14 @@ def set_preferences(permission_mode: str | None = None, model: str | None = None
             if not 0 <= int(agent_reserve) <= 90:
                 raise ValueError("the reserve is a share of the window, from 0 to 90 %")
             prefs["agent_reserve"] = int(agent_reserve)
+        if auto_at_once is not None:
+            if not 0 <= int(auto_at_once) <= 50:
+                raise ValueError("automated threads at a time: from 0 (no limit) to 50")
+            prefs["auto_at_once"] = int(auto_at_once)
+        if agent_room is not None:  # MB of memory kept available before another turn starts (ram.py); 0: no queue
+            if not 0 <= int(agent_room) <= 1_000_000:
+                raise ValueError("the memory kept free is a number of megabytes, 0 for no queue")
+            prefs["agent_room"] = int(agent_room)
         if quick_keys is not None:
             if not KEYS_RE.fullmatch(quick_keys):
                 raise ValueError("those keys cannot open the quick bar: hold a modifier (⌘, ⌃, ⌥ or ⇧) and press one key")

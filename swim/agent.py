@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, leftover, legacy, permissions, pilot, projector, quick, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage
+from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, leftover, legacy, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -529,9 +529,12 @@ def start_soon(wid: str, tid: str, port: int) -> None:
 BACKGROUND = False  # a test sets it to start in the background as Swim does
 
 
-def start(wid: str, tid: str, port: int) -> dict:
-    """Send the thread's pending owner messages to the agent. No-op if it is already working."""
+def start(wid: str, tid: str, port: int, now: bool = False) -> dict:
+    """Send the thread's pending owner messages to the agent. No-op if it is already working.
+
+    `now`: the owner starts a turn that waits in line (waitline.py), without its turn coming."""
     apps = _apps(wid, tid)
+    short = ram.holds()  # asked before the lock: it reads every workspace's threads
     with store.lock:
         t = store.get_thread(wid, tid)
         if running(t) or t.get("later") or t.get("carrying"):  # !!later: commands.py starts it when the window has room;
@@ -543,13 +546,29 @@ def start(wid: str, tid: str, port: int) -> dict:
         sent = [i for i, m in enumerate(t["messages"]) if m.get("pending")]
         pending = [t["messages"][i] for i in sent]
         if not pending:
+            if t.pop("queued", None):
+                store.save_thread(t)
             return t
         low = budget.holds(t, pending)
         if low:  # a specialist's own turn waits while the owner's share of the subscription is all that is left
             t["reserve"] = {"window": budget.window_name(low), "since": store.now()}
+            t.pop("queued", None)
             store.save_thread(t)
             return t
         t.pop("reserve", None)
+        if not now and waitline.holds(wid, t, pending):  # automated turns run one after the other
+            if not t.get("queued"):
+                t["queued"] = store.now()
+            store.save_thread(t)
+            return t
+        t.pop("queued", None)
+        if short and not now:  # the machine is short of memory and other turns are at work: queued, started by ram.wake
+            if not t.get("tight"):
+                t["tight"] = {**short, "since": store.now()}
+                store.save_thread(t)
+            return t
+        t.pop("tight", None)
+        auto = not now and waitline.automated(pending)
         ws = store.workspace(wid)
         eff = settings.effective(ws)  # global settings, fine-tuned by the workspace
         name = "claude" if t.get("fix") else settings.runner(ws)  # a fix of Swim is Claude Code's: Opus or Fable only
@@ -664,9 +683,11 @@ def start(wid: str, tid: str, port: int) -> dict:
         for m in pending:
             m.pop("pending")
             m.pop("now", None)
+        ram.started()  # its memory is not taken yet: the next start counts it (ram.holds)
         t["run"] = {"pid": proc.pid, "log": str(log), "started": store.now(), "sent": sent, "runner": name,
                     "prev_session": t.get("session_id"), "prev_at": t.get("at"), "again": again,
-                    "head": store.head(wid, t), "tries": t.pop("retrying", 0), **({"compact": True} if squeeze else {})}
+                    "head": store.head(wid, t), "tries": t.pop("retrying", 0), **({"compact": True} if squeeze else {}),
+                    **({"auto": True} if auto else {})}  # it holds a place in the line (waitline.py)
         if aid:
             t["run"]["learn"] = agents.mark(wid, aid)  # to tell, afterwards, what it changed in its own folder
         t["activity"] = "Starting"
@@ -823,7 +844,23 @@ def stop(wid: str, tid: str) -> None:
         try:
             os.killpg(t["run"]["pid"], signal.SIGTERM)
         except (ProcessLookupError, PermissionError):
-            pass
+            return
+        threading.Thread(target=_insist, args=(t["run"]["pid"],), daemon=True, name=f"stop-{tid}").start()
+
+
+STOP_WAIT = 10  # seconds a turn is given to end before it is killed
+
+
+def _insist(pid: int) -> None:
+    """Kill a stopped run that did not end: one short of memory may never get to answer the signal."""
+    end = time.monotonic() + STOP_WAIT
+    try:
+        while time.monotonic() < end:
+            os.killpg(pid, 0)
+            time.sleep(0.2)
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):  # it ended
+        pass
 
 
 def context_from_log(log: Path) -> dict | None:
@@ -1429,6 +1466,7 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
         titles.start(wid, tid)  # after its 1st, 5th and 15th exchange, the thread is named again
     except Exception:
         pass
+    ram.wake_soon(habits.PORT)  # this turn's memory is free again: the queued turns there is room for start
     if t.get("merge_held") or store.held_merges(wid, tid):  # merges held while a parent worked: made now if they can be
         threading.Thread(target=merge_held, args=(wid, tid), daemon=True, name="merge-held").start()
     return said

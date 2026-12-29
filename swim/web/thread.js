@@ -64,7 +64,10 @@ function threadParts(t) {
     /* The agent's word that the goal of the thread is met: the owner archives it, which writes its entry in History */
     (!t.running && t.suggest_archive && !t.archived ? `<div class="closing"><span>${esc(who)} suggests archiving this thread${t.mail ? ' and the email it is about' : ''}: ${esc(t.suggest_archive)}${t.work && t.work.ahead ? ' Its work is not merged yet.' : ''}${t.archives_in != null ? ` Swim archives it by itself ${archLeft(t.archives_in)}.` : ''}</span>${t.archives_in != null ? '<button id="keepnow" title="Swim will not archive it by itself until something is said here">Keep</button>' : ''}<button class="pill" id="archivenow">Archive</button></div>` : ''),
     /* !!later: held until the 5-hour window has room to spare; Swim looks every half hour */
-    (!t.running && t.later ? `<div class="closing"><span>Later: this waits until the 5-hour window has room to spare. Swim looks every half hour.</span><button class="pill" id="startnow">Start now</button></div>` : ''),
+    (!t.running && t.later ? `<div class="closing"><span>Later: this waits until the 5-hour window has room to spare. Swim looks every half hour.</span><button class="pill" id="startnow">Start now</button></div>`
+      : !t.running && t.queued ? `<div class="closing"><span>In line: automated threads run one after the other. This one starts by itself when its turn comes.</span><button class="pill" id="startnow">Start now</button></div>` : ''),
+    /* queued: the machine is short of memory and other turns are at work (ram.py); it starts by itself */
+    (!t.running && t.tight && !t.later && !t.queued ? `<div class="closing"><span>Queued since ${esc(when(t.tight.since))}: the server had ${t.tight.free} MB of memory free, and Swim keeps ${t.tight.floor} MB before it starts another turn. This one starts by itself as soon as another turn ends or memory frees up.</span><button class="pill" id="startnow">Start now</button></div>` : ''),
     (!t.running && t.suggestion ? `<div class="suggest"><button type="button" id="suggest" data-text="${esc(t.suggestion)}" title="Put this in the message box">${esc(t.suggestion)}</button></div>` : ''),
     (t.approvals || []).filter((a) => !a.decision).map(approval).join(''),
     (t.running ? `<div class="working" role="status">${Life.icon((t.approvals || []).some((a) => !a.decision) ? 'asking' : 'working', { size: 12 })}<span>${esc(who)}${on ? ' · ' + esc(on) : ''} · ${(t.approvals || []).some((a) => !a.decision) ? 'Waiting for your answer' : esc(t.activity || 'Working')}</span><button id="stop" data-layer="ctrl" data-key="s">Stop</button></div>` : ''),
@@ -152,7 +155,7 @@ function floatWatch(bar, title) {
 /* An agent's thread: its title, the agents in it, splitting off a sub-thread, archiving and the Merge button. */
 function topBar(t) {
   const names = [...new Set([t.who || agentName(), ...t.messages.filter((m) => m.role !== 'user').map((m) => m.who)])];
-  return floatBar({ title: t.title, list: true, back: { go: home(), name: seated().name }, faces: names.map((n) => `<span title="${esc(n)}" aria-label="${esc(n)}">${Life.face(n, { size: 18 })}</span>`),
+  return floatBar({ title: t.title, list: true, back: backTo(), faces: names.map((n) => `<span title="${esc(n)}" aria-label="${esc(n)}">${Life.face(n, { size: 18 })}</span>`),
     actions: `${planButton(t)}<button class="icon" data-go="${base()}/new/${t.id}" title="Split off a sub-thread" aria-label="Split off a sub-thread">${ICON.split}</button>
     <button class="icon" data-archive title="${t.archived ? 'Move to inbox' : 'Archive'}" aria-label="${t.archived ? 'Move to inbox' : 'Archive'}">${ICON.archive}</button>${mergeButton(t)}` });
 }
@@ -242,7 +245,8 @@ function workLine(t) {
     lines.push(`<span>Branch <code>${esc(w.branch)}</code>, ${state}</span>`);
   }
   if ((t.children || []).length) lines.push(`<span>Sub-threads: ${t.children.map(link).join(', ')}</span>`);
-  return lines.map((l) => `<div class="inline">${l}</div>`).join('');
+  if (typeof goalLine === 'function') lines.push(goalLine(t));   /* goallink.js: the goal of the owner's list it works toward */
+  return lines.filter(Boolean).map((l) => `<div class="inline">${l}</div>`).join('');
 }
 async function thread(fresh, given) {   /* given: the thread as the page holds it, changed by what its turn said (pulse.js) */
   const path = `/ws/${S.route.wid}/threads/${S.route.arg}`;
@@ -262,7 +266,7 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
     S.last = '';   /* the page is drawn anew: a refresh that ran while it loaded must not pass for it, or the messages stay empty */
     $('#main').innerHTML = `<div class="tpage ${S.tlist ? 'listed' : ''}"><nav class="tlist" id="tlist" aria-label="Threads in ${esc(seated().name)}"><div class="tlhead"><span class="inline"><span class="tlslot"></span><button class="icon" data-go="${home()}" aria-label="Home of ${esc(seated().name)}" title="Home">${ICON.home}</button></span>
         <span class="seg" role="group" aria-label="Which threads"><button data-tall="0" aria-pressed="${!S.tall}" title="Working, waiting on you, unread, or touched in the last two days">Recent</button><button data-tall="1" aria-pressed="${S.tall}" title="The 20 most recent">All</button></span></div><input class="field tlsearch" id="tlq" type="search" placeholder="Search threads" aria-label="Search threads" autocomplete="off" spellcheck="false"><div id="tlrows"></div></nav><div class="page">
-      <div class="head" style="padding-bottom:44px"><div class="inline"><span class="tlslot"><button class="icon" id="tlisttoggle" aria-pressed="${S.tlist}" aria-label="${S.tlist ? 'Hide' : 'Show'} the threads" data-layer="ctrl" data-key="l" data-label="Threads">${ICON.list}</button></span><button class="back" data-go="${home()}" data-back data-layer="ctrl" data-key="Backspace" aria-label="Back to ${esc(seated().name)}">${ICON.back}<span>${esc(seated().name)}</span></button></div><span class="inline headacts"><span id="planslot"></span><button class="icon" id="splitoff" title="Split off a sub-thread: a thread of its own that starts from this one's work and merges back into it" aria-label="Split off a sub-thread">${ICON.split}</button><button class="archivebtn" id="archive" data-layer="ctrl" data-key="i"></button></span></div>
+      <div class="head" style="padding-bottom:44px"><div class="inline"><span class="tlslot"><button class="icon" id="tlisttoggle" aria-pressed="${S.tlist}" aria-label="${S.tlist ? 'Hide' : 'Show'} the threads" data-layer="ctrl" data-key="l" data-label="Threads">${ICON.list}</button></span>${(() => { const b = backTo(); return `<button class="back" data-go="${b.go}" data-back data-layer="ctrl" data-key="Backspace" aria-label="Back to ${esc(b.name)}">${ICON.back}<span>${esc(b.name)}</span></button>`; })()}</div><span class="inline headacts"><span id="planslot"></span><button class="icon" id="splitoff" title="Split off a sub-thread: a thread of its own that starts from this one's work and merges back into it" aria-label="Split off a sub-thread">${ICON.split}</button><button class="archivebtn" id="archive" data-layer="ctrl" data-key="i"></button></span></div>
       <div class="cols"><div class="conv">
         <div class="tbar" id="tbar"></div>
         <input class="title-edit" id="title" aria-label="Thread title">
@@ -407,6 +411,8 @@ async function threadList() {
         : t.needs_you ? Life.icon('waiting', { size: 9, label: 'Needs you' })
       : t.unmerged ? `<span style="color:${t.unread ? 'var(--ac)' : 'var(--mu)'}">${Life.icon('idle', { size: 7, label: 'Work waiting to be merged' })}</span>`
       : t.later ? `<span class="mu" title="Later: waits for the 5-hour window to have room">◷</span>`
+      : t.queued ? `<span class="mu" title="In line: starts after the automated threads before it">◷</span>`
+      : t.tight ? `<span class="mu" title="Queued: starts when the server has memory to spare">◷</span>`
       : t.unread ? `<span style="color:var(--ac)">${Life.icon('done', { size: 6 })}</span>`
       : t.archived ? `<span class="mu arch" title="Archived">${ICON.archive}</span>` : '';
     const row = `<button class="trow ${depth ? 'sub' : ''} ${on ? 'on' : ''} ${t.unread ? 'unread' : ''} ${t.focus ? 'focus' : ''} look-${threadLook(t)}" style="--depth:${depth}" ${on ? 'aria-current="page"' : ''} data-go="${threadAt(t)}" title="${esc((t.across ? t.across.num + ' ' + t.across.name + ' · ' : '') + t.title + (t.focus ? ' · In focus: ' + t.focus : ''))}">

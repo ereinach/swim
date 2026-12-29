@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
-from . import agent, agents, auth, books, calendars, calls, clock, commands, devproxy, directory, focus, history, legacy, mail, mailread, mailrules, mailsort, noctambulist, permissions, quick, records, remote, rename, skillsync, store, tidy, weekly
+from . import agent, agents, auth, books, calendars, calls, clock, commands, devproxy, directory, focus, history, legacy, mail, mailread, mailwatch, mailrules, mailsort, noctambulist, permissions, quick, ram, records, remote, rename, skillsync, store, tidy, weekly
 from .routes import ROUTERS
 from .routes.common import PORT, REPO, WEB
 
@@ -66,9 +66,11 @@ async def lifespan(app: FastAPI):
     compacting = history.routine()  # past days, weeks, months and years of history, in a few lines each
     limits = agent.limit_routine(PORT)  # threads that carry on by themselves once a session limit resets
     later = commands.routine(PORT)  # threads sent with !!later, started when the window has room
+    queueing = ram.routine(PORT)  # turns queued while the machine was short of memory, started when there is room
     ticking = clock.start(PORT)  # the calendar's events, fired when they come due
     mailsort.start()  # the Inbox sorted in a process of its own: it never holds the pages (mailsort.py)
     mailing = mail.routine()  # the mailboxes fetched every 15 minutes, sorted once a day
+    watching = mailwatch.routine()  # a cheap look at each mailbox every minute, a fetch when mail came (mailwatch.py)
     reading = directory.routine()  # who the owner wrote to, for People: each mailbox read once a day
     hearing = calls.routine(PORT)  # recorded calls, brought to Zero every 15 minutes
     tidying = tidy.routine()  # each night, the threads that look finished are offered to be archived
@@ -86,10 +88,13 @@ async def lifespan(app: FastAPI):
     compacting.set()
     limits.set()
     later.set()
+    queueing.set()
     if ticking:
         ticking.set()
     if mailing:
         mailing.set()
+    if watching:
+        watching.set()
     if reading:
         reading.set()
     if hearing:

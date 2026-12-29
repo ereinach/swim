@@ -61,7 +61,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import chats, composio, health, mailsort, people, pulse, records, routing, sessions, store
+from . import chats, composio, health, mailsnooze, mailsort, people, pulse, records, routing, sessions, store
 from .mailboxes import EMAIL, SERVICES, Error, Gmail, Outlook, Session, _text, key  # noqa: F401  (the services, mailboxes.py)
 
 DAYS = 90  # days of mail fetched the first time and kept; a fetch never goes further back
@@ -152,6 +152,8 @@ def _change(acc: str, do) -> None:
 
 def _mark(ms: list[dict], **fields) -> None:
     """Set fields on messages held (read, archived), each in its account."""
+    from . import mailsearch  # one the mailbox's search found is kept in memory only
+    ms = mailsearch.mark(ms, fields)
     by: dict[str, set[str]] = {}
     for m in ms:
         by.setdefault(m["account"], set()).add(m["key"])
@@ -162,7 +164,7 @@ def _mark(ms: list[dict], **fields) -> None:
 def _settle(ms: list[dict]) -> None:
     """The service confirmed what the owner did here (`owed` on a message): it is owed no more."""
     by: dict[str, set[str]] = {}
-    for m in ms:
+    for m in (m for m in ms if not m.get("found")):  # one the mailbox's search found is not in the account's file
         by.setdefault(m["account"], set()).add(m["key"])
     for acc, keys in by.items():
         _change(acc, lambda d, keys=keys: [d["messages"][k].pop("owed", None) for k in keys if k in d["messages"]])
@@ -419,10 +421,10 @@ def turned_down(wid: str, keys: list[str]) -> None:
 
 # ------------------------------------------------------------------ fetching
 
-def _fetch(acc: str, app: str, svc, since: datetime, now: datetime) -> tuple:
-    """One mailbox's new mail, sent and unread. A refusal of the service is said above the pages (health.py)."""
+def _fetch(acc: str, app: str, svc, since: datetime, now: datetime, reads: bool = True) -> tuple:
+    """One mailbox's new mail, sent and unread (`reads`; None when not asked). A refusal of the service is said above the pages (health.py)."""
     def go():
-        return svc.fetch(acc, since), svc.sent(acc, now - timedelta(days=SENT)), svc.unread(acc, now - timedelta(days=DAYS))
+        return svc.fetch(acc, since), svc.sent(acc, now - timedelta(days=SENT)), svc.unread(acc, now - timedelta(days=DAYS)) if reads else None
     return go() if routing.web(acc) else health.watch(acc, app, go)  # a sign-in's health is the desktop app's word
 
 
@@ -440,8 +442,11 @@ def sync(wid: str, now: datetime | None = None, stale: bool = False) -> int:
 _FETCHING: set[str] = set()  # the accounts being fetched
 
 
-def fetch(acc: str, app: str, now: datetime | None = None, stale: bool = False) -> int:
-    """Fetch one account's new mail into what Zero holds of it. 0 when another fetch of it is on its way."""
+def fetch(acc: str, app: str, now: datetime | None = None, stale: bool = False, margin: timedelta = timedelta(hours=1),
+          reads: bool = True) -> int:
+    """Fetch one account's new mail into what Zero holds of it. 0 when another fetch of it is on its way. `margin` is
+    how far before the last fetch it looks again; `reads` False skips asking what is still unread (the watcher knows,
+    mailwatch.py)."""
     now = now or datetime.now().astimezone()
     seen = _account(acc)["seen"]
     if stale and seen and (now - datetime.fromisoformat(seen)).total_seconds() < SYNC:
@@ -451,11 +456,11 @@ def fetch(acc: str, app: str, now: datetime | None = None, stale: bool = False) 
             return 0
         _FETCHING.add(acc)
     try:
-        since = datetime.fromisoformat(seen) - timedelta(hours=1) if seen else now - timedelta(days=DAYS)
+        since = datetime.fromisoformat(seen) - margin if seen else now - timedelta(days=DAYS)
         since = max(since, now - timedelta(days=DAYS))
         svc, got, me = SERVICES[app], {}, _me(acc)
         _resend(acc, app)
-        fetched, sent, unread = _fetch(acc, app, svc, since, now)
+        fetched, sent, unread = _fetch(acc, app, svc, since, now, reads)
         names = None  # the names of the owner's own labels, for the panels: kept as they were when the service does not answer
         if hasattr(svc, "labels"):
             try:
@@ -794,6 +799,12 @@ def _fresh(hit: tuple | None, stamp: tuple) -> bool:
 
 
 def _made(wid: str, archived: bool = False) -> tuple:
+    """The Inbox's entry as the lists read it: the snoozed conversations taken out (mailsnooze.py)."""
+    hit = _sorted(wid, archived)
+    return hit if archived else mailsnooze.laid(wid, hit)
+
+
+def _sorted(wid: str, archived: bool = False) -> tuple:
     """The Inbox's entry in _ROWS, made again when what it is made from changed."""
     k, stamp = (str(_dir(wid)), archived), _made_from(wid)  # the stat is taken first: a change meanwhile makes it again
     hit = _ROWS.get(k)
@@ -803,11 +814,11 @@ def _made(wid: str, archived: bool = False) -> tuple:
     return hit
 
 
-def inbox(wid: str, archived: bool = False) -> list[dict]:
+def inbox(wid: str, archived: bool = False, snoozed: bool = False) -> list[dict]:
     """The conversations that show, newest first: one row each. A conversation is archived when all its
-    messages are: a new one brings it back. `archived` gives the archived ones instead. Kept while what it is
-    made from does not change: each row is a copy, which the caller may change."""
-    return [dict(r) for r in _made(wid, archived)[2]]
+    messages are: a new one brings it back. `archived` gives the archived ones instead; `snoozed` the snoozed ones
+    too. Kept while what it is made from does not change: each row is a copy, which the caller may change."""
+    return [dict(r) for r in (_sorted if snoozed else _made)(wid, archived)[2]]
 
 
 def _ready(wid: str) -> tuple | None:
@@ -821,7 +832,7 @@ def _ready(wid: str) -> tuple | None:
             time.sleep(0.5)  # the request that asked answers first: it would share the interpreter with this
             new = None
             try:
-                new = _made(wid)
+                new = _sorted(wid)
             except Exception as exc:
                 print(f"[mail] {wid}: the Inbox was not made: {exc}", file=sys.stderr)
             finally:
@@ -829,7 +840,7 @@ def _ready(wid: str) -> tuple | None:
             if not (hit and new and new[2] == hit[2]):  # made again the same: no page needs to hear of it
                 pulse.changed(wid)
         threading.Thread(target=make, daemon=True, name=f"inbox-{wid}").start()
-    return hit
+    return mailsnooze.laid(wid, hit) if hit else None
 
 
 def ready(wid: str) -> list[dict] | None:
@@ -899,13 +910,20 @@ def find(wid: str, sid: str) -> str:
     return ""
 
 
+def _of(wid: str, ck: str) -> list[dict]:
+    """A conversation's messages Swim holds, else the ones the mailbox's search found for this workspace (mailsearch.py)."""
+    from . import mailsearch
+    return [m for m in _box(wid)["messages"].values() if _conv(m) == ck] or mailsearch.messages(wid, ck)
+
+
 def conversation(wid: str, ck: str, read: bool = True, whole: bool = False) -> dict:
     """A conversation's messages, oldest first. Opening it (`read`, the owner's) marks it read, here at once and on
     its mailbox in the background. `whole` gives it as the mailbox shows it (whole()): the owner's replies among the
     messages, each with its HTML. A chat gives a project only its span (chats.py)."""
-    ms = chats.only(wid, sorted((m for m in _box(wid)["messages"].values() if _conv(m) == ck), key=lambda m: m["date"]))
-    if not ms:
-        raise KeyError(ck)
+    ms = chats.only(wid, sorted(_of(wid, ck), key=lambda m: m["date"]))
+    if not ms:  # one Swim holds none of, listed in Sent or Drafts: as its mailbox gives it
+        from . import mailfolders
+        ms, read = mailfolders.thread(wid, ck), False
     if read and any(not m.get("read") for m in ms):
         _mark(ms, read=True, **({} if routing.web(ms[0]["account"]) else {"owed": "read"}))  # owed until the service says so
 
@@ -924,6 +942,8 @@ def conversation(wid: str, ck: str, read: bool = True, whole: bool = False) -> d
     if out["session"]:  # its draft, and the replies waiting to be sent
         out.update(sessions.replies(ms[0]["account"], ms[0]["thread"]))
     out["placed"] = routing.where(ms[0]["account"], routing.thread(ms[0]))  # where the router placed it, for Right and Fix
+    if ms[0].get("found"):  # not held: found by the mailbox's search, placed nowhere
+        out.update(placed=None, found=True)
     return {**out, "messages": [_face(m) for m in whole_conversation(wid, ms)]} if whole else out
 
 
@@ -932,7 +952,10 @@ def _face(m: dict) -> dict:
     owner edits (`draft`)."""
     a = m["from"]["address"]
     out = {**m, "from": {**m["from"], "face": hashlib.sha256(a.strip().lower().encode()).hexdigest() if a else ""}}
-    return {**out, "draft": {"text": draft_text(m)}} if is_draft(m) else out
+    if not is_draft(m):
+        return out
+    from . import mailwrite
+    return {**out, "draft": {"text": draft_text(m), "html": mailwrite.draft_html(m)}}  # html: what the writer edits
 
 
 def is_draft(m: dict) -> bool:
@@ -959,9 +982,10 @@ def draft_text(m: dict) -> str:
 
 def _drafting(wid: str, ck: str) -> tuple[list[dict], type]:
     """A mail conversation whose reply the owner drafts here: its messages and its mailbox's service."""
-    ms = sorted((m for m in _box(wid)["messages"].values() if _conv(m) == ck), key=lambda m: m["date"])
-    if not ms:
-        raise KeyError(ck)
+    ms = sorted(_of(wid, ck), key=lambda m: m["date"])
+    if not ms:  # listed in Sent or Drafts (mailfolders.py)
+        from . import mailfolders
+        ms = mailfolders.thread(wid, ck)
     mine = boxes(store.workspace(wid))
     if ms[-1]["account"] not in mine:
         raise Error("This mailbox is no longer ticked in the workspace's Preferences.")
@@ -1106,9 +1130,10 @@ def send(wid: str, ck: str, do: str, to: list[str], cc: list[str], text: str, fi
     to, cc = [a.strip() for a in to if a.strip()], [a.strip() for a in cc if a.strip()]
     if do not in ("reply", "all", "forward"):
         raise Error("Say reply, all or forward.")
-    ms = sorted((m for m in _box(wid)["messages"].values() if _conv(m) == ck), key=lambda m: m["date"])
-    if not ms:
-        raise KeyError(ck)
+    ms = sorted(_of(wid, ck), key=lambda m: m["date"])
+    if not ms:  # listed in Sent (mailfolders.py)
+        from . import mailfolders
+        ms = mailfolders.thread(wid, ck)
     if not to and ms[-1]["app"] not in sessions.SERVICES:  # a session's reply goes to the conversation
         raise Error("Say who it goes to.")
     last, mine = ms[-1], boxes(store.workspace(wid))
@@ -1128,7 +1153,7 @@ def send(wid: str, ck: str, do: str, to: list[str], cc: list[str], text: str, fi
 def archive(wid: str, ck: str, back: bool = False) -> dict:
     """Archive a conversation here and on its mailbox, or (`back`) return it to both inboxes. The service
     goes first: when it refuses, nothing changes here."""
-    ms = chats.only(wid, [m for m in _box(wid)["messages"].values() if _conv(m) == ck])
+    ms = chats.only(wid, _of(wid, ck))
     if not ms:
         raise KeyError(ck)
     acc, mine = ms[0]["account"], boxes(store.workspace(wid))
@@ -1142,7 +1167,7 @@ def archive(wid: str, ck: str, back: bool = False) -> dict:
 def mark(wid: str, ck: str, read: bool) -> dict:
     """The owner's Mark as read or Mark as unread, here and on the mailbox. The service goes first: when it refuses,
     nothing changes here. Unread is the last message, as in Gmail."""
-    ms = chats.only(wid, sorted((m for m in _box(wid)["messages"].values() if _conv(m) == ck), key=lambda m: m["date"]))
+    ms = chats.only(wid, sorted(_of(wid, ck), key=lambda m: m["date"]))
     if not ms:
         raise KeyError(ck)
     ms = ms if read else ms[-1:]

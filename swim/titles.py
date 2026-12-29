@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 import threading
 
-from . import steps, store
+from . import goallink, steps, store
 
 AT = (1, 5, 15)  # the exchanges after which a thread is named again
 MODEL = "haiku"  # a title is a small job: the quick model, whatever the workspace's
@@ -21,7 +21,7 @@ LENGTH = 70  # characters of a title, as store.create_thread cuts the first one
 _naming: set[tuple[str, str]] = set()
 
 
-def _step():
+def _step(goals: bool = False):
     import dspy  # takes seconds to import: only when a thread is named
 
     class ThreadToTitle(dspy.Signature):
@@ -32,7 +32,18 @@ def _step():
         thread: str = dspy.InputField(desc="the thread's title so far, then its messages in order")
         title: str = dspy.OutputField(desc=f"the title, 4 words at most, {LENGTH} characters at most")
 
-    return ThreadToTitle
+    if not goals:
+        return ThreadToTitle
+
+    class ThreadToTitleAndGoal(ThreadToTitle):
+        __doc__ = (ThreadToTitle.__doc__ or "") + """
+
+        Then say which of the owner's goals this thread works toward, if any. Only when the thread clearly is the
+        work of that goal, or a part of it: the same subject in the same project is not enough. In doubt, 0."""
+        goals: str = dspy.InputField(desc="the owner's goals of the day and the week, numbered")
+        goal: int = dspy.OutputField(desc="the number of the goal this thread works toward, 0 for none")
+
+    return ThreadToTitleAndGoal
 
 
 def _discussion(t: dict) -> str:
@@ -44,17 +55,36 @@ def _replies(t: dict) -> int:
     return sum(m["role"] == "agent" for m in t["messages"])
 
 
+def _mark(t: dict) -> bool:
+    n, done = _replies(t), t.get("titled") or 0
+    return any(done < at <= n for at in AT)
+
+
 def due(t: dict) -> bool:
     """Whether the thread is named again now: its agent has passed a mark of AT it was not named at."""
-    n, done = _replies(t), t.get("titled") or 0
-    return not t.get("named") and any(done < at <= n for at in AT)
+    return not t.get("named") and _mark(t)
+
+
+def _offer(wid: str, t: dict) -> list[dict]:
+    """The owner's goals the step may link the thread to (goallink.py), read at the same marks."""
+    try:
+        return goallink.offer(wid, t)
+    except Exception:
+        return []
 
 
 def name(wid: str, tid: str) -> str | None:
-    """Name the thread again and keep its new title. None when the owner named it meanwhile."""
+    """Name the thread again and keep its new title. None when the owner named it meanwhile. The same step says
+    which of the owner's goals the thread works toward, when today has a list (goallink.py): a thread the owner named
+    is still read for that."""
     t = store.get_thread(wid, tid)
     replies = _replies(t)
-    got = steps.run(_step(), store.workspace(wid), MODEL, thread=_discussion(t))
+    goals = _offer(wid, t)
+    if goals:
+        got = steps.run(_step(True), store.workspace(wid), MODEL, thread=_discussion(t), goals=goallink.lines(goals))
+        goallink.took(wid, tid, goals, getattr(got, "goal", 0))
+    else:
+        got = steps.run(_step(), store.workspace(wid), MODEL, thread=_discussion(t))
     title = " ".join(str(got.title).split()).strip("\"'“”").rstrip(".")
     if not title:
         return None
@@ -62,6 +92,9 @@ def name(wid: str, tid: str) -> str | None:
     with store.lock:
         t = store.get_thread(wid, tid)
         if t.get("named"):
+            if (t.get("titled") or 0) < replies:  # read for its goal: not again before the next mark
+                t["titled"] = replies
+                store.save_thread(t)
             return None
         t["titled"] = max(t.get("titled") or 0, replies)
         same = t["title"] == title
@@ -77,7 +110,8 @@ def name(wid: str, tid: str) -> str | None:
 def start(wid: str, tid: str) -> bool:
     """Name the thread again in the background, if it is due. False when it is not."""
     with store.lock:
-        if (wid, tid) in _naming or not due(store.get_thread(wid, tid)):
+        t = store.get_thread(wid, tid)
+        if (wid, tid) in _naming or not _mark(t) or (t.get("named") and not _offer(wid, t)):
             return False
         _naming.add((wid, tid))
 

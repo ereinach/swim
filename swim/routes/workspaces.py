@@ -54,6 +54,8 @@ class Preferences(BaseModel):
     runner: str | None = None
     quick_keys: str | None = None  # the quick bar's keys (quick.py)
     agent_reserve: int | None = None  # % of each window kept for the owner (budget.py)
+    auto_at_once: int | None = None  # automated turns at a time, 0 for no limit (waitline.py)
+    agent_room: int | None = None  # MB of memory kept available before another turn starts (ram.py)
 
 
 class Connection(BaseModel):
@@ -163,7 +165,7 @@ def _all(local: bool) -> dict:
 @router.put("/api/preferences")
 def save_preferences(body: Preferences):
     return settings.set_preferences(body.permission_mode, body.model, body.model_source, body.quick_keys, body.runner,
-                                  body.agent_reserve)
+                                  body.agent_reserve, body.auto_at_once, body.agent_room)
 
 
 @router.post("/api/connections")

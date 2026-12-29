@@ -106,6 +106,14 @@ itself, whatever the sliders say. Specialists share your subscription: a share o
 (Settings → Agents, 30 % by default), and while only that is left, the turns you did not ask for wait and start by
 themselves later. Each one's page shows what it spent this week and the cards it left for you to send.
 
+**The queue.** Every turn is a process on the machine Swim runs on. When that machine is short of memory (a small
+server) and an agent is already at work, a new turn is queued instead of started: your messages first, then the
+oldest. It starts by itself once a turn ends or memory frees up, the thread says why it waits, and Start now starts it
+anyway. A turn that started is never stopped. How much memory is kept free is yours to set (Settings → Agents).
+
+*Example: five threads are at work on a server with 8 GB. You send a sixth message: its thread says "Queued", and its
+agent starts a few minutes later, when one of the five is done.*
+
 Agents keep working when you close the window or restart Swim. A **skills library** is in every agent's reach, and it
 is the one place skills live: a specialist holds a list of the library's skills that are its own, shown first on every
 turn as a menu it picks from before any piece of work (you call one with `/its-id` too), and it improves them where
@@ -276,7 +284,16 @@ threads and agent turns a goal, what served each goal of the week, and a strip o
 *Example: "attente @Gabriel sign the minutes" leaves your list for a "Waiting on" section; three days later the morning
 box offers "Relancer @Gabriel : sign the minutes", a two-minute action you tick.*
 
-Code: `swim/day.py`, `web/day.js`, `web/daypeek.js`.
+**Your list decides what Home shows.** While today has goals, a workspace's Home lists the threads that work toward one
+of them, or toward a goal of the week, whatever their state, and the people who wait on your answer. A thread started
+for anything else is a side quest: it is in Threads only, even when its agent asks you something. Swim links a new
+thread to a goal by itself when it names it, and says so under the thread's title, where you change it in one click
+(another goal, or "a side quest"). A day with no goals, or a freestyle one, has no list: Home then shows what waits on you.
+
+*Example: this morning's list holds "#kestrel finish the contract". The thread you start in Kestrel about the contract's
+clauses is on Kestrel's Home at once; the one you start in Harbor on a whim is not, and Harbor's Home stays quiet.*
+
+Code: `swim/day.py`, `swim/goallink.py`, `web/day.js`, `web/daypeek.js`, `web/goallink.js`.
 
 ## Access
 

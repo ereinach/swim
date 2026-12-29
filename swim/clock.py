@@ -25,7 +25,7 @@ import sys
 import threading
 from datetime import datetime, timedelta
 
-from . import records, rrule, series, store
+from . import records, rrule, series, store, waitline
 
 EVERY = 30  # seconds between two looks
 LATE = 300  # an alert that fires this long after its time says it is late
@@ -242,6 +242,10 @@ def start(port: int, every: int = EVERY) -> threading.Event | None:
         while not stop.wait(wait):
             wait = every
             tick(port=port)
+            try:
+                waitline.wake(port)  # the automated turns that wait for their turn
+            except Exception as exc:  # tried again at the next look
+                print(f"The line was not looked at: {exc}", file=sys.stderr)
         if held:
             held.close()
 

@@ -251,6 +251,14 @@ const base = () => `#/w/${S.route.wid}`;
 const seatId = () => S.route.seat || S.route.wid;
 const seated = () => S.workspaces.find((w) => w.id === seatId());
 const home = () => `#/w/${seatId()}`;
+/* Back, from a thread or a mail: the tab of the workspace's home it was opened from (`LISTED`, kept by the router at each
+   visit of one), else Threads for a thread and Messages for a mail (one opened from a link, a reload, the quick bar). */
+const LISTED = JSON.parse(sessionStorage.getItem('listed') || '{}');
+const TAB_NAMES = { '': 'Home', dashboard: 'Dashboard', threads: 'Threads', messages: 'Messages', archived: 'Archived', history: 'History' };
+function backTo(fallback = 'threads') {
+  const at = LISTED[seatId()], tab = at && at.startsWith(home()) ? at.slice(home().length + 1) : fallback;
+  return { go: `${home()}${tab ? '/' + tab : ''}`, name: TAB_NAMES[tab] || seated().name };
+}
 /* The address of a thread of a list: one kept in a project and listed in Zero opens from Zero. */
 const threadAt = (t) => (t.across ? acrossHash({ workspace: t.across.workspace, id: t.id }) : `${home()}/t/${t.id}`);
 /* A box grows with its text up to 40% of the window, and scrolls only past that: a scrollbar while it still grows

@@ -1,8 +1,12 @@
 /* The phone app (/m): one column, a bar on top, the page between, the box and the tabs at the bottom.
    Loaded after the desktop page's styles, for the conversation and its cards; this file only lays them out for a
    small screen. Inputs are 16px at least: iOS zooms into a smaller one. */
+/* The page is pinned to the screen's four edges rather than given 100dvh: installed on an iPhone's home screen, iOS
+   measures 100dvh short of the screen, which left a black band under the strip. The page's own colour under it. */
+html:has(body.mobile) { background: var(--bg); }
 body.mobile {
-  display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden;
+  position: fixed; inset: 0; height: auto;
+  display: flex; flex-direction: column; overflow: hidden;
   font-size: 15px; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
@@ -25,7 +29,7 @@ body.mobile {
 
 /* ---- bottom: queued messages, the box, the tabs */
 #mfoot { flex: 0 0 auto; border-top: .5px solid var(--line); background: var(--bg); padding-bottom: calc(env(safe-area-inset-bottom) * .35); }
-body[data-page="threads"] #mcompose, body[data-page="chats"] #mcompose { display: none; }
+body[data-page="threads"] #mcompose, body[data-page="chats"] #mcompose, body[data-page="mail"] #mcompose { display: none; }
 body[data-home="1"] #saytalk { display: none; }
 /* In a thread the keyboard needs the room: the tabs step aside. */
 .mqueue { list-style: none; margin: 0; padding: 8px 16px 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
@@ -284,3 +288,12 @@ body[data-page="browser"] #main { display: flex; flex-direction: column; overflo
 #codes { top: calc(env(safe-area-inset-top) + 8px); width: calc(100vw - 16px); }
 .cdcopy { min-height: 48px; }
 .cdx { width: 40px; height: 40px; }
+
+/* ---- Home's way to all of Zero's threads, and a mail conversation (mobile.js `mail`, drawn by mail.js) */
+.mhomeall { align-self: center; padding: 6px 12px; font-size: 13px; }
+.mmail { padding-top: 8px; }
+.mmail .mailmsgs { gap: 0; }
+.mmail .mailreply { margin: 12px 0 8px; }
+.mmail .mailreplybtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.mmail .mailform input, .mmail .mailform textarea { width: 100%; }
+.mrow-m .l2 .st { color: var(--mu); }
