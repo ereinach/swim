@@ -456,6 +456,8 @@ class Week(Linked):
     goals: list[WeekGoal] = []
 
 
+
+
 TYPES: dict[str, type[Record]] = {"task": Task, "event": Event, "habit": Habit, "filter": Filter, "calfilter": CalFilter, "route": Route,
                                   "invoice": Invoice, "payment": Payment, "filing": Filing, "fact": Fact, "day": Day, "week": Week}
 MONEY = {"direction", "issued", "subtotal", "taxes", "amount", "invoice", "filing"}  # what the sums read
@@ -593,6 +595,8 @@ def _who(by: str) -> str:
     if not by:
         raise Refused("a write says who makes it")
     return by
+
+
 
 
 def _endless(kind: str, f: dict, by: str) -> None:

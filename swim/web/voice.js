@@ -136,7 +136,7 @@ class VoiceSession {
     this.frameAt = 0;        /* when the microphone last gave sound */
     this.hiddenAt = 0;       /* when the page left the screen */
   }
-  async call(path, method = 'GET', body) {
+  async api(path, method = 'GET', body) {
     const res = await fetch(this.base + path, { method, headers: { 'Content-Type': 'application/json', 'X-Swim': '1' },
       body: body === undefined ? undefined : JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
@@ -216,7 +216,7 @@ class VoiceSession {
     this.node.port.onmessage = (e) => { this.frameAt = Date.now(); this.speak(e.data); };
     await this.listen();
     this.frameAt = Date.now();
-    const news = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=0`);
+    const news = await this.api(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=0`);
     /* what was said before the session is in its instructions; replies no session told and the owner has not read are queued */
     this.opened = news.last;
     this.last = news.told != null && news.unread ? Math.min(news.told, news.last) : news.last;
@@ -234,7 +234,7 @@ class VoiceSession {
     window.addEventListener('pageshow', this.onAway);
   }
   async connect() {
-    const got = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice`, 'POST', { handle: this.handle });
+    const got = await this.api(`/ws/${this.wid}/threads/${this.tid}/voice`, 'POST', { handle: this.handle });
     this.ready = false;
     const ws = this.ws = new WebSocket(`${got.url}?access_token=${encodeURIComponent(got.token)}`);
     ws.onopen = () => ws.send(JSON.stringify({ setup: { ...got.setup, sessionResumption: this.handle ? { handle: this.handle } : {} } }));
@@ -302,7 +302,7 @@ class VoiceSession {
     if (c.name === 'ask_agent') {   /* the owner's own words go, cleaned by the server (voice.spoken); the voice model's are how it understood them */
       const said = this.heard.slice(this.passed).join('');
       this.passed = this.heard.length;
-      const r = await this.call(`${here}/voice/ask`, 'POST', { text: a.text || '', said });
+      const r = await this.api(`${here}/voice/ask`, 'POST', { text: a.text || '', said });
       this.asks.push({ id: c.id, name: c.name, after: r.sent });   /* answered with the agent's reply, in look() */
       return;
     }
@@ -316,53 +316,53 @@ class VoiceSession {
       return this.reply(c, { waiting, working });
     }
     if (c.name === 'look_up') {
-      const r = await this.call(`/ws/${this.wid}/voice/look_up`, 'POST', { query: a.query || '' });
+      const r = await this.api(`/ws/${this.wid}/voice/look_up`, 'POST', { query: a.query || '' });
       return this.reply(c, r.found.length ? r.found : 'Nothing in the knowledge bases, the documents or the history.', 'WHEN_IDLE');
     }
     if (c.name === 'read_page') {   /* one public page, fetched by the server (voice.read_page) */
-      const r = await this.call(`/ws/${this.wid}/voice/page`, 'POST', { url: a.url || '' });
+      const r = await this.api(`/ws/${this.wid}/voice/page`, 'POST', { url: a.url || '' });
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'briefing') {   /* Zero's: every workspace's; elsewhere this one's (voice.reach) */
-      const r = await this.call(`/ws/${this.wid}/voice/briefing`, 'POST', { since: a.since || '' });
+      const r = await this.api(`/ws/${this.wid}/voice/briefing`, 'POST', { since: a.since || '' });
       return this.reply(c, r.text, 'WHEN_IDLE');
     }
     if (c.name === 'read_thread') {
-      const r = await this.call(`/ws/${this.wid}/voice/thread`, 'POST', { ref: a.ref || '' });
+      const r = await this.api(`/ws/${this.wid}/voice/thread`, 'POST', { ref: a.ref || '' });
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'find_thread') {   /* a discussion by its words, in every workspace this voice reaches (voice.reach) */
-      const r = await this.call(`/ws/${this.wid}/voice/threads`, 'POST', { query: a.query || '' });
+      const r = await this.api(`/ws/${this.wid}/voice/threads`, 'POST', { query: a.query || '' });
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'tasks') {
-      const r = await this.call(`/ws/${this.wid}/voice/tasks`, 'POST', { workspace: a.workspace || '', query: a.query || '', done: !!a.done });
+      const r = await this.api(`/ws/${this.wid}/voice/tasks`, 'POST', { workspace: a.workspace || '', query: a.query || '', done: !!a.done });
       return this.reply(c, r.error ? r : r.text, 'WHEN_IDLE');
     }
     if (c.name === 'my_day') {
-      const r = await this.call(`/ws/${this.wid}/voice/day`, 'POST', {});
+      const r = await this.api(`/ws/${this.wid}/voice/day`, 'POST', {});
       return this.reply(c, r.text, 'WHEN_IDLE');
     }
     if (c.name === 'read_source') {
-      const r = await this.call(`/ws/${this.wid}/voice/source`, 'POST', { ref: a.ref || '' });
+      const r = await this.api(`/ws/${this.wid}/voice/source`, 'POST', { ref: a.ref || '' });
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'calendar') {   /* the owner's events, read by the server now (voiceapps.py) */
-      const r = await this.call(`/ws/${this.wid}/voice/calendar`, 'POST', { start: a.start || '', days: a.days || 1 });
+      const r = await this.api(`/ws/${this.wid}/voice/calendar`, 'POST', { start: a.start || '', days: a.days || 1 });
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'calendar_edit') {   /* nothing done yet: what will change, and the word the owner says */
-      const r = await this.call(`${here}/voice/calendar`, 'POST', { do: a.do || '', event: a.event || '', title: a.title || '',
+      const r = await this.api(`${here}/voice/calendar`, 'POST', { do: a.do || '', event: a.event || '', title: a.title || '',
         start: a.start || '', end: a.end || '', calendar: a.calendar || '', notify: !!a.notify });
       if (r.approval) this.asked[r.approval] = this.heard.length;   /* only what the owner says after this counts */
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'find_mail') {
-      const r = await this.call(`/ws/${this.wid}/voice/mail`, 'POST', { query: a.query || '', days: a.days || 30 });
+      const r = await this.api(`/ws/${this.wid}/voice/mail`, 'POST', { query: a.query || '', days: a.days || 30 });
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'read_mail') {
-      const r = await this.call(`/ws/${this.wid}/voice/mail/read`, 'POST', { key: a.key || '' });
+      const r = await this.api(`/ws/${this.wid}/voice/mail/read`, 'POST', { key: a.key || '' });
       return this.reply(c, r, 'WHEN_IDLE');
     }
     if (c.name === 'show') {
@@ -373,7 +373,7 @@ class VoiceSession {
     }
     if (c.name === 'answer_approval') {
       const from = this.asked[a.id] ?? this.heard.length;
-      const r = await this.call(`${here}/voice/approvals/${encodeURIComponent(a.id || '')}`, 'POST', { transcript: this.heard.slice(from).join(' ') });
+      const r = await this.api(`${here}/voice/approvals/${encodeURIComponent(a.id || '')}`, 'POST', { transcript: this.heard.slice(from).join(' ') });
       return this.reply(c, r.say);
     }
     if (this.onTool) { const r = await this.onTool(c, this); if (r !== undefined) return this.reply(c, r, 'WHEN_IDLE'); }
@@ -385,7 +385,7 @@ class VoiceSession {
   async look() {
     if (!this.ready || this.state === 'paused') return;   /* paused: nothing is told until the owner picks it up */
     if (this.onLook) await this.onLook(this).catch(() => {});
-    const n = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=${this.last}`);
+    const n = await this.api(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=${this.last}`);
     this.projections = n.projections;
     const who = this.agent = n.agent || this.agent, before = this.queue.length;
     for (const r of n.replies) {
@@ -424,7 +424,7 @@ class VoiceSession {
     const own = this.queue.filter((q) => q.id).map((q) => q.id), follow = {};
     for (const q of items) if (q.sig) follow[q.key] = q.sig;
     const last = items.some((q) => q.id) ? (own.length ? Math.min(...own) - 1 : this.last) : undefined;
-    this.call(`/ws/${this.wid}/threads/${this.tid}/voice/told`, 'POST', { last, follow }).catch(() => {});
+    this.api(`/ws/${this.wid}/threads/${this.tid}/voice/told`, 'POST', { last, follow }).catch(() => {});
   }
   /* The owner's pause: the voice stops, the microphone is let go, nothing is told. The conversation stays (its handle);
      wake(true) picks it up where it was. */
@@ -448,7 +448,7 @@ class VoiceSession {
     this.mic?.getTracks().forEach((t) => t.stop());
     this.inCtx?.close().catch(() => {}); this.out?.close().catch(() => {});
     /* the last turn kept first: a call where nothing was said is deleted at the hang-up */
-    Promise.resolve(this.onSaid?.('', '')).catch(() => {}).finally(() => this.call(`/ws/${this.wid}/threads/${this.tid}/voice`, 'DELETE').catch(() => {}));
+    Promise.resolve(this.onSaid?.('', '')).catch(() => {}).finally(() => this.api(`/ws/${this.wid}/threads/${this.tid}/voice`, 'DELETE').catch(() => {}));
   }
 }
 

@@ -71,7 +71,7 @@ def test_amounts_as_banks_write_them():
         assert books.cents(text) == want, text
 
 
-def test_a_statement_proposes_what_each_line_settles(home):
+def test_a_statement_proposes_what_each_line_settles(home, monkeypatch):
     a = inv(due="2026-03-10")  # 1,149.75 owed by Acme
     inv(title="Hosting", direction="out", party="Host", subtotal=20000, taxes={})
     text = ("Account 123\n\nDate;Description;Retrait;Dépôt\n"
@@ -135,7 +135,7 @@ def test_the_panel_over_the_api_and_what_an_agent_may_not_do(home):
         me = {**H, "X-Swim-Agent": permissions.badge("zero", t["id"])}
         assert c.patch("/api/ws/zero", json={"panels": ["books"]}, headers=H).json()["panels"] == ["books"]
         assert c.put("/api/ws/zero/books/settings", json={"regime": "qc"}, headers=me).status_code == 403
-        assert c.put("/api/ws/zero/books/settings", json={"regime": "qc"}, headers=H).json() == {"regime": "qc", "fiscal": 1, "every": 3}
+        assert {k: v for k, v in c.put("/api/ws/zero/books/settings", json={"regime": "qc"}, headers=H).json().items() if k != "chart"} == {"regime": "qc", "fiscal": 1, "every": 3}
         fields = {"title": "Site redesign", "party": "Acme", "issued": "2026-02-10", "subtotal": 100000, "taxes": {"gst": 5000, "qst": 9975}}
         r = c.post("/api/ws/zero/records/invoice", json={"fields": {**fields, "confirmed": True}, "by": "you"}, headers=me).json()
         assert r["created"]["by"] == agent.AGENT and r["fields"]["confirmed"] is False  # whatever it says
@@ -183,7 +183,7 @@ def _stripe(monkeypatch, invoices, payouts=()):
     asked = []
 
     def get(key, path, params):
-        asked.append((key, path, dict(params)))
+        asked.append((key, path, dict(params), list(params)))
         data = list(invoices if path == "invoices" else payouts)
         i = next((n + 1 for n, x in enumerate(data) if x["id"] == dict(params).get("starting_after")), 0)
         return {"data": data[i:i + 1], "has_more": i + 1 < len(data)}
@@ -222,7 +222,7 @@ def test_stripe_is_read_into_the_books_once_and_kept_in_step(home, monkeypatch):
     asked = _stripe(monkeypatch, data, pos)
     got = books.sync("zero", "stripe", "2026-03-20")
     assert {k: got[k] for k in ("added", "changed", "paid", "removed", "payouts", "error")} == {"added": 1, "changed": 0, "paid": 0, "removed": 0, "payouts": 1, "error": ""}
-    assert asked[0][0] == "rk_test_123456789" and asked[0][2]["expand[]"] == "data.total_tax_amounts.tax_rate" and len([a for a in asked if a[1] == "invoices"]) == 2  # two pages
+    assert asked[0][0] == "rk_test_123456789" and ("expand[]", "data.total_tax_amounts.tax_rate") in asked[0][3] and len([a for a in asked if a[1] == "invoices"]) == 2  # two pages
     inv = books.invoices("zero", "2026-03-20")[0]
     assert inv["fields"]["confirmed"] and inv["created"]["by"] == "Stripe" and inv["state"] == "late" and inv["fields"]["external"] == "stripe:in_1"
     assert books.figures("zero", "2026-01-01", "2026-03-31")["total"] == 14975  # counted at once
@@ -317,7 +317,7 @@ def _filed():
     return books.file("zero", f["id"], {"filed": "2026-04-12", "confirmation": "RQ-1"})
 
 
-def test_a_filed_return_waits_for_its_payment_and_a_bank_line_closes_it(home):
+def test_a_filed_return_waits_for_its_payment_and_a_bank_line_closes_it(home, monkeypatch):
     f = _filed()
     assert f["fields"]["remit"] == 14975
     assert books.remittances("zero") == [{"id": f["id"], "start": "2026-01-01", "end": "2026-03-31", "due": "2026-04-30", "left": 14975}]
@@ -349,7 +349,7 @@ def test_a_refund_is_a_return_below_zero(home):
     assert books.remittances("zero") == [] and f["fields"]["remit"] == -29950
 
 
-def test_bank_lines_an_agent_read_on_the_page(home):
+def test_bank_lines_an_agent_read_on_the_page(home, monkeypatch):
     from fastapi.testclient import TestClient
     from swim import permissions, server
     a = inv(due="2026-03-10")

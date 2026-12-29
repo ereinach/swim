@@ -270,6 +270,7 @@ no data of its own: it describes records and shows them, so panels stay compatib
 
 Code: `web/tasks.js`, `swim/calendars.py`, `swim/books.py`.
 
+
 ## Steps
 
 **Where a model has to return typed data.** A step is a [DSPy](https://dspy.ai) signature (typed inputs, typed

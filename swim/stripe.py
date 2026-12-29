@@ -20,6 +20,7 @@ from . import regimes
 NAME = "Stripe"
 KEY = "STRIPE_API_KEY"
 HINT = "A restricted key from Stripe's Developers page, with read access to Invoices, Payouts and Tax rates."
+EXPAND = ["data.total_tax_amounts.tax_rate"]
 API = "https://api.stripe.com/v1/"
 VERSION = "2024-06-20"
 MOST = 50  # pages of 100 read in one pass
@@ -95,6 +96,8 @@ def invoice(raw: dict, taxes: list[dict]) -> dict:
     return out
 
 
+
+
 def payout(raw: dict) -> dict | None:
     """A payout to the bank that left or arrived: the day it lands there and how much."""
     if raw.get("status") not in ("paid", "in_transit"):
@@ -107,6 +110,6 @@ def payout(raw: dict) -> dict | None:
 def read(key: str, since: str, taxes: list[dict], get=_get) -> dict:
     """Everything made since that day ("2026-01-01"). Raises ValueError (the key, Stripe's answer) or ConnectionError."""
     at = str(int(datetime.fromisoformat(since).timestamp()))
-    invs = _all(key, "invoices", [("created[gte]", at), ("expand[]", "data.total_tax_amounts.tax_rate")], get)
+    invs = _all(key, "invoices", [("created[gte]", at), *(("expand[]", x) for x in EXPAND)], get)
     pays = _all(key, "payouts", [("created[gte]", at)], get)
     return {"invoices": [invoice(i, taxes) for i in invs], "payouts": [p for p in map(payout, pays) if p]}

@@ -174,7 +174,8 @@ function bkPayments() {
       ${v.connected && !BOOKS.rekey ? `<button class="outline" data-sync="${v.id}">Read now</button><button type="button" class="cond" data-rekey>Change key</button>
         <span class="note">${v.last ? (v.last.error ? `<span class="late">${esc(v.last.error)}</span>` : `Read ${esc(when(v.last.at))}: ${v.last.added} invoices added, ${v.last.changed} changed, ${v.last.paid} paid${v.last.payouts ? `, ${v.last.payouts} payouts` : ''}.`) : 'Not read yet.'} Read again each morning.</span>`
       : `<input class="field" type="password" placeholder="${esc(v.key)}" aria-label="${esc(v.name)} key" autocomplete="off" style="max-width:260px"><button class="outline">Connect</button><span class="note">${esc(v.hint)} Swim only reads.</span>`}</form>`;
-  $('#bkbody').innerHTML = `${(BOOKS.data.services || []).map(service).join('')}<form class="inline bkdrop" id="bkstmt"><input class="field" id="bkacct" placeholder="Account (Chequing, Stripe…)" aria-label="Account" style="max-width:260px">
+  let top = '';
+  $('#bkbody').innerHTML = `${top}${(BOOKS.data.services || []).map(service).join('')}<form class="inline bkdrop" id="bkstmt"><input class="field" id="bkacct" placeholder="Account (Chequing, Stripe…)" aria-label="Account" style="max-width:260px">
       <input type="file" id="bkfile" accept=".csv,text/csv,text/plain" aria-label="A bank statement as CSV"><button class="outline">Read the statement</button>
       <span class="note">A CSV from your bank. A line that is exactly what an invoice waits for is proposed as its payment, or as the remittance of a filed return; money that came in and matches nothing is kept on its own.</span></form>
     <div class="inline bkdrop"><button class="outline" id="bkbank">Read a bank in the browser</button><span class="note">For a bank with no CSV and no key (Venn, an older bank): ${hired ? 'the bookkeeper' : 'an agent'} opens its transactions in this workspace's browser once you have signed in, and reads them in. It clicks nothing there.</span></div>
@@ -183,7 +184,7 @@ function bkPayments() {
     const file = $('#bkfile').files[0];
     if (!file) return $('#bkfile').click();
     const got = await api(bkPath('/statement'), 'POST', { text: await file.text(), account: $('#bkacct').value.trim() });
-    alert(`${got.matched} matched an invoice, ${got.unmatched} came in on their own, ${got.left} went out with no bill here${got.known ? `, ${got.known} already read` : ''}${got.transfers ? `, ${got.transfers} were a payout landing` : ''}.`);
+    alert(`${got.matched} matched an invoice, ${got.unmatched} kept on their own${got.left ? `, ${got.left} went out with no bill here` : ''}${got.known ? `, ${got.known} already read` : ''}${got.transfers ? `, ${got.transfers} were a payout landing` : ''}.`);
     await books();
   }); };
   $('#bkbank').onclick = () => guard(async () => {

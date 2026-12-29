@@ -38,6 +38,7 @@ from . import settings as keys  # `settings` here is the books' own
 
 REGIMES = regimes.REGIMES
 DEFAULT = {"regime": "", "fiscal": 1, "every": 3}  # no regime: nothing to file; the fiscal year starts in January
+KEEP_OUT = False  # a statement's line that went out with no bill here: counted and left (`statement`)
 
 
 def on(wid: str) -> bool:
@@ -366,7 +367,7 @@ def statement(wid: str, text: str = "", account: str = "", source: str = "", by:
             named = [r for r in fits if r["fields"]["party"] and r["fields"]["party"].lower() in ln["label"].lower()]
             fits = named if len(named) == 1 else []
         back = [] if fits else [fid for fid, left in owes.items() if left == -ln["amount"] and fid not in taken]
-        if not fits and len(back) != 1 and side == "out":
+        if not fits and len(back) != 1 and side == "out" and not KEEP_OUT:
             out["left"] += 1
             continue
         tie = {"invoice": fits[0]["id"]} if fits else {"filing": back[0]} if len(back) == 1 else {}
@@ -435,7 +436,7 @@ def take(wid: str, got: dict, by: str) -> dict:
             out["changed"] += 1
         paid = inv["paid"]
         if paid and not p:
-            records.create(wid, "payment", {**paid, "account": by, "invoice": r["id"], "external": ext, "source": inv["source"]}, by, commit=False)
+            records.create(wid, "payment", {**{k: v for k, v in paid.items() if k in ("date", "amount", "label")}, "account": by, "invoice": r["id"], "external": ext, "source": inv["source"]}, by, commit=False)
             out["paid"] += 1
         elif paid and (p["fields"]["amount"], p["fields"]["date"]) != (paid["amount"], paid["date"]):
             records.update(wid, "payment", p["id"], {"amount": paid["amount"], "date": paid["date"]}, by, commit=False)
@@ -565,10 +566,11 @@ def overview(wid: str) -> dict:
     s, today = settings(wid), date.today().isoformat()
     inv = invoices(wid, today)
     owed = lambda side, states: sum(r["total"] - r["got"] for r in inv if r["fields"]["direction"] == side and r["fields"]["confirmed"] and r["state"] in states)
-    return {"settings": s, "regime": REGIMES.get(s["regime"]), "regimes": {k: v["name"] for k, v in REGIMES.items()},
+    out = {"settings": s, "regime": REGIMES.get(s["regime"]), "regimes": {k: v["name"] for k, v in REGIMES.items()},
             "invoices": inv, "payments": sorted(records.find(wid, "payment"), key=lambda r: r["fields"]["date"], reverse=True),
             "filings": records.find(wid, "filing"), "intake": _intake(wid), "facts": records.find(wid, "fact"), "periods": periods(wid, today), "services": services(wid), "remit": remittances(wid),
             "owed": {"in": owed("in", ("open", "part", "late")), "late": owed("in", ("late",)), "out": owed("out", ("open", "part", "late"))}}
+    return out
 
 
 def _intake(wid: str) -> dict:
