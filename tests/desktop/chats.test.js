@@ -52,43 +52,80 @@ test('x: errors tell a sign-out, a push back and the network apart', () => {
   assert.equal(x.trouble({ status: 200, url: 'https://x.com/i/api/1.1/dm/inbox_initial_state.json' }), null);
 });
 
-const IGINBOX = {
-  viewer: { pk: 100, username: 'owner', full_name: 'Owner' },
-  inbox: { has_older: false, oldest_cursor: null, threads: [
-    { thread_id: '340282', thread_title: 'ada', is_group: false, last_activity_at: (T + 5000) * 1000, read_state: 1,
-      users: [{ pk: 200, pk_id: '200', username: 'ada', full_name: 'Ada Sample' }],
-      items: [{ item_id: 'a1', user_id: 200, timestamp: String((T + 5000) * 1000), item_type: 'text', text: 'Hey' }] },
-    { thread_id: '999', thread_title: 'Team', is_group: true, last_activity_at: String((T + 1000) * 1000), read_state: 0,
-      users: [{ pk: 200, username: 'ada', full_name: 'Ada Sample' }, { pk: 300, username: 'bob', full_name: '' }], items: [] },
+const IGINBOX = { get_slide_mailbox_for_iris_subscription: {
+  threads_by_folder: { edges: [
+    { node: { as_ig_direct_thread: { id: '340282', thread_title: 'ada', is_group: false, last_activity_timestamp_ms: String(T + 5000), marked_as_unread: false,
+      viewer: { id: '100', username: 'owner', full_name: 'Owner', interop_messaging_user_fbid: '9100' },
+      slide_read_receipts: [{ participant_fbid: '9100', watermark_timestamp_ms: String(T + 1000) }],
+      users: [{ id: '200', username: 'ada', full_name: 'Ada Sample', interop_messaging_user_fbid: '9200' }] } } },
+    { node: { as_ig_direct_thread: { id: '999', thread_title: 'Team', is_group: true, last_activity_timestamp_ms: T + 1000,
+      slide_read_receipts: [{ participant_fbid: '9100', watermark_timestamp_ms: String(T + 1000) }],
+      users: [{ id: '200', username: 'ada', full_name: 'Ada Sample' }, { id: '300', username: 'bob', full_name: '' }] } } },
   ] },
-};
+  pinned_threads_v2: [{ as_ig_direct_thread: { id: '340282', last_activity_timestamp_ms: String(T + 5000) } }],
+} };
 
-test('instagram: the owner, and conversations by thread with their people', () => {
-  assert.deepEqual(ig.viewer(IGINBOX), { urn: '100', name: 'Owner', url: 'https://www.instagram.com/owner/', headline: '@owner' });
-  const got = ig.conversations(IGINBOX, '100');
-  assert.deepEqual(got[0], { id: '340282', url: 'https://www.instagram.com/direct/t/340282/', title: '', last: new Date(T + 5000).toISOString(), unread: 1,
+test('instagram: the owner, and conversations by thread with their people, a pinned one once', () => {
+  const me = ig.viewer(IGINBOX, { viewer: { username: 'owner' } }, '100');
+  assert.deepEqual(me, { urn: '100', name: 'Owner', url: 'https://www.instagram.com/owner/', headline: '@owner', sends: '9100' });
+  const got = ig.conversations(IGINBOX, me);
+  assert.equal(got.length, 2);
+  const { users, ...first } = got[0];
+  assert.deepEqual(first, { id: '340282', url: 'https://www.instagram.com/direct/t/340282/', title: '', last: new Date(T + 5000).toISOString(), unread: 1,
     people: [{ urn: '200', name: 'Ada Sample', url: 'https://www.instagram.com/ada/', headline: '@ada' }] });
   assert.equal(got[1].title, 'Team');
+  assert.equal(got[1].unread, 0);
   assert.deepEqual(got[1].people.map((p) => p.name), ['Ada Sample', 'bob']);
 });
 
-test('instagram: a thread\'s messages, a photo said as what it is, the owner\'s own marked', () => {
-  const thread = { thread: { users: [{ pk: 200, username: 'ada', full_name: 'Ada Sample' }], items: [
-    { item_id: 'a2', user_id: 100, timestamp: String((T + 6000) * 1000), item_type: 'text', text: 'Hi!' },
-    { item_id: 'a3', user_id: 200, timestamp: String((T + 7000) * 1000), item_type: 'media_share' },
-    { item_id: 'a4', user_id: 200, timestamp: String((T + 8000) * 1000), item_type: 'link', link: { text: 'see https://example.com' } },
+test('instagram: a thread\'s messages oldest first, a post said as what it is, the owner\'s own marked', () => {
+  const me = { urn: '100', sends: '9100' };
+  const users = [{ id: '200', username: 'ada', full_name: 'Ada Sample', interop_messaging_user_fbid: '9200' }];
+  const thread = { slide_messages: { edges: [
+    { node: { message_id: 'a4', sender_fbid: '9200', timestamp_ms: String(T + 8000), content: { __typename: 'SlideMessageXMAContent', xma: { target_url: 'https://example.com' } } } },
+    { node: { message_id: 'a3', sender_fbid: '9200', timestamp_ms: String(T + 7000), content: { __typename: 'SlideMessageImageContent' } } },
+    { node: { message_id: 'a2', sender_fbid: '9100', timestamp_ms: String(T + 6000), text_body: 'Hi!', content: { __typename: 'SlideMessageTextContent' } } },
   ] } };
-  const got = ig.messages(thread, '340282', '100');
+  const got = ig.messages(thread, '340282', me, users);
   assert.deepEqual(got.map((m) => [m.id, m.text, m.me, m.from.name]),
-    [['a2', 'Hi!', true, ''], ['a3', '[media share]', false, 'Ada Sample'], ['a4', 'see https://example.com', false, 'Ada Sample']]);
+    [['a2', 'Hi!', true, ''], ['a3', '[image]', false, 'Ada Sample'], ['a4', 'https://example.com', false, 'Ada Sample']]);
   assert.equal(got[0].date, new Date(T + 6000).toISOString());
+});
+
+test('instagram: the Messages page\'s settings, read from its HTML', () => {
+  const html = '<script src="https://static.cdninstagram.com/rsrc.php/v4/a.js?x=1&amp;y=2" async></script>'
+    + '["DTSGInitData",[],{"token":"dt:1","async_get_token":"x"},258],["LSD",[],{"token":"ls}d"},323],'
+    + '["CurrentUserInitialData",[],{"APP_ID":"1217981644879628","IG_USER_EIMU":"9100"},270],'
+    + '["PolarisViewer",[],{"data":{"username":"owner","fbid":"1"}},1]';
+  const got = ig.settings(html);
+  assert.equal(got.dtsg, 'dt:1');
+  assert.equal(got.lsd, 'ls}d');
+  assert.equal(got.app, '1217981644879628');
+  assert.equal(got.eimu, '9100');
+  assert.equal(got.viewer.username, 'owner');
+  assert.deepEqual(got.scripts, ['https://static.cdninstagram.com/rsrc.php/v4/a.js?x=1&y=2']);
+  assert.equal(ig.settings('<html>not signed in</html>').viewer, null);
+});
+
+test('instagram: a query\'s number, found in a script of the page', () => {
+  assert.equal(ig.docIn('__d("PolarisDirectInboxQuery_instagramRelayOperation",[],(function(a,b,c,d,e,f){e.exports="123456789012"}),null);', 'PolarisDirectInboxQuery'), '123456789012');
+  assert.equal(ig.docIn('params:{id:"987654321098",metadata:{},name:"IGDThreadDetailQuery",operationKind:"query"}', 'IGDThreadDetailQuery'), '987654321098');
+  assert.equal(ig.docIn('nothing here', 'IGDThreadDetailQuery'), '');
+});
+
+test('instagram: a graphql answer, its data or what went wrong', () => {
+  assert.deepEqual(ig.answer('for (;;);{"data":{"a":1}}'), { a: 1 });
+  assert.equal((() => { try { ig.answer('{"error":1357001}'); } catch (e) { return e.kind; } })(), 'signedout');
+  assert.equal((() => { try { ig.answer('{"errors":[{"code":1675004}]}'); } catch (e) { return e.kind; } })(), 'pushback');
+  assert.equal((() => { try { ig.answer('{"errors":[{"message":"bad doc"}]}'); } catch (e) { return e.kind; } })(), 'refused');
+  assert.match(ig.otid(), /^\d{18,}$/);
 });
 
 test('instagram: errors tell a sign-out, a check and a push back apart', () => {
   assert.equal(ig.trouble({ status: 200, url: 'https://www.instagram.com/accounts/login/?next=' }).kind, 'signedout');
   assert.equal(ig.trouble({ status: 400, text: '{"message":"checkpoint_required"}' }).kind, 'pushback');
   assert.equal(ig.trouble({ status: 429 }).kind, 'pushback');
-  assert.equal(ig.trouble({ status: 200, url: 'https://www.instagram.com/api/v1/direct_v2/inbox/' }), null);
+  assert.equal(ig.trouble({ status: 200, url: 'https://www.instagram.com/api/graphql' }), null);
 });
 
 test('facebook: signed in to by its cookie, and nothing to read', () => {
