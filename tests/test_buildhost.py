@@ -150,3 +150,52 @@ def test_a_command_off_the_list_is_put_to_the_owner(home, monkeypatch):  # noqa:
     assert len(asked) == 1 and asked[0]["what"].startswith("cargo fmt --all --check") and asked[0]["risk"]
     store.update_thread("zero", t["id"], go=True, approvals=[])  # a turn sent with !!go: it goes through
     assert buildhost.run("zero", t["id"], "cargo fmt --all --check")["ok"] and ran[0] == "copy"
+
+
+def test_the_gate_lists_and_drops_a_threads_folder_with_its_derived_data(tmp_path):
+    r, home = _gate(tmp_path, "swim-ping")
+    assert "gate 2" in r.stdout
+    for t in ("t1", "t10"):
+        (home / "swim-builds" / "ws" / t / "target").mkdir(parents=True)
+        (home / "swim-builds" / "ws" / t / "target" / "big").write_bytes(b"x" * 50_000)
+    dd = home / "Library" / "Developer" / "Xcode" / "DerivedData"
+    for name, t in (("App-aaa", "t1"), ("App-bbb", "t10")):
+        (dd / name).mkdir(parents=True)
+        (dd / name / "info.plist").write_text(f"<plist><string>{home}/swim-builds/ws/{t}/App.xcodeproj</string></plist>")
+    r, _ = _gate(tmp_path, "swim-list ws")
+    assert r.returncode == 0 and sorted(line.split()[0] for line in r.stdout.splitlines()) == ["t1", "t10"]
+    r, _ = _gate(tmp_path, "swim-drop ws/t1")
+    assert r.returncode == 0 and int(r.stdout.split()[1]) > 0
+    assert not (home / "swim-builds" / "ws" / "t1").exists() and not (dd / "App-aaa").exists()
+    assert (home / "swim-builds" / "ws" / "t10").exists() and (dd / "App-bbb").exists()
+    assert _gate(tmp_path, "swim-drop ws/t1")[0].stdout.strip() == "dropped 0"
+    for bad in ("swim-drop ws", "swim-drop ws/../..", "swim-drop /etc/x", "swim-drop ws/t10/target", "swim-drop ../x",
+                "swim-drop ws//t10", "swim-list ..", "swim-list a/b", "swim-drop ws/*"):
+        r, _ = _gate(tmp_path, bad)
+        assert r.returncode != 0 and "refused" in r.stderr, bad
+    assert (home / "swim-builds" / "ws" / "t10").exists()
+
+
+def test_the_sweep_drops_archived_gone_and_idle_folders(home, monkeypatch):  # noqa: F811
+    from datetime import datetime, timedelta
+    from swim import store
+    store.update_workspace("zero", {"buildhost": {"host": "mac", "user": "me", "allow": []}})
+    live, old, done = (store.create_thread("zero", w) for w in ("live", "old", "done"))
+    store.update_thread("zero", done["id"], archived=True)
+    later = datetime.now().astimezone() + timedelta(days=buildhost.IDLE_DAYS + 1)
+    store.write_json(buildhost._ledger("zero"), {live["id"]: later.isoformat(), old["id"]: "2026-01-01T00:00:00+00:00"})
+    calls = []
+
+    def ssh(cfg, remote, timeout):
+        calls.append(remote)
+        if remote.startswith("swim-list"):
+            return subprocess.CompletedProcess([], 0, "".join(f"{t} 100\n" for t in (live["id"], old["id"], done["id"], "nothread")), "")
+        return subprocess.CompletedProcess([], 0, "dropped 100\n", "")
+
+    monkeypatch.setattr(buildhost, "_ssh", ssh)
+    got = buildhost.sweep("zero", now=later)
+    assert {d["thread"]: d["why"] for d in got["dropped"]} == {old["id"]: "idle", done["id"]: "archived", "nothread": "gone"}
+    assert got["kept"] == 1 and got["freed"] == 300 and calls[0] == "swim-list zero"
+    assert done["id"] not in store.read_json(buildhost._ledger("zero"))
+    monkeypatch.setattr(buildhost, "_ssh", lambda *a: subprocess.CompletedProcess([], 1, "", "Swim's gate refused: only Swim's copies and runs"))
+    assert buildhost.sweep("zero")["old"]

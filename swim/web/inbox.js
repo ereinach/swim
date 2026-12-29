@@ -95,7 +95,7 @@ function inboxRows(threads, convs = []) {
   const tests = [
     forYou,
     (t) => t.running && !t.approval,
-    (t) => (t.later || t.queued || t.tight) && !t.running && !forYou(t),   /* sent with !!later: they wait for the 5-hour window to have room; or automated, in line (waitline.py); or queued for memory (ram.py) */
+    (t) => (t.later || t.queued || t.tight) && !t.running && !forYou(t),   /* sent with !!later: they wait for the 5-hour window to have room; or automated, in line (waitline.py); or queued for memory or the processor (ram.py) */
     (t) => calm(t) && isToday(t.updated),
     (t) => calm(t) && !isToday(t.updated),
   ];
@@ -115,7 +115,7 @@ function inboxRows(threads, convs = []) {
   ].filter((g) => g[1].length);
   if (!groups.length) return `<div class="empty">${Life.icon('sending', { size: 36, board: true })}<span>Nothing here yet. Start a thread to talk to ${esc(agentName())}.</span></div>`;
   const one = (x) => x.key ? mailRow(x) : `<div class="family">${x.rows.map(([t, depth]) => {   /* mail.js draws a conversation */
-      const meta = t.focus && calm(t) ? esc(t.focus) : t.approval ? `Wants to use ${esc(t.approval)}` : t.running ? esc(t.activity || 'Working') : t.later ? 'Waits for room' : t.queued ? 'In line' : t.tight ? 'Queued: waits for memory' : t.tight ? 'Queued: waits for memory' : t.tasks_total ? (t.tasks_done === t.tasks_total ? 'Done' : `${t.tasks_done} of ${t.tasks_total}`) : t.goal ? `<span title="${esc('For your goal: ' + t.goal)}">${esc(t.goal)}</span>` : '';
+      const meta = t.focus && calm(t) ? esc(t.focus) : t.approval ? `Wants to use ${esc(t.approval)}` : t.running ? esc(t.activity || 'Working') : t.later ? 'Waits for room' : t.queued ? 'In line' : t.tight ? (t.tight === 'load' ? 'Queued: the server is busy' : 'Queued: waits for memory') : t.tasks_total ? (t.tasks_done === t.tasks_total ? 'Done' : `${t.tasks_done} of ${t.tasks_total}`) : t.goal ? `<span title="${esc('For your goal: ' + t.goal)}">${esc(t.goal)}</span>` : '';
       const state = t.running && !t.approval ? Life.icon('working', { size: 10, label: 'Working' })
         : t.approval ? Life.icon('asking', { size: 10, label: 'Waiting for permission' })
         : t.needs_you ? Life.icon('waiting', { size: 10, label: 'Needs you' })

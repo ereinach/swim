@@ -74,9 +74,25 @@ def _home(e: dict) -> str:
     return "zero"
 
 
+_due: dict = {}  # "due" -> (what it was made from, the rings)
+
+
 def due(now: datetime | None = None) -> list[dict]:
-    """The rings showing now, the nearest start first."""
+    """The rings showing now, the nearest start first. Every open page asks every 15 seconds, and each answer read the
+    calendars' copies whole: kept for the minute (a reminder fires on a minute, as meetings start on one), while the
+    next hours read live, the copies and the rings answered stay the same."""
     now = now or datetime.now().astimezone()
+    made_from = (int(now.timestamp() // 60), _soon["at"], id(_soon["events"]), str(_path()), store._stamp(str(_path())),
+                 store._stamp(str(calendars._dir())), store.workspaces_stamp())
+    kept = _due.get("due")
+    if kept and kept[0] == made_from:
+        return [dict(r) for r in kept[1]]
+    out = _made(now)
+    _due["due"] = (made_from, out)
+    return [dict(r) for r in out]
+
+
+def _made(now: datetime) -> list[dict]:
     rung, out, seen, me = _rung(), [], set(), calendars.mine()
     for e in _events():
         if not e.get("invited") or e.get("me") not in me or e["allday"] or e.get("declined"):  # in it themselves, not a colleague followed

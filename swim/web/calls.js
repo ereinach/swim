@@ -37,6 +37,7 @@ function callWord(t, q) {
 function callChat(t, m, last) {
   const c = m.call;
   const lines = c.chat.map((x, n) => {
+    if (x.eyes) return `<div class="calleyes mu">${esc(x.text)}</div>`;   /* where the owner looked, in a call with the voice */
     const mine = ME.has((x.who || '').toLowerCase());
     const pid = (c.speakers || {})[x.who], name = esc(mine ? 'You' : x.who || 'Someone');
     return `<div class="said ${mine ? 'mine' : ''}"><div class="by mu">${pid ? `<a href="${base()}/people/${esc(pid)}">${name}</a>` : name}</div><div class="body">${unsureMarks(x.text, (c.unsure || []).filter((u) => u.turn === n))}</div></div>`;
@@ -52,7 +53,7 @@ function callChat(t, m, last) {
 /* A call with Swim's voice: the threads started from it, each with the passage where it was asked. */
 function callWork(c) {
   const work = c.work || [];
-  return work.length ? `<div class="mu callwork">Started: ${work.map((w) => `<a href="#/w/${esc(w.workspace)}/t/${esc(w.id)}">${esc(wsName(w.workspace))}</a>`).join(', ')}</div>` : '';
+  return work.length ? `<div class="mu callwork">Started: ${work.map((w) => `<a href="#/w/${esc(w.workspace)}/t/${esc(w.id)}">${esc(wsName(w.workspace))}${w.into ? ' (into a thread)' : ''}</a>`).join(', ')}</div>` : '';
 }
 
 /* ------------------------------------------------------------ routes */

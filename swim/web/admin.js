@@ -86,12 +86,13 @@ const PICKS = [['gmail', 'Gmail'], ['googlecalendar', 'Google Calendar'], ['goog
 /* Composio's own logo for an app; offline, its first letter. */
 const appIcon = (slug, name) => `<span class="appicon" data-letter="${esc(name[0])}"><img src="https://logos.composio.dev/api/${encodeURIComponent(slug)}" alt="" loading="lazy" onerror="this.remove()"></span>`;
 /* Apps reached through the desktop app rather than Composio (sessions.py): [slug, name, sign-in page]. One with no
-   sign-in page is read from the Mac's own app (WhatsApp). */
-const WEB_PICKS = [['linkedin', 'LinkedIn', 'https://www.linkedin.com/login'], ['whatsapp', 'WhatsApp', '']];
+   sign-in page is read from the Mac's own app (WhatsApp). Facebook is signed in to for browsing only (`reads` false). */
+const WEB_PICKS = [['linkedin', 'LinkedIn', 'https://www.linkedin.com/login'], ['x', 'X', 'https://x.com/i/flow/login'],
+  ['instagram', 'Instagram', 'https://www.instagram.com/accounts/login/'], ['facebook', 'Facebook', 'https://www.facebook.com/login/'], ['whatsapp', 'WhatsApp', '']];
 const appName = (slug) => ([...PICKS, ...WEB_PICKS].find(([s]) => s === slug) || [, slug])[1];
 /* What a web app's row says: who is signed in, when it was last read, or why it stopped. */
 const webState = (x) => x.status === 'OFF' ? 'off' : x.status === 'SIGNED_OUT' ? (x.app === 'whatsapp' ? 'WhatsApp Desktop not found: open it on the Mac' : 'signed out: sign in again')
-  : x.error ? `<span style="color:var(--adv)">${esc(x.error)}</span>` : x.seen ? `read ${when(x.seen, true)}` : 'not read yet';
+  : x.reads === false ? 'signed in, for browsing: nothing is read' : x.error ? `<span style="color:var(--adv)">${esc(x.error)}</span>` : x.seen ? `read ${when(x.seen, true)}` : 'not read yet';
 /* The app's name completes from every service Composio supports, with its logo: the slug is what the field holds. */
 let APPS = null;
 function appFind(el, box) {

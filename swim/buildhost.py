@@ -11,6 +11,12 @@ Swim has a key of its own for this (`$SWIM_HOME/buildhost_ed25519`), and the mac
 the gate (`GATE`, installed there by the owner with `install`), which takes a copy into `swim-builds/` or a command
 run from a thread's folder there, logs each, and refuses the rest. An agent never gets a shell: gate.py puts any
 command of its own that names the key to the owner. Standard library only; needs `ssh` and `rsync` on both sides.
+
+What a build leaves there is given back (`sweep`, each night from tidy.py, and `drop` when a thread is archived): the
+gate lists a workspace's folders with their size (`swim-list`) and removes one (`swim-drop`), with the Xcode
+DerivedData made from it. A folder goes once its thread is archived or gone, or has not built for `IDLE_DAYS` (a new
+build copies it again). The last build of each thread is kept in the workspace's `runs/buildhost.json`. A gate from
+before (`GATE_VERSION` missing from its ping) refuses both: the owner pastes the install line again.
 """
 from __future__ import annotations
 
@@ -19,11 +25,14 @@ import os
 import re
 import shlex
 import subprocess
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import permissions, store
 
 KEY = "buildhost_ed25519"
+GATE_VERSION = "gate 2"  # said by the gate's ping: what it knows (2: swim-list and swim-drop, the clean-up)
+IDLE_DAYS = 14  # days a thread's folder stays there with no build
 ROOT = "swim-builds"
 MOST = 20_000  # characters of output given back: its end, where a build says what failed
 # How an approval names it: a tool name, one word (permissions._name takes no space).
@@ -42,7 +51,7 @@ echo "$(date '+%F %T') $cmd" >> "$HOME/.swim-build/log"
 no() { echo "Swim's gate refused: $1" >&2; exit 1; }
 set -f
 case "$cmd" in
-  swim-ping) echo "ok $(uname -s) $(uname -m)"; exit 0 ;;
+  swim-ping) echo "ok $(uname -s) $(uname -m) gate 2"; exit 0 ;;
   "rsync --server "*)
     case "$cmd" in *..*|*\;*|*\&*|*\|*|*\`*|*\$*|*\<*|*\>*) no "not a plain copy" ;; esac
     dest="${cmd##* }"
@@ -55,7 +64,32 @@ case "$cmd" in
     cd "$ROOT/$2" 2>/dev/null || no "no such folder: copy first"
     line=$(printf %s "$3" | base64 -d 2>/dev/null || printf %s "$3" | base64 -D) || no "unreadable command"
     exec "${SHELL:-/bin/sh}" -lc "$line" ;;
-  *) no "only Swim's copies and runs" ;;
+  "swim-list "*)
+    set -- $cmd
+    case "$2" in ""|.*|*[!A-Za-z0-9._-]*) no "not a workspace" ;; esac
+    log="$HOME/.swim-build/log"; tail -n 2000 "$log" > "$log.$$" && mv "$log.$$" "$log"
+    cd "$ROOT/$2" 2>/dev/null || exit 0
+    set +f
+    for d in */; do [ -d "$d" ] && echo "${d%/} $(du -sk "$d" | cut -f1)"; done
+    exit 0 ;;
+  "swim-drop "*)
+    set -- $cmd
+    case "$2" in [A-Za-z0-9_]*/[A-Za-z0-9_]*) ;; *) no "not a thread's folder" ;; esac
+    case "$2" in */*/*|*..*|*[!A-Za-z0-9._/-]*) no "not a thread's folder" ;; esac
+    dir="$ROOT/$2"
+    [ -d "$dir" ] || { echo "dropped 0"; exit 0; }
+    kb=$(du -sk "$dir" | cut -f1)
+    set +f
+    # What Xcode keeps of a build elsewhere: a DerivedData folder per project path, so one per thread.
+    for p in "$HOME/Library/Developer/Xcode/DerivedData"/*/info.plist; do
+      [ -f "$p" ] || continue
+      if grep -qF "$dir/" "$p" 2>/dev/null || { command -v plutil >/dev/null && plutil -extract WorkspacePath raw -o - "$p" 2>/dev/null | grep -qF "$dir/"; }; then
+        kb=$((kb + $(du -sk "${p%/info.plist}" | cut -f1))); rm -rf "${p%/info.plist}"
+      fi
+    done
+    rm -rf "$dir"
+    echo "dropped $kb" ;;
+  *) no "only Swim's copies, runs and clean-ups" ;;
 esac
 """
 
@@ -137,7 +171,11 @@ def check(ws: dict) -> dict:
     except (subprocess.TimeoutExpired, OSError) as why:
         return {"ok": False, "says": f"No answer from {cfg['host']}: {why}"}
     if r.returncode == 0 and r.stdout.startswith("ok"):
-        return {"ok": True, "says": r.stdout.strip()[3:]}
+        said = r.stdout.strip()[3:]
+        if GATE_VERSION not in said:
+            return {"ok": True, "old": True, "says": said + ". Its gate is from before the clean-up: paste the line of"
+                    " \"Set up that computer\" there again, so Swim can remove the builds it no longer needs"}
+        return {"ok": True, "says": said.replace(" " + GATE_VERSION, "")}
     said = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no answer"]
     return {"ok": False, "says": said[0][:300]}
 
@@ -214,6 +252,7 @@ def run(wid: str, tid: str, command: str, timeout: float = 1800) -> dict:
         if why:
             return {"error": why, "refused": True}
     place = _place(wid, tid)
+    _used(wid, tid)
     copy(cfg, store.thread_dir(wid, t), place)
     line = base64.b64encode(command.encode()).decode()
     try:
@@ -258,3 +297,88 @@ This computer cannot build or run everything (a macOS app, for one). The owner's
 - What it builds stays there, in the folder `where` names: to show the owner the app, open it there (`open <path to the .app>`), and say so. You do not see its screen.
 - Never reach that computer yourself (ssh, scp, rsync): only through this call.
 """
+
+
+def _ledger(wid: str) -> Path:
+    return store.state_dir(wid) / "runs" / "buildhost.json"
+
+
+def _used(wid: str, tid: str) -> None:
+    """The thread built now: its folder there is in use."""
+    got = dict(store.read_json(_ledger(wid)) or {})
+    got[tid] = store.now()
+    store.write_json(_ledger(wid), got)
+
+
+def _drop(cfg: dict, place: str) -> int:
+    """Remove one thread's folder on the machine (and its DerivedData). Gives the kB freed."""
+    r = _ssh(cfg, f"swim-drop {place}", 300)
+    if r.returncode != 0:
+        raise Unset((r.stderr or r.stdout).strip()[-300:] or "the clean-up failed")
+    m = re.search(r"dropped (\d+)", r.stdout)
+    return int(m.group(1)) if m else 0
+
+
+def drop(wid: str, tid: str) -> int:
+    """An archived thread's folder, removed at once. Never fails the caller: the nightly sweep tries again."""
+    cfg = config(store.workspace(wid))
+    if not cfg["host"] or not cfg["user"]:
+        return 0
+    try:
+        return _drop(cfg, _place(wid, tid))
+    except (Unset, subprocess.SubprocessError, OSError) as why:
+        print(f"Build machine: {wid}/{tid} not cleaned: {why}", flush=True)
+        return 0
+
+
+def sweep(wid: str, now: datetime | None = None) -> dict:
+    """Remove what the workspace's builds left on the machine and no thread needs: the folder of a thread archived or
+    gone, or that has not built for IDLE_DAYS. Gives {dropped: [{thread, why, kb}], kept, freed} (kB), or
+    {old: True} when the gate there is from before, {error} when the machine does not answer."""
+    cfg = config(store.workspace(wid))
+    if not cfg["host"] or not cfg["user"]:
+        return {"dropped": [], "kept": 0, "freed": 0}
+    from . import agent
+    now = now or datetime.now().astimezone()
+    wsdir = _place(wid, "x").split("/")[0]
+    try:
+        r = _ssh(cfg, f"swim-list {wsdir}", 120)
+    except (subprocess.SubprocessError, OSError) as why:
+        return {"error": f"No answer from {cfg['host']}: {why}"}
+    if r.returncode != 0:
+        if "refused" in r.stderr:
+            return {"old": True, "error": "The gate on the build machine is from before the clean-up: paste its setup line there again."}
+        return {"error": (r.stderr or r.stdout).strip()[-300:] or "no answer"}
+    threads = {_place(wid, t["id"]).split("/")[1]: t for t in store.list_threads(wid)}
+    built = store.read_json(_ledger(wid)) or {}
+    dropped, kept = [], 0
+    for line in r.stdout.splitlines():
+        name, _, kb = line.strip().partition(" ")
+        if not name:
+            continue
+        t = threads.get(name)
+        if t is None:
+            why = "gone"
+        elif t.get("archived"):
+            why = "archived"
+        elif agent.running(t):
+            why = ""
+        else:
+            last = built.get(t["id"]) or t.get("updated") or ""
+            try:
+                why = "idle" if now - datetime.fromisoformat(last) > timedelta(days=IDLE_DAYS) else ""
+            except (TypeError, ValueError):
+                why = ""
+        if not why:
+            kept += 1
+            continue
+        try:
+            dropped.append({"thread": t["id"] if t else name, "why": why, "kb": _drop(cfg, f"{wsdir}/{name}")})
+        except (Unset, subprocess.SubprocessError, OSError) as err:
+            print(f"Build machine: {wid}/{name} not cleaned: {err}", flush=True)
+            kept += 1
+    if dropped:
+        gone = {d["thread"] for d in dropped if d["why"] != "idle"}
+        if gone & set(built):
+            store.write_json(_ledger(wid), {k: v for k, v in built.items() if k not in gone})
+    return {"dropped": dropped, "kept": kept, "freed": sum(d["kb"] for d in dropped)}

@@ -18,6 +18,9 @@ Replies: a draft is kept on its conversation (`drafts`), written by the owner or
 Send, confirmed, puts it in the outbox (`outbox`); the desktop app sends it at its next look, through the sign-in
 the conversation was read with, and says how it went. An agent never sends.
 
+A session may be for browsing only (`reads` False in SERVICES: Facebook): signed in to and shared like the others, so
+the workspace's browser and its agent open the service's pages as the owner, with nothing read into the Inbox.
+
 A local session (`local` in SERVICES: WhatsApp, read from WhatsApp Desktop's own database on the Mac) has no
 sign-in and no browser: it is the Mac's, so it is Zero's alone, read once the owner switched it on (never just because
 the app is there), and granted to other workspaces by their ticks. `signed` then says the app was found. A reply opens
@@ -32,6 +35,7 @@ import copy
 import os
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from . import store
 
@@ -39,6 +43,14 @@ SERVICES = {
     "linkedin": {"name": "LinkedIn", "domains": [".linkedin.com", "www.linkedin.com", "linkedin.com"],
                  "signin": "https://www.linkedin.com/login", "label": "LINKEDIN"},
     "whatsapp": {"name": "WhatsApp", "domains": [], "signin": "", "label": "WHATSAPP", "local": True},
+    "x": {"name": "X", "domains": [".x.com", "x.com"], "signin": "https://x.com/i/flow/login", "label": "X"},
+    "instagram": {"name": "Instagram", "domains": [".instagram.com", "www.instagram.com", "instagram.com"],
+                  "signin": "https://www.instagram.com/accounts/login/", "label": "INSTAGRAM"},
+    # Signed in to for browsing only: its pages are open to the workspace's browser and its agent (the pilot), with the
+    # owner's sign-in, and nothing is read into the Inbox yet (Messenger's chats are end-to-end encrypted: a reader of
+    # the page as drawn is its own piece of work).
+    "facebook": {"name": "Facebook", "domains": [".facebook.com", "www.facebook.com", "facebook.com"],
+                 "signin": "https://www.facebook.com/login/", "label": "FACEBOOK", "reads": False},
 }
 DAYS = 90  # days of messages kept
 HOME = "zero"  # the only workspace whose sessions may be granted to others
@@ -62,6 +74,11 @@ def parse(acc: str) -> tuple[str, str]:
 
 def _path(home: str, service: str):
     return store.state_dir(home) / "runs" / "sessions" / f"{service}.json"
+
+
+def _at(ws: dict, service: str) -> str:
+    """_path() from a workspace as store.workspaces() lists it: what plan() asks for every workspace, every minute."""
+    return os.path.join(ws["path"], ".swim", "runs", "sessions", f"{service}.json")
 
 
 def _blank() -> dict:
@@ -89,10 +106,10 @@ def head(home: str, service: str) -> dict:
     return copy.deepcopy(_head(home, service))
 
 
-def _head(home: str, service: str) -> dict:
-    """head() as kept, shared: read it, never change it."""
+def _head(home: str, service: str, p: str = "") -> dict:
+    """head() as kept, shared: read it, never change it. `p`, the file's path when the caller has it (plan)."""
     try:
-        p = str(_path(home, service))
+        p = p or str(_path(home, service))
     except KeyError:  # a workspace removed meanwhile
         return {k: v for k, v in _blank().items() if k not in BIG} | {"counts": {k: 0 for k in BIG}}
     try:
@@ -101,8 +118,8 @@ def _head(home: str, service: str) -> dict:
     except OSError:
         stamp = None
     hit = _HEADS.get(p)
-    if not hit or hit[0] != stamp or stamp is None or time.time_ns() - stamp[0] < store.RACY:
-        s = load(home, service)
+    if not hit or hit[0] != stamp or (stamp and time.time_ns() - stamp[0] < store.RACY):  # no file: kept as blank too
+        s = {**_blank(), **(store.read_json(Path(p)) or {})}
         hit = _HEADS[p] = (stamp, {**{k: v for k, v in s.items() if k not in BIG}, "counts": {k: len(s[k]) for k in BIG}})
     return hit[1]
 
@@ -145,19 +162,21 @@ def plan() -> dict:
     """What the desktop app does, per workspace profile: the services to read there, those whose sign-in is
     Zero's copy (granted), and what it last said of each sign-in."""
     out = {}
-    for w in store.workspaces():
+    every = store.workspaces()
+    zero = next((w for w in every if w["id"] == HOME), None)
+    for w in every:
         p = {"read": [], "copy": [], "signed": {}, "now": [], "send": {}, "signout": []}
         for service, info in SERVICES.items():
             if info.get("local") and w["id"] != HOME:
                 continue  # the Mac's own app: read in Zero, granted by ticks, nothing to copy
-            s = head(w["id"], service)
+            s = _head(w["id"], service, _at(w, service))  # read only: no copy, no path asked of the store (every minute)
             if s["signout"]:
                 p["signout"].append(service)
             p["signed"][service] = s["signed"]
-            granted = w["id"] != HOME and account(HOME, service) in (w.get("accounts") or []) and head(HOME, service)["signed"]
+            granted = w["id"] != HOME and account(HOME, service) in (w.get("accounts") or []) and bool(zero) and _head(HOME, service, _at(zero, service))["signed"]
             if granted and not s["signed"]:
                 p["copy"].append(service)
-            elif s["on"]:
+            elif s["on"] and info.get("reads", True):
                 p["read"].append(service)
                 if s["now"]:
                     p["now"].append(service)
@@ -165,7 +184,8 @@ def plan() -> dict:
                 if waiting and s["signed"]:
                     p["send"][service] = waiting
         out[w["id"]] = p
-    return {"services": {k: {"domains": v["domains"], "local": bool(v.get("local"))} for k, v in SERVICES.items()}, "profiles": out}
+    return {"services": {k: {"domains": v["domains"], "local": bool(v.get("local")), "reads": v.get("reads", True)}
+                         for k, v in SERVICES.items()}, "profiles": out}
 
 
 def report(home: str, service: str, signed: bool, error: str = "", pushback: bool = False) -> dict:
@@ -186,13 +206,15 @@ def report(home: str, service: str, signed: bool, error: str = "", pushback: boo
     return public_one(home, service)
 
 
-def push(home: str, service: str, me: dict, conversations: list[dict], messages: list[dict]) -> int:
-    """What a read brought: who is signed in, the conversations, the messages. Returns how many were new."""
+def push(home: str, service: str, me: dict, conversations: list[dict], messages: list[dict]) -> tuple[int, bool]:
+    """What a read brought: who is signed in, the conversations, the messages. Returns how many messages were new, and
+    whether anything the Inbox shows changed (a conversation, a message, who is signed in): a look that brought the
+    same as the last one (most of them) needs no fetch of the Inbox after it."""
     from . import people
     now = datetime.now().astimezone()
     old = (now - timedelta(days=DAYS)).isoformat()
     with store.lock:
-        s = load(home, service)
+        s, was = load(home, service), load(home, service)  # two copies (read_json's, cheaper than a deepcopy)
         me = {"urn": str(me.get("urn") or ""), "name": str(me.get("name") or ""), "url": people.profile(me.get("url") or "")}
         new = 0
         for c in conversations:
@@ -209,12 +231,13 @@ def push(home: str, service: str, me: dict, conversations: list[dict], messages:
                                       "me": bool(m.get("me")) or (bool(me["urn"]) and (m.get("from") or {}).get("urn") == me["urn"])}
         s["messages"] = {k: m for k, m in s["messages"].items() if m["date"] >= old}
         s["conversations"] = {k: c for k, c in s["conversations"].items() if c["last"] >= old}
+        changed = (was["me"], was["signed"], was["conversations"], was["messages"]) != (me, True, s["conversations"], s["messages"])
         s.update(me=me, signed=True, seen=now.isoformat(timespec="seconds"), error="", pushback=False, now=False)
-        _save(home, service, s)
+        _save(home, service, s)  # even when nothing changed: `seen` says when it was last read
     if new:
         from . import routing
         routing.soon(account(home, service))
-    return new
+    return new, changed
 
 
 def _iso(v) -> str:
@@ -275,13 +298,15 @@ def accounts(everywhere: bool = False) -> list[dict]:
                 continue
             status = "ACTIVE" if s["on"] and s["signed"] else "OFF" if not s["on"] else "SIGNED_OUT"
             out.append({"id": account(home, service), "app": service, "alias": "", "name": s["me"].get("name", ""),
-                        "status": status, "web": True, "home": home, "seen": s["seen"], "error": s["error"], "signin": info["signin"]})
+                        "status": status, "web": True, "home": home, "seen": s["seen"], "error": s["error"], "signin": info["signin"],
+                        "reads": info.get("reads", True)})
     return out
 
 
 def public_one(home: str, service: str) -> dict:
     s = head(home, service)
     return {"service": service, "name": SERVICES[service]["name"], "signin": SERVICES[service]["signin"],
+            "reads": SERVICES[service].get("reads", True),
             "signed": s["signed"], "on": s["on"], "me": s["me"], "seen": s["seen"], "error": s["error"],
             "pushback": s["pushback"], "now": s["now"], "conversations": s["counts"]["conversations"], "messages": s["counts"]["messages"]}
 

@@ -32,7 +32,7 @@ def overview(request: Request):
     for ws in store.workspaces():
         wid = ws["id"]
         spaces.append({"id": wid, "num": ws["num"], "name": ws["name"], "colour": ws.get("colour"), "agent_name": store.agent_name(wid)})
-        mark, kept = pulse.mark(wid), _kept.get(wid)
+        mark, kept = pulse.own(wid), _kept.get(wid)
         if not (kept and kept[0] == mark and now - kept[1] < KEPT):
             kept = _kept[wid] = (mark, now, _rows(wid))
         rows += kept[2]
@@ -86,19 +86,22 @@ def _when(c: dict) -> float:
         return 0.0
 
 
-KEPT = 60.0  # seconds a workspace's rows are given again while nothing was announced there (as /api/state's parts)
-_kept: dict[str, tuple[tuple, float, list]] = {}  # workspace -> (pulse.mark, when they were made, its rows)
+KEPT = 600.0  # seconds a workspace's rows are given again while nothing was announced there: a safety net only. The
+# phone asks once a minute: a shorter one made every list again at every ask (a second each, in the server's log)
+_kept: dict[str, tuple[tuple, float, list]] = {}  # workspace -> (pulse.own, when they were made, its rows)
 
 
 def _rows(wid: str) -> list[dict]:
-    """One workspace's threads as the phone lists them. Made again only when the pulse names the workspace: an agent at
-    work in one project no longer makes every workspace's list again at each word it writes."""
+    """One workspace's threads as the phone lists them. Made again only when the pulse names the workspace (pulse.own:
+    its threads, tasks and focus are its own files): an agent at work in one project, or Zero's mail being fetched, no
+    longer makes every workspace's list again."""
     try:
         plans, focused = records.plans(wid), focus.picked(wid)
     except Exception:  # a workspace that cannot be read whole still lists its threads
         plans, focused = {}, {}
     return [{**summary(t, plans, None, focused), "workspace": wid}
-            for t in store.thread_heads(wid) if not t["archived"] and not t.get("quick") and not t.get("hidden")]
+            for t in store.thread_heads(wid, shared=True)
+            if not t["archived"] and not t.get("quick") and not t.get("hidden")]  # only read
 
 
 def _said() -> dict:

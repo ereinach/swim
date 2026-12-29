@@ -57,8 +57,8 @@ function emailCard(t, m, e, k) {
   const state = e.failed ? `It did not go: ${esc(e.failed)}` : e.scheduled ? `Goes ${esc(emWhen(e.scheduled))}.` : e.sent ? `Sent from ${esc(where)} at ${esc(hour(e.sent))}.` : e.drafted ? `Saved in the drafts of ${esc(where)} at ${esc(hour(e.drafted))}.` : e.reply ? 'A reply in its conversation.' : '';
   const row = (f, label) => `<label class="emrow"><span>${label}</span><input data-ef="${f}" value="${esc(v(f))}" ${off} spellcheck="false"></label>`;
   const lines = String(v('body')).split('\n').length;
-  if (e.channel) {   /* a reply on LinkedIn or WhatsApp: only its text; it goes into the conversation */
-    const name = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp' }[e.channel] || e.channel;
+  if (e.channel) {   /* a reply on LinkedIn, X, Instagram or WhatsApp: only its text; it goes into the conversation */
+    const name = { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', x: 'X', instagram: 'Instagram' }[e.channel] || e.channel;
     const st = e.sent ? `In the outbox since ${esc(hour(e.sent))}: the desktop app sends it at its next look.` : e.drafted ? `Kept as the conversation's draft at ${esc(hour(e.drafted))}.` : '';
     return `<div class="block email ${e.sent ? 'asked' : ''}" role="group" aria-label="A ${esc(name)} message ${esc(m.who)} wrote" data-block="${esc(bkey(t, m))}" data-em="${k}" data-ekey="${esc(key)}">
       <div class="lab">${esc(name)} message${e.with ? ` to ${esc(e.with)}` : ''}${ed || e.edited ? ' · edited' : ''}</div>

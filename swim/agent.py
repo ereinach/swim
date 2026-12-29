@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, leftover, legacy, onward, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
+from . import agents, auth, shellkeys, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, leftover, lessons, legacy, onward, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -174,6 +174,8 @@ def system_prompt(ws: dict, port: int, t: dict | None = None, cwd: Path | None =
     principles = f"""## Principles (always apply)
 {store.read_doctrine(wid).strip() or "(none)"}
 
+When the owner corrects how you work in a way that should hold in every thread here (they say "always…" or "never…", or correct the same thing twice), propose a principle, or a change to one, in an actions block: `- principle: <the rule in one line, as it will read>`, with `source:` the pointer to the message where they said it (`swim:thread/{wid}/<thread id>#<n>`) and `replace:` the line it changes when it changes one. Only the owner adds it, with a click. A principle is about how the work is done; a rule for one task goes in that task's note.
+
 """ if store.part_on(wid, "principles") else ""
     knowledge = ""
     if store.part_on(wid, "knowledge"):
@@ -303,7 +305,7 @@ History is the index: search it (grep the entries and digests) before anything e
 
 ## Resources attached to this workspace
 {resources}
-{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{leftover.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid, t)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{team}{agents.workflows()}
+{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{leftover.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid, t)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{shellkeys.prompt(ws)}{team}{agents.workflows()}
 ## How to reply
 - Write short, plain markdown for the owner. Lead with the outcome.
 - When the work has several steps, track it with a plan block. Resend the whole block every time it changes:
@@ -363,7 +365,7 @@ Three steps: the parser, then the cards, then the tests. Nothing outside swim/we
 ```later
 - A Calendar panel | the owner's and the agents' events by week, with each series' dates worked out
 ```
-- Whenever you suggest something for the owner to do or decide (a task to close, a duplicate to merge, a date to set, a person to link), propose the default as an action they can click, never as prose that asks them to go and do it ("mark it done if you agree", "close one of them"). Put the changes in an actions block: Swim shows each with its default button, Discuss (it goes into the message box, to talk it over) and Skip, and applies it on their click. The same when what the owner brings (a call, a note, news) should change this workspace's tasks, calendar or people and they have not told you to just do it. Pointers to the index are not put there: add them yourself. Each action is `- kind: title`, then indented `key: value` lines, and may say `do:`, the verb of its button ("Mark done", "Close duplicate", "Back to todo"). Kinds: `task` (a new one: due, note, owner, parent), `change` (a task already there, the owner's too: the title is its title, `id:` its id, then any of `status:`, `note:` a line added to its note, `due:`, `owner:`, `parent:`, `blocked_by:`, or `into:` the id of the task it duplicates, which takes its note while it is marked done), `event` (start, end, alert, owner, note), `person` (the title is their name; `id:` in People, `note:` a line added to their notes; no `id:` adds someone new, with `company:`, `role:`, `emails:`), which links them to this workspace. Each person the news is about gets one: search People first. What only the owner can say (a choice with no default) is a questions block instead.
+- Whenever you suggest something for the owner to do or decide (a task to close, a duplicate to merge, a date to set, a person to link), propose the default as an action they can click, never as prose that asks them to go and do it ("mark it done if you agree", "close one of them"). Put the changes in an actions block: Swim shows each with its default button, Discuss (it goes into the message box, to talk it over) and Skip, and applies it on their click. The same when what the owner brings (a call, a note, news) should change this workspace's tasks, calendar or people and they have not told you to just do it. Pointers to the index are not put there: add them yourself. Each action is `- kind: title`, then indented `key: value` lines, and may say `do:`, the verb of its button ("Mark done", "Close duplicate", "Back to todo"). Kinds: `task` (a new one: due, note, owner, parent), `change` (a task already there, the owner's too: the title is its title, `id:` its id, then any of `status:`, `note:` a line added to its note, `due:`, `owner:`, `parent:`, `blocked_by:`, or `into:` the id of the task it duplicates, which takes its note while it is marked done), `event` (start, end, alert, owner, note), `person` (the title is their name; `id:` in People, `note:` a line added to their notes; no `id:` adds someone new, with `company:`, `role:`, `emails:`), which links them to this workspace; `principle` (the title is the rule; `source:`, `replace:`; see Principles). Each person the news is about gets one: search People first. What only the owner can say (a choice with no default) is a questions block instead.
 ```actions
 - task: File the 2026 taxes
   due: 2027-05-01
@@ -409,7 +411,7 @@ Salut Jean,
 
 …
 ```
-  A reply in a LinkedIn or WhatsApp conversation of the Inbox is a `message` block: `reply:` its key, a blank line, the text. It goes the same way.
+  A reply in a LinkedIn, X, Instagram or WhatsApp conversation of the Inbox is a `message` block: `reply:` its key, a blank line, the text. It goes the same way.
 - When you write a text for the owner to publish themselves (a LinkedIn post, a tweet, a paragraph for a newsletter or a site), put it in a post block, its title after the block's name saying where it goes (`LinkedIn`, `X`, `Bluesky`…): the text exactly as it will be pasted, in plain text with no Markdown (no `>`, no `**`), blank lines between paragraphs. Swim shows it as a card the owner edits in place and copies, with its length against what that site allows. One block per text; what you say about it goes outside the block. Never quote a text to publish with `>`.
 ```post LinkedIn
 Can I guess where you are from the sound of your video?
@@ -1360,6 +1362,7 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     if drawn:
         asks["surfaces"] = drawn
     body, did = hire.did(body) if aid else (body, "")  # a specialist's line for its journal
+    body, why = lessons.said(body) if aid else (body, "")  # and what it learned, shown as a lesson (lessons.py)
     if asks.get("later"):  # each set against the backlog: the task it amends, or repeats
         try:
             asks["later"] = backlog.review(wid, asks["later"])
@@ -1452,8 +1455,11 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
         except Exception:
             pass
         try:
-            learned = agents.learned(wid, aid, since, t["title"])  # what the specialist changed in its own folder
+            learned, commits = agents.learned(wid, aid, since, t["title"], why)  # what the specialist changed in its own folder
             extra = {**extra, "learned": learned} if learned else extra
+            if commits:  # it changed how it works: a lesson, counted until the owner looks (lessons.py)
+                lesson = lessons.add(wid, aid, why, lessons.counts(learned), commits, tid)
+                extra = {**extra, "lesson": {"id": lesson["id"], "what": why, "agent": aid}}
         except Exception:
             pass  # never leave a thread stuck as "working" over its notes
     sent = [m for i, m in enumerate(before["messages"]) if i in ((before.get("run") or {}).get("sent") or [])]
@@ -1462,6 +1468,11 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     waits = any(k not in ("checks", "later", "habits") for k in asks)
     said = store.add_message(wid, tid, name, "agent", body or achieved or ("A few questions." if asks.get("questions") else "A decision to make." if waits else "A habit to review." if asks.get("habits") else "Projected." if shown else "Launch buttons updated." if buttons and tasks is None else "Plan updated."),
                              extra=extra)
+    if extra.get("lesson"):
+        try:
+            lessons.placed(wid, extra["lesson"]["id"], said["messages"][-1]["id"])
+        except Exception:
+            pass
     if asks.get("habits"):  # the check against the principles takes a model call: the card shows it when it is back
         habits.check_later(wid, tid, said["messages"][-1]["id"])
     if any(it.get("check") == "pending" for it in asks.get("later") or []):  # so does the one against the backlog

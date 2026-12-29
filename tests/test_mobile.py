@@ -47,6 +47,26 @@ def test_an_agent_cannot_read_every_workspace_through_it(home):
     assert r.status_code == 403
 
 
+def test_rows_are_kept_until_the_pulse_names_their_workspace(home, monkeypatch):
+    from swim import pulse
+    from swim.routes import mobile
+    from swim.server import app
+    c = TestClient(app)
+    t = store.create_thread("zero", "Hello")
+    c.get("/api/mobile")
+    made = []
+    rows = mobile._rows
+    monkeypatch.setattr(mobile, "_rows", lambda wid: made.append(wid) or rows(wid))
+    c.get("/api/mobile")
+    assert made == []  # nothing announced: every workspace's rows as kept
+    pulse.changed("elsewhere")
+    c.get("/api/mobile")
+    assert made == []
+    store.update_thread("zero", t["id"], title="Hello again")  # its file written: the pulse names Zero
+    d = c.get("/api/mobile").json()
+    assert made == ["zero"] and next(r for r in d["threads"] if r["id"] == t["id"])["title"] == "Hello again"
+
+
 def test_messages_gather_the_mail_that_matters_from_every_workspace(home, tmp_path, monkeypatch):
     """The Messages tab: every workspace's mail above Information, once each, newest first; words search every panel."""
     from swim import mail

@@ -2,7 +2,8 @@
 
 Each command is one entry of COMMANDS. Most tell the agent what to do with the message (`ask`);
 `fast` and `go` change how its turn runs (`go`: no approvals for that turn, see `given`), and `later` holds the message until the subscription has room to
-spare (see `due`). `local` marks the thread (`local` on it, until `server`): each of its turns is told to run what is heavy on the
+spare (see `due`). The same check wakes a specialist that asked for it when the five-hour window is
+underused (see `idle`). `local` marks the thread (`local` on it, until `server`): each of its turns is told to run what is heavy on the
 workspace's build machine (buildhost.py), not on this computer. The web app completes a command as it is typed, from `GET /api/commands`.
 """
 
@@ -133,8 +134,81 @@ def wake(port: int) -> list[tuple[str, str]]:
     return started
 
 
+# ------------------------------------------------------------------- idle
+# A specialist whose agent.md header has an `idle:` line (its standing instruction) is woken when the five-hour
+# window would otherwise be lost: 2 h or less left of it, at most a quarter of the share gone used (2 h left: 15 %;
+# 1 h left: 20 %), and the week not ahead of pace. Once per window: `$SWIM_HOME/idle.json` keeps, per workspace and
+# agent, the window it was woken in (by its `resets`) and the thread it was woken in, used again while not archived.
+WEEK = 7 * 86400
+IDLE_LEFT = 2 * 3600
+WHO = "Swim"  # who signs the wake-up message
+
+
+def idle(usage: dict | None, now: float | None = None) -> bool:
+    """Whether the five-hour window is underused near its end while the week is not ahead of pace."""
+    ws = (usage or {}).get("windows") or {}
+    five, week = ws.get("five_hour"), ws.get("seven_day")
+    if not five or not week or not five.get("resets") or not week.get("resets"):
+        return False  # no report, or an API key: nothing would be lost
+    now = time.time() if now is None else now
+    left, wleft = five["resets"] - now, week["resets"] - now
+    if left <= 0 or wleft <= 0 or left > IDLE_LEFT:  # a window already past its reset, or too early in this one
+        return False
+    gone = 1 - left / WINDOW
+    return float(five.get("used") or 0) <= gone / 4 and float(week.get("used") or 0) <= 1 - wleft / WEEK
+
+
+def _idle_path():
+    from . import store
+    return store.home() / "idle.json"
+
+
+def _idle_thread(wid: str, aid: str, kept: str) -> str:
+    """Where to wake the agent: the thread it was woken in last, else its newest top-level thread, else none."""
+    from . import store
+    if kept:
+        try:
+            if not store.get_thread(wid, kept)["archived"]:
+                return kept
+        except KeyError:
+            pass
+    mine = [t for t in store.thread_heads(wid) if t.get("agent_id") == aid and not t.get("parent") and not t.get("archived")]
+    return max(mine, key=lambda t: t["created"])["id"] if mine else ""
+
+
+def wake_idle(port: int, now: float | None = None) -> list[tuple[str, str, str]]:
+    """Wake the specialists that asked to be, once per five-hour window. (workspace, agent, thread) of each woken."""
+    from . import agent, agents, store, usage
+    report = usage.usage()
+    if not idle(report, now):
+        return []
+    window = report["windows"]["five_hour"]["resets"]
+    with store.lock:
+        kept = store.read_json(_idle_path()) or {}
+    woken = []
+    for ws in store.workspaces():
+        if store.is_project(ws["id"]):  # its agents are its workspace's
+            continue
+        for a in agents._all(ws["id"]):
+            say = agents.parse(agents._text(a["dir"] / "agent.md"))[0].get("idle", "").strip()
+            key = f"{ws['id']}/{a['id']}"
+            if not say or (kept.get(key) or {}).get("window") == window:
+                continue
+            text = f"{WHO}: the five-hour window is underused and the week is not ahead of pace.\n\n{say}"
+            tid = _idle_thread(ws["id"], a["id"], (kept.get(key) or {}).get("thread", ""))
+            if tid:
+                store.add_message(ws["id"], tid, WHO, "user", text, pending=True)
+            else:
+                tid = store.create_thread(ws["id"], text, who=WHO, agent_id=a["id"])["id"]
+            kept[key] = {"window": window, "thread": tid}
+            store.write_json(_idle_path(), kept)
+            agent.start(ws["id"], tid, port)
+            woken.append((ws["id"], a["id"], tid))
+    return woken
+
+
 def routine(port: int, every: int = CHECK_EVERY, first: int = 90) -> threading.Event:
-    """Look for threads that wait every half hour. Set the event to stop."""
+    """Look for threads and specialists that wait every half hour. Set the event to stop."""
     stop = threading.Event()
 
     def run() -> None:
@@ -147,6 +221,10 @@ def routine(port: int, every: int = CHECK_EVERY, first: int = 90) -> threading.E
                 budget.wake(port)  # the specialists' turns that wait for the owner's reserve of the subscription
             except Exception as exc:  # tried again at the next pass
                 print(f"Threads left for later were not checked: {exc}", file=sys.stderr)
+            try:
+                wake_idle(port)
+            except Exception as exc:
+                print(f"Specialists that wait for an idle window were not checked: {exc}", file=sys.stderr)
 
     threading.Thread(target=run, daemon=True, name="later-routine").start()
     return stop

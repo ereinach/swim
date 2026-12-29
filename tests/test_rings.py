@@ -78,3 +78,16 @@ def test_the_route(rung):
     c = TestClient(app)
     r = c.get("/api/rings", headers=H).json()[0]
     assert c.post(f"/api/rings/{r['id']}", headers=H, json={"at": r["at"]}).json() == {"ok": True}
+
+
+def test_rings_are_kept_for_the_minute_until_one_is_answered(rung, monkeypatch):
+    """Every page asks every 15 seconds: the calendars' copies are read once a minute, and again once a ring is answered."""
+    made = []
+    real = rings._made
+    monkeypatch.setattr(rings, "_made", lambda now: made.append(now) or real(now))
+    r = rings.due(NOW)[0]
+    assert rings.due(NOW + timedelta(seconds=20))[0]["id"] == r["id"] and len(made) == 1  # the same minute: kept
+    rings.answer(r["id"], r["at"])
+    assert not rings.due(NOW + timedelta(seconds=30)) and len(made) == 2  # answered: made again at once
+    rings.due(NOW + timedelta(minutes=1))
+    assert len(made) == 3  # the next minute

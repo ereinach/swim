@@ -23,9 +23,10 @@ import json
 import os
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 
-from . import records, rrule, series, store, waitline
+from . import pulse, records, rrule, series, store, waitline
 
 EVERY = 30  # seconds between two looks
 LATE = 300  # an alert that fires this long after its time says it is late
@@ -178,10 +179,27 @@ def _home(wid: str, r: dict, text: str) -> str:
 
 # ------------------------------------------------------------------- the owner's alerts
 
+KEPT = 60.0  # seconds the alerts are given again while nothing was announced in any workspace: a safety net only
+_kept: dict = {}  # "alerts" -> (each workspace's pulse.own, when they were made, the alerts)
+
+
 def alerts() -> list[dict]:
-    """The owner's alerts that fired and are still waiting for them, in every workspace, oldest first."""
+    """The owner's alerts that fired and are still waiting for them, in every workspace, oldest first. Every open page
+    asks every 15 seconds: kept until the pulse names a workspace (its ledger and its events are written through
+    store.write_json, as the clock and the owner's answer do), KEPT seconds at most."""
+    spaces = store.workspaces()
+    mark = (str(store.home()), *((w["id"], pulse.own(w["id"])) for w in spaces))
+    now, kept = time.monotonic(), _kept.get("alerts")
+    if kept and kept[0] == mark and now - kept[1] < KEPT:
+        return [dict(a) for a in kept[2]]
+    out = _alerts(spaces)
+    _kept["alerts"] = (mark, now, out)
+    return [dict(a) for a in out]
+
+
+def _alerts(spaces: list[dict]) -> list[dict]:
     out = []
-    for ws in store.workspaces():
+    for ws in spaces:
         for rid, seen in _ledger(ws["id"]).items():
             if seen.get("seen", True):  # a series' own line says when it last fired, nothing to answer
                 continue

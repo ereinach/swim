@@ -71,8 +71,8 @@ def sessions_report(wid: str, service: str, body: Report, request: Request):
 def sessions_push(wid: str, service: str, body: Push, request: Request):
     """What a read brought. The Inbox of each workspace that reads it is brought up to date."""
     _owner(request)
-    new = sessions.push(wid, _service(service), body.me, body.conversations, body.messages)
-    if "PYTEST_CURRENT_TEST" not in os.environ:
+    new, changed = sessions.push(wid, _service(service), body.me, body.conversations, body.messages)
+    if changed and "PYTEST_CURRENT_TEST" not in os.environ:  # the same as the last look: the Inbox has nothing to fetch
         for w in sessions.readers(sessions.account(wid, service)):
             mail.run(w)
     return {"new": new}

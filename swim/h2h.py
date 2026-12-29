@@ -32,12 +32,13 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from pydantic import BaseModel
 
-from . import store
+from . import pulse, store
 
 LEVELS = ("off", "drafts", "routine", "auto")  # from nothing to everything, as the slider shows them
 BUILT = ("off", "drafts")  # the ones that can be chosen today
@@ -305,14 +306,27 @@ def waiting(t: dict) -> bool:
 
 
 def ready(wid: str = "") -> list[dict]:
-    """The replies ready and not sent yet, newest first: in one workspace, or in all of them."""
+    """The replies ready and not sent yet, newest first: in one workspace, or in all of them. The page asks every
+    minute: each workspace's are kept until the pulse names it (pulse.own; a thread's file is written through
+    store.write_json), KEPT seconds at most."""
     out = []
     for ws in store.workspaces():
         if wid and ws["id"] != wid:
             continue
-        for t in store.thread_heads(ws["id"]):
-            if waiting(t):
-                h = t["h2h"]
-                out.append({"workspace": ws["id"], "wname": ws.get("name") or ws["id"], "thread": t["id"], "conv": h["conv"],
-                            "name": h.get("name", ""), "subject": h.get("subject", ""), "at": h["ready"]})
+        out += [{"workspace": ws["id"], "wname": ws.get("name") or ws["id"], **x} for x in _ready_in(ws["id"])]
     return sorted(out, key=lambda x: x["at"], reverse=True)
+
+
+KEPT = 600.0  # seconds a workspace's replies ready are given again while nothing was announced there: a safety net
+_ready: dict[str, tuple[tuple, float, list]] = {}  # workspace -> (pulse.own, when it was made, its replies ready)
+
+
+def _ready_in(wid: str) -> list[dict]:
+    mark, now, kept = pulse.own(wid), time.monotonic(), _ready.get(wid)
+    if kept and kept[0] == mark and now - kept[1] < KEPT:
+        return kept[2]
+    got = [{"thread": t["id"], "conv": t["h2h"]["conv"], "name": t["h2h"].get("name", ""),
+            "subject": t["h2h"].get("subject", ""), "at": t["h2h"]["ready"]}
+           for t in store.thread_heads(wid, shared=True) if waiting(t)]
+    _ready[wid] = (mark, now, got)
+    return got

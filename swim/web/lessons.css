@@ -1,0 +1,8 @@
+/* Lessons (lessons.js): what a specialist learned, under its reply and on its page. */
+.lesson { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--ac); background: var(--tint); border-radius: 0 6px 6px 0; }
+.lesson > span:first-child { flex: 1 1 260px; }
+.lesson .lessonmeta { display: flex; gap: 12px; align-items: baseline; font-size: 12px; }
+.lesson .lessonmeta a { color: var(--ac); }
+.lesson.gone, .line.gone { opacity: .55; }
+.lessonn { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 5px; border-radius: 8px; background: var(--ac); color: var(--bg); font-size: 11px; line-height: 16px; text-align: center; font-weight: 500; }
+.lessonnew { padding: 0 5px; border-radius: 4px; background: var(--ac); color: var(--bg); font-size: 11px; }

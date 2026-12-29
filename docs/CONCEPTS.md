@@ -118,10 +118,10 @@ itself, whatever the sliders say. Specialists share your subscription: a share o
 (Settings → Agents, 30 % by default), and while only that is left, the turns you did not ask for wait and start by
 themselves later. Each one's page shows what it spent this week and the cards it left for you to send.
 
-**The queue.** Every turn is a process on the machine Swim runs on. When that machine is short of memory (a small
+**The queue.** Every turn is a process on the machine Swim runs on. When that machine is short of memory or its processor is overloaded (a small
 server) and an agent is already at work, a new turn is queued instead of started: your messages first, then the
 oldest. It starts by itself once a turn ends or memory frees up, the thread says why it waits, and Start now starts it
-anyway. A turn that started is never stopped. How much memory is kept free is yours to set (Settings → Agents).
+anyway. A turn that started is never stopped. How much memory is kept free, and how busy is too busy, are yours to set (Settings → Agents).
 
 *Example: five threads are at work on a server with 8 GB. You send a sixth message: its thread says "Queued", and its
 agent starts a few minutes later, when one of the five is done.*
@@ -134,6 +134,13 @@ agent's page; the Library tab says which agents use each skill). Swim also comes
 has in every workspace, ticked nowhere: how to draw a surface, and Avalanche, the open-source runtime an agent builds a
 **workflow** with when you want one (a process that runs the same way each time: fixed steps, checks, approvals).
 A project's own skills, kept where every coding agent looks (`.agents/skills/`), reach its agents too, whatever they run on.
+
+**Lessons.** When your feedback changes how a specialist works (it edits its brief, its cheatsheet, its notes or a
+skill; what it only noticed, in its scratchpad, is no lesson), that turn is a lesson: under its reply, "<name> learned:
+<what it changed, and why>", the files, and Undo, which takes back all it changed in that turn. Its page lists them,
+"What it learned", and the ones you have not seen yet are counted on the Agents tab of Preferences and on its row
+there, background threads included. Main has no folder of its own: it proposes a **principle** instead, which you add
+with a click.
 
 **Two sliders say how far it goes by itself**, per workspace, in Preferences → Agents. **Tools** is what it does on
 your computer without asking, in four notches: *Careful* (it edits files and asks for the rest), *Balanced* (routine
@@ -174,7 +181,7 @@ Code: `swim/agent.py`, `swim/agents.py`, `swim/hire.py`, `swim/h2h.py`.
 | `report`, `contribute` | A bug or an idea for Swim's makers, sent as an issue; a change to Swim made in its own workspace, opened as a pull request on its public repository. Both scrubbed of what looks private, both sent by your click |
 | `event`, `person` | A meeting, a contact, added with a click |
 | `product` | Something to buy, as a card: its price and how old that price is, the price per 100 g, 100 ml or unit worked out by Swim, rating, delivery, and Open and Add to cart in the workspace's browser (Amazon's add-to-cart address). Products of one group are compared, sorted and chosen from |
-| `actions` | Every suggestion the agent makes (a new task, a task to mark done or merge, an event, a person to link), each with its default as a button, Discuss and Skip |
+| `actions` | Every suggestion the agent makes (a new task, a task to mark done or merge, an event, a person to link, a principle to add or change when you corrected it in a way that should hold everywhere), each with its default as a button, Discuss and Skip |
 | `svg`, `mindmap`, `chart` | Drawings in the conversation |
 | `<a2ui>` surfaces | A small form or interface the agent builds for the moment ([A2UI](https://a2ui.org/)) |
 

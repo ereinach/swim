@@ -4,6 +4,7 @@ The services are data, in `catalog.json` beside this file: one entry each, with 
 first one offered first. A route is one of
 
     remote     a remote MCP server: `url`, and `key`, the global key sent as a bearer token
+               (`shell`: the key is kept out of the agents' shell, and the read-only key named there given, shellkeys.py)
     local      a local MCP server: `command` and `args`, `keys` passed to it as environment
                variables, and `requires`, other programs it needs (gcloud)
 

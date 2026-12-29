@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import day, store
+from .. import actions, day, store
 
 router = APIRouter()
 
@@ -152,6 +152,22 @@ def drop(body: Drop, request: Request):
     """An unfinished or postponed task deleted from the day: its task has no due day."""
     _owner(request)
     return day.let_go(body.workspace, body.task)
+
+
+class Merge(BaseModel):
+    workspace: str
+    task: str
+    twins: list[str]
+
+
+@router.post("/api/day/merge")
+def merge(body: Merge, request: Request):
+    """Tasks with the same title made one: the twins merged into `task`."""
+    _owner(request)
+    try:
+        return day.merge(body.workspace, body.task, body.twins)
+    except actions.Refused as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @router.post("/api/day/checkin")

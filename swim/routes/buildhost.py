@@ -30,7 +30,7 @@ def _owner(request: Request) -> None:
 def machine(wid: str, request: Request):
     _owner(request)
     cfg = buildhost.config(store.workspace(wid))
-    return {**cfg, "install": buildhost.install(), "suggested": buildhost.DEFAULT_ALLOW}
+    return {**cfg, "install": buildhost.install(), "suggested": buildhost.DEFAULT_ALLOW, "idle": buildhost.IDLE_DAYS}
 
 
 @router.put("/api/ws/{wid}/buildhost")
@@ -44,6 +44,13 @@ def machine_set(wid: str, body: Machine, request: Request):
 def machine_check(wid: str, request: Request):
     _owner(request)
     return buildhost.check(store.workspace(wid))
+
+
+@router.post("/api/ws/{wid}/buildhost/clean")
+def machine_clean(wid: str, request: Request):
+    """Clean up now what the builds left there and no thread needs (Tidy does it each night)."""
+    _owner(request)
+    return buildhost.sweep(wid)
 
 
 @router.post("/api/ws/{wid}/build")

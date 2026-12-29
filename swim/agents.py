@@ -39,7 +39,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import store
+from . import lessons, store
 
 ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 RESERVED = {"main", "you", "zero", "swim", "import", "upload"}
@@ -1028,24 +1028,28 @@ def mark(wid: str, aid: str) -> dict:
         return {}
 
 
-def learned(wid: str, aid: str, since: dict, title: str = "") -> list[str]:
-    """Commit what the agent changed in its folders, and name the files it changed since `since`."""
+def learned(wid: str, aid: str, since: dict, title: str = "", why: str = "") -> tuple[list[str], list[dict]]:
+    """Commit what the agent changed in its folders, `why` (its `Learned:` line, lessons.py) as the message. Returns
+    the files it changed since `since`, and the commits that hold the changes to how it works ({where, id}), for Undo."""
     try:
         a = get(wid, aid)
     except KeyError:
-        return []
-    out = []
+        return [], []
+    files, commits = [], []
     with store.lock:
         for which, sd, path in _places(wid, a):
             if not (sd / path).exists():
                 continue
             _g(sd, "add", "-A", "--", path)
-            _g(sd, "commit", "-q", "-m", f"{a['name']} learned: {title}"[:120], "--", path)
+            _g(sd, "commit", "-q", "-m", f"{a['name']} learned: {why or title}"[:120], "--", path)
             if since.get(which):
                 names = _g(sd, "diff", "--name-only", since[which], "HEAD", "--", path).stdout.splitlines()
-                out += [("this project: " if which == "here" else "") + ("library: " + path + "/" if which.startswith("skill:") else "") + n[len(path) + 1:] for n in names
+                here = [("this project: " if which == "here" else "") + ("library: " + path + "/" if which.startswith("skill:") else "") + n[len(path) + 1:] for n in names
                         if n.strip() and n != f"{path}/journal.md"]  # Swim writes the journal every turn
-    return out
+                files += here
+                if lessons.counts(here):
+                    commits.append({"where": which, "id": _g(sd, "rev-parse", "HEAD").stdout.strip()})
+    return files, commits
 
 
 def history(wid: str, aid: str, limit: int = 30) -> list[dict]:
@@ -1182,7 +1186,7 @@ This is what makes you worth keeping. Do it on every piece of work.{study}
 - **Write it down.** Whenever the owner tells you how the work landed, asked or not, record it before the turn ends. That includes a correction, a "shorter next time", and a change they made to what you delivered. A dated line in `notes/feedback.md` saying what was said and about what. A delivery they liked, kept whole in `notes/examples/` with a line on why it worked. A preference about how they want things delivered (format, length, tone, what to leave out), in the cheatsheet.
 - **Change how you work.** When feedback changes how the work should be done, do not only note it: edit the skill it belongs to, in place, at its path in the library. Others use it too, so keep it craft that holds in any project, never one project's details (those go in your notes). When no skill fits, write a new one in `{lib}/<id>/SKILL.md` (a `name:` and a `description:` saying when to use it, in its header), add its id to your `skills:` line, and name it in your brief at the task it serves. A lesson that stays in the notes is one you will forget to read.{split}
 - **Keep the cheatsheet to one page**, about 60 lines: it is read on every turn, so every line has to earn its place. When the notes pile up, fold what they taught into the cheatsheet and the skills, and prune what is stale or said twice.
-- **Show it.** End your reply with one line, `Learned: <what you changed in your folder or your skills, and why>`. Leave the line out when you changed nothing. Swim keeps every change, and the owner can undo any of them under Agents.
+- **Show it.** When you changed how you work (your brief, cheatsheet, notes or a skill; not the scratchpad), end your reply with one line, `Learned: <what you changed, and the feedback or the finding that made you change it>`, such as `Learned: issue replies open with a one-line summary, since you found them too long`. Leave the line out when you changed nothing. Swim shows it to the owner as a lesson, under your reply and on your page, where one click undoes it.
 """
 
 

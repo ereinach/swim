@@ -201,3 +201,23 @@ def test_people_without_a_workspace_link_are_not_suggested_elsewhere(box, tmp_pa
     people.create({"name": "Zed", "emails": ["zed@z.com"]})
     assert "zed@z.com" not in [c["address"] for c in mailwrite.contacts(wid)]
     assert "zed@z.com" in [c["address"] for c in mailwrite.contacts("zero")]
+
+
+def test_a_draft_about_meeting_reads_the_free_times_from_the_calendar(box, monkeypatch):
+    from datetime import date
+    from swim import calendars
+    monkeypatch.setattr(calendars, "accounts", lambda ws: ["ca_work"])
+    busy = [{"start": "2027-01-11T10:00", "end": "2027-01-11T12:00", "allday": False, "declined": False, "title": "Board"},
+            {"start": "2027-01-11T11:30", "end": "2027-01-11T17:45", "allday": False, "declined": False, "title": "Offsite"},
+            {"start": "2027-01-12T09:00", "end": "2027-01-12T18:00", "allday": False, "declined": True, "title": "Declined"},
+            {"start": "2027-01-13", "end": "2027-01-13", "allday": True, "declined": False, "title": "Holiday"}]
+    monkeypatch.setattr(calendars, "live", lambda ws, lo, hi: (busy, []))
+    monkeypatch.setattr(calendars, "_taken", lambda ws, read, filters: read)
+    monkeypatch.setattr(calendars, "_swim", lambda wid, lo, hi: [])
+    got = mailwrite.free("zero", date(2027, 1, 11), 7)
+    assert "- Mon 2027-01-11: 09:00-10:00" in got and "17:45" not in got.split("Mon 2027-01-11: ")[1].split("\n")[0]
+    assert "- Tue 2027-01-12: 09:00-18:00" in got and "(all day: Holiday)" in got and "Sat" not in got
+    monkeypatch.setattr(calendars, "accounts", lambda ws: [])
+    assert mailwrite.free("zero", date(2027, 1, 11), 7) == ""
+    assert mailwrite.SCHEDULING.search("Tu es dispo la semaine du 11 janvier ?")
+    assert mailwrite.SCHEDULING.search("Are you available next week?") and not mailwrite.SCHEDULING.search("Here is the contract.")

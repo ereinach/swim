@@ -207,9 +207,13 @@ function dayBefore(d) {
   const tasks = new Set((d.unfinished || []).map((u) => u.task));
   return [...(d.carried || []).filter((c) => !c.task || !tasks.has(c.task)), ...(d.unfinished || [])];
 }
+/* A row that stands for tasks of the same title (`twins`, day._once): what it says, and its tasks one by one. */
+const dayTwins = (u) => (u.twins?.length ? `${u.twins.length + 1} tasks with this title` : '');
+const dayAll = (u) => [u.task, ...(u.twins || [])];
+const dayMerge = (u) => (u.twins?.length ? api('/day/merge', 'POST', { workspace: u.workspace, task: u.task, twins: u.twins }) : null);
 const dayBeforeList = (d) => {
   const before = dayBefore(d);
-  return before.length ? `<div class="daybefore"><div class="mu cond">From previous days</div><ul>${before.map((u, i) => `<li data-task="${esc(u.task || '')}"><span>${esc(u.line)}</span><span class="inline"><button class="outline daychip" data-pick="${i}" title="Put it on today">Today</button>${u.task ? `<button class="daytrash" data-unpick="${i}" title="Delete it from your days (it stays in its backlog, with no date)" aria-label="Delete">${ICON.trash}</button>` : ''}</span></li>`).join('')}</ul></div>` : '';
+  return before.length ? `<div class="daybefore"><div class="mu cond">From previous days</div><ul>${before.map((u, i) => `<li data-task="${esc(u.task || '')}"><span>${esc(u.line)}${u.twins?.length ? ` <span class="mu small" title="Today merges them into one task">· ${dayTwins(u)}</span>` : ''}</span><span class="inline"><button class="outline daychip" data-pick="${i}" title="Put it on today">Today</button>${u.task ? `<button class="daytrash" data-unpick="${i}" title="Delete it from your days (it stays in its backlog, with no date)" aria-label="Delete">${ICON.trash}</button>` : ''}</span></li>`).join('')}</ul></div>` : '';
 };
 
 /* ------------------------------------------------------------ the morning box */
@@ -235,6 +239,7 @@ async function dayMorning() {
   box.querySelectorAll('[data-pick]').forEach((b) => {   /* one click: the line goes into today's box */
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => {
+      dayMerge(before[b.dataset.pick])?.catch(() => {});   /* tasks of one title: one task, the one the line names */
       const all = dayFields(el), last = all[all.length - 1];
       if (last.value.trim()) dayField(el, before[b.dataset.pick].line); else { last.value = before[b.dataset.pick].line; dayField(el); }
       b.closest('li').remove();
@@ -245,7 +250,7 @@ async function dayMorning() {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => guard(async () => {
       const u = before[b.dataset.unpick];
-      await api('/day/drop', 'POST', { workspace: u.workspace, task: u.task });
+      for (const task of dayAll(u)) await api('/day/drop', 'POST', { workspace: u.workspace, task });
       box.querySelectorAll('.daybefore li').forEach((li) => { if (li.dataset.task === u.task) li.remove(); });
       if (!box.querySelector('[data-pick]')) box.querySelector('.daybefore')?.remove();
     });
@@ -391,8 +396,8 @@ async function dayPage(force) {
   const keep = $('#dayadd') ? dayLines($('#dayadd')) : [], keepWeek = $('#dayweekadd')?.value || '';
   const tasks = new Set(d.unfinished.map((u) => u.task));
   const carried = d.carried.filter((c) => !c.task || !tasks.has(c.task));
-  const row = (u, i, kind, about) => `<li class="dayrow"><span class="stack" style="gap:2px"><span>${esc(u.line)}</span><span class="mu small">${about}</span></span>
-      <span class="inline"><button class="outline" data-keep="${kind}${i}">Today</button>${kind === 'u' ? `<button class="outline" data-postpone="${i}">Postpone</button>` : ''}${u.task ? `<button data-drop="${kind}${i}">Delete</button>` : ''}</span></li>`;
+  const row = (u, i, kind, about) => `<li class="dayrow"><span class="stack" style="gap:2px"><span>${esc(u.line)}</span><span class="mu small">${about}${u.twins?.length ? ` · ${dayTwins(u)}` : ''}</span></span>
+      <span class="inline">${u.twins?.length ? `<button class="outline" data-merge="${kind}${i}" title="Make them one task: their notes brought together">Merge</button>` : ''}<button class="outline" data-keep="${kind}${i}">Today</button>${kind === 'u' ? `<button class="outline" data-postpone="${i}">Postpone</button>` : ''}${u.task ? `<button data-drop="${kind}${i}">Delete</button>` : ''}</span></li>`;
   at.innerHTML = `<div class="page gap daypage">
     <header class="stack" style="gap:6px"><div class="mu cond">My day</div>
       <h1>${new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
@@ -428,9 +433,11 @@ async function dayPage(force) {
     b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => dayRef(add, b.dataset.weekadd);
   });
-  at.querySelectorAll('[data-keep]').forEach((b) => { b.onclick = () => act('/day/goals', 'POST', { lines: [of(b.dataset.keep).line] }); });
-  at.querySelectorAll('[data-postpone]').forEach((b) => { b.onclick = () => { const u = d.unfinished[b.dataset.postpone]; act('/day/postpone', 'POST', { workspace: u.workspace, task: u.task }); }; });
-  at.querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => { const u = of(b.dataset.drop); act('/day/drop', 'POST', { workspace: u.workspace, task: u.task }); }; });
+  const each = (u, path) => guard(async () => { for (const task of dayAll(u)) await api(path, 'POST', { workspace: u.workspace, task }); dayPage(); });
+  at.querySelectorAll('[data-merge]').forEach((b) => { b.onclick = () => guard(async () => { await dayMerge(of(b.dataset.merge)); dayPage(); }); });
+  at.querySelectorAll('[data-keep]').forEach((b) => { b.onclick = () => guard(async () => { const u = of(b.dataset.keep); await dayMerge(u); await api('/day/goals', 'POST', { lines: [u.line] }); dayPage(); }); });
+  at.querySelectorAll('[data-postpone]').forEach((b) => { b.onclick = () => each(d.unfinished[b.dataset.postpone], '/day/postpone'); });
+  at.querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => each(of(b.dataset.drop), '/day/drop'); });
   at.querySelectorAll('[data-ws]').forEach((a) => { a.onclick = (e) => { if (window.opener || window.swimDesktop) return; e.preventDefault(); go(a.getAttribute('href')); }; });
   if ($('#dayreviewopen')) $('#dayreviewopen').onclick = () => dayEvening(false);
   const addWeek = () => guard(async () => {

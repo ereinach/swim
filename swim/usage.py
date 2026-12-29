@@ -28,7 +28,9 @@ def record_limits(info: dict) -> dict | None:
     out = {"runtime": RUNTIME, "status": info.get("status", ""), "seen": store.now(),
            "windows": {k: {"used": v.get("utilization"), "resets": v.get("resetsAt")}
                        for k, v in windows.items() if isinstance(v, dict)}}
-    store.write_json(_usage_path(), out)
+    # Quiet (no pulse): every agent's turn reports it many times, and an announcement from outside any workspace made
+    # every kept answer again (/api/state, the phone, h2h). /api/state reads it at every answer; the bar shows it then.
+    store.write_atomic(_usage_path(), json.dumps(out, indent=2, ensure_ascii=False) + "\n")
     return out
 
 

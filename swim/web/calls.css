@@ -2,6 +2,7 @@
 .msg.call { display: flex; flex-direction: column; gap: 10px; }
 .msg.call .who { display: flex; align-items: center; gap: 8px; }
 .msg.call .chat { display: flex; flex-direction: column; gap: 8px; }
+.msg.call .calleyes { align-self: center; font-size: 11.5px; padding: 1px 10px; border-radius: 999px; background: var(--tint); }
 .msg.call .said { max-width: 80%; align-self: flex-start; padding: 8px 14px; border-radius: 14px 14px 14px 4px; border: .5px solid var(--line); }
 .msg.call .said.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--tint); border-color: transparent; }
 .msg.call .said .by { font-size: 11px; margin-bottom: 2px; }

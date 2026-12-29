@@ -265,3 +265,15 @@ def test_an_agent_cannot_apply_its_own_action(home):
     tid, mid = _reply("zero", "```actions\n- task: File taxes\n```")
     r = TestClient(app).post(f"/api/ws/zero/threads/{tid}/actions", headers={**H, "X-Swim-Agent": permissions.badge("zero", tid)}, json={"message": mid, "item": 0})
     assert r.status_code >= 400 and not store.get_thread("zero", tid)["messages"][-1]["actions"][0].get("done")
+
+
+def test_a_principle_is_added_or_changed_with_the_owners_click(home):
+    store.write_doctrine("zero", "# Principles\n\n- Keep it simple.\n")
+    tid, mid = _reply("zero", "```actions\n- principle: Lead every reply with the outcome.\n  source: swim:thread/zero/t1#4\n"
+                              "- principle: Keep it simple and plain.\n  replace: Keep it simple.\n"
+                              "- principle: Lead every reply with the outcome.\n```")
+    a = actions.apply("zero", tid, mid)["messages"][-1]["actions"]
+    text = store.read_doctrine("zero")
+    assert "- Lead every reply with the outcome. ([said here](swim:thread/zero/t1#4))" in text
+    assert "- Keep it simple and plain." in text and "- Keep it simple.\n" not in text
+    assert [x.get("done") for x in a[:2]] == ["principle", "principle"] and "already" in a[2]["error"]

@@ -189,8 +189,8 @@
         {
           "via": "remote",
           "url": "https://mcp.facebook.com/ads",
-          "key": "META_ADS_ACCESS_TOKEN",
-          "note": "Meta's own server. The key is a user access token with ads_read (and ads_management to let agents change ads), from the Graph API Explorer or a system user of your Business Manager, sent as a bearer token. It can create and edit campaigns: Swim asks you before each change that would spend.",
+          "key": "META_ADS_ACCESS_TOKEN", "shell": "META_ADS_READ_TOKEN",
+          "note": "Meta's own server. The key is a user access token with ads_read (and ads_management to let agents change ads), from the Graph API Explorer or a system user of your Business Manager, sent as a bearer token. It can create and edit campaigns: Swim asks you before each change that would spend. This key goes to Meta's server only, never to an agent's shell; for an agent's report scripts, add a second key named META_ADS_READ_TOKEN, a token with ads_read only, which Swim checks before handing it over.",
           "docs": "https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started"
         }
       ]

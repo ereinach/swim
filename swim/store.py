@@ -118,8 +118,9 @@ def kept_folder(folder: Path, make, shared: bool = False):
     """What `make` reads from a folder's files, kept while the folder keeps its stat. Every file Swim writes is replaced
     whole (write_json), which changes its folder's date, as a file added or removed does: a page's refresh then looks
     at one folder, not at each of its hundreds of files. A file changed in place by someone else is caught within
-    FOLDER_GLANCE seconds, when each file is looked at again. A copy each time: the caller may change it; `shared`
-    hands out the one kept instead, for a caller that only reads it (a count), and never changes it."""
+    FOLDER_GLANCE seconds, when each file's stat is looked at again (`_files`): made again only when one changed. A
+    copy each time: the caller may change it; `shared` hands out the one kept instead, for a caller that only reads it
+    (a count), and never changes it."""
     key = str(folder)
     try:
         st = os.stat(key)
@@ -127,8 +128,15 @@ def kept_folder(folder: Path, make, shared: bool = False):
     except FileNotFoundError:
         stamp = None
     hit = _FOLDERS.get(key)
-    if hit and stamp and hit[0] == stamp and time.monotonic() - hit[1] < FOLDER_GLANCE:
-        return hit[3] if shared else pickle.loads(hit[2])
+    if hit and stamp and hit[0] == stamp:
+        if time.monotonic() - hit[1] >= FOLDER_GLANCE:  # a glance at each file: one changed in place is made again
+            files = _files(key)
+            if files != hit[4]:
+                hit = None
+            else:
+                _FOLDERS[key] = hit = (stamp, time.monotonic(), *hit[2:])
+        if hit:
+            return hit[3] if shared else pickle.loads(hit[2])
     # One read at a time per folder and stat: the pages that ask meanwhile wait for it and take what it made, rather
     # than reading the same hundreds of files each (a loaded machine then answered every page in minutes).
     with _FLIGHTS_LOCK:
@@ -141,11 +149,12 @@ def kept_folder(folder: Path, make, shared: bool = False):
             return pickle.loads(flight["blob"])
         return make()  # the read it waited on failed or drags: its own
     try:
+        files = _files(key) if stamp else None  # before `make`: a file changed while it reads is caught at the next glance
         data = make()
         blob = pickle.dumps(data, pickle.HIGHEST_PROTOCOL)
         flight["blob"] = blob
-        if stamp and time.time_ns() - stamp[0] > RACY:  # as read_json: not kept when just changed
-            _FOLDERS[key] = (stamp, time.monotonic(), blob, pickle.loads(blob) if not shared else data)
+        if stamp and time.time_ns() - stamp[0] > RACY and not _racy(files):  # as read_json: not kept when just changed
+            _FOLDERS[key] = (stamp, time.monotonic(), blob, pickle.loads(blob) if not shared else data, files)
         else:
             _FOLDERS.pop(key, None)
         return data
@@ -157,6 +166,28 @@ def kept_folder(folder: Path, make, shared: bool = False):
         with _FLIGHTS_LOCK:
             if _FLIGHTS.get(key) is flight:
                 del _FLIGHTS[key]
+
+
+def _files(folder: str) -> tuple:
+    """Each file of a folder with its stat: what kept_folder compares at a glance."""
+    out = []
+    try:
+        with os.scandir(folder) as it:
+            for e in it:
+                try:
+                    st = e.stat()
+                except FileNotFoundError:
+                    continue
+                out.append((e.name, st.st_mtime_ns, st.st_size, st.st_ino))
+    except FileNotFoundError:
+        return ()
+    return tuple(sorted(out))
+
+
+def _racy(files) -> bool:
+    """A file changed this recently may change again without its stat saying so (RACY): what was made is not kept."""
+    now = time.time_ns()
+    return any(now - f[1] < RACY for f in files or ())
 
 
 WRITES = [0]  # how many files Swim wrote: what is kept a glance (GLANCE) is kept only while nothing was
@@ -322,6 +353,11 @@ def _workspaces() -> tuple[bytes, dict[str, bytes]]:
 def workspaces() -> list[dict]:
     """Registered workspaces, Zero first, each with its number and settings. A copy each time: the caller may change it."""
     return pickle.loads(_workspaces()[0])
+
+
+def workspaces_stamp() -> bytes:
+    """What every workspace.json and config.json say, as one value to compare: it differs once any of them changed."""
+    return _workspaces()[0]
 
 
 def workspace(wid: str) -> dict:

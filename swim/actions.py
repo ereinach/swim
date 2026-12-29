@@ -14,6 +14,9 @@ the owner reads them and clicks. Each kind is one entry of `KINDS`; adding a kin
                                                  with (a passage changed)
     person      a person in People, linked to     title is their name; id (in People), note; with no id,
                 the workspace                    someone new: company, role, emails too
+    principle   a rule every agent of the         title is the rule, as it will read; replace (the line of the
+                workspace follows (doctrine.md)  principles it changes, as written there), source (a pointer to
+                                                 where the owner said it, kept after the rule)
 
 Agents no longer propose `knowledge`: what a call or a message brings is pointed to from the index, by the agent
 itself, with no click (sources.py). The kind stays so that replies written before still apply.
@@ -157,7 +160,31 @@ def _person(wid: str, tid: str, a: dict) -> dict:
     return {"done": "person", "id": pid}
 
 
-KINDS = {"task": _task, "change": _change, "event": _event, "knowledge": _knowledge, "person": _person}
+def _principle(wid: str, tid: str, a: dict) -> dict:
+    """A rule added to the workspace's principles, or one changed: what the owner corrected, so it holds in every thread."""
+    rule = " ".join(a["title"].split()).strip().lstrip("-* ").strip()
+    if not rule:
+        raise Refused("a principle says the rule")
+    src = a.get("source", "").strip().strip("<>`")
+    line = f"- {rule}" + (f" ([said here]({src}))" if src else "")
+    old = store.read_doctrine(wid) or store.DEFAULT_DOCTRINE
+    was = " ".join(a.get("replace", "").split()).strip().lstrip("-* ").strip()
+    if was:
+        lines = old.splitlines()
+        at = next((i for i, l in enumerate(lines) if was in " ".join(l.split())), None)
+        if at is None:
+            raise Refused("the principle to change is no longer in the principles: it was edited since")
+        lines[at] = line
+        new = "\n".join(lines).rstrip() + "\n"
+    elif rule in old:
+        raise Refused("the principles already say it")
+    else:
+        new = old.rstrip() + "\n" + line + "\n"
+    store.write_doctrine(wid, new)
+    return {"done": "principle", "id": ""}
+
+
+KINDS = {"principle": _principle, "task": _task, "change": _change, "event": _event, "knowledge": _knowledge, "person": _person}
 
 
 def apply(wid: str, tid: str, message: int, item: int | None = None, kind: str | None = None) -> dict:

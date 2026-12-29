@@ -103,7 +103,7 @@ def summary(t: dict, plans: dict | None = None, unmerged: set | None = None, foc
         "approval": next((a["tool"] for a in permissions.pending(t)), ""),
         "context": t.get("context"),  # how much of the model's context the session fills
         "messages": t.get("count", len(t["messages"])),  # a head (store.thread_heads) keeps only the last
-        "tight": bool(t.get("tight")) and not agent.running(t),  # its turn waits for the machine's memory (ram.py)
+        "tight": ("" if agent.running(t) or not t.get("tight") else "load" if "load" in t["tight"] else "memory"),  # its turn waits for the machine's memory or processor (ram.py)
         "later": bool(t.get("later")),  # sent with !!later: it waits for the window to have room
         "queued": bool(t.get("queued")),  # automated, waiting for the ones before it (waitline.py)
         "suggest_archive": t.get("suggest_archive") or "",  # the agent, or Tidy at night, says it looks finished

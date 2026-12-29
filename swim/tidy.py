@@ -10,7 +10,8 @@ Runs once a night at HOUR, or as soon as the computer is awake after it. The las
 `.swim/runs/tidy.json`, out of git.
 
 Tidy also gives back what archived threads hold in git (`release`): the worktree and the branch of a thread whose
-work is all merged, when it is archived, and for the ones that could not be then, when Swim starts and each night (`sweep`).
+work is all merged, when it is archived, and for the ones that could not be then, when Swim starts and each night (`sweep`);
+and each night, what the workspace's builds left on its build machine (buildhost.sweep).
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ import sys
 import threading
 from datetime import datetime, timedelta
 
-from . import agent, history, permissions, steps, store, terminal
+from . import agent, buildhost, history, permissions, steps, store, terminal
 
 HOUR = 4  # in the night, when nothing else runs
 IDLE = 12 * 3600  # seconds a thread rests before it is looked at
@@ -104,6 +105,7 @@ def archived(wid: str, tid: str) -> None:
     history.start(wid, tid)
     habits.happened(wid, "thread.archived", store.get_thread(wid, tid)["title"], tid)
     threading.Thread(target=release, args=(wid, tid), daemon=True).start()
+    threading.Thread(target=buildhost.drop, args=(wid, tid), daemon=True).start()  # its copy on the build machine
 
 
 def release(wid: str, tid: str, terminals: list[dict] | None = None) -> bool:
@@ -130,6 +132,15 @@ def sweep(wid: str) -> int:
     return sum(release(wid, t["id"], terminals) for t in held)
 
 
+def _builds(wid: str) -> None:
+    """What the workspace's builds left on its build machine and no thread needs, removed (buildhost.sweep)."""
+    got = buildhost.sweep(wid)
+    if got.get("error"):
+        print(f"Build machine of {wid} not cleaned: {got['error']}", file=sys.stderr)
+    elif got.get("dropped"):
+        print(f"Build machine of {wid}: {len(got['dropped'])} folders removed, {got['freed'] // 1024} MB freed", file=sys.stderr)
+
+
 def routine(every: int = 600) -> threading.Event | None:
     """Every 10 minutes, check each workspace whose nightly check is due. Off under pytest. Set the event to stop."""
     if "PYTEST_CURRENT_TEST" in os.environ:
@@ -145,6 +156,7 @@ def routine(every: int = 600) -> threading.Event | None:
                 try:
                     if due(_last(ws["id"]), now):
                         sweep(ws["id"])
+                        _builds(ws["id"])
                         check(ws["id"], now)
                 except Exception as exc:  # tried again at the next pass
                     print(f"Tidy of {ws['id']} did not run: {exc}", file=sys.stderr)

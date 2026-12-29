@@ -585,9 +585,34 @@ def unfinished(now: datetime | None = None) -> list[dict]:
     taken = {g["task"] for g in r["fields"]["goals"]} if r else set()
     taken |= {g["task"] for g in waiting_items(now.date())[0]}
     today = now.date().isoformat()
-    out = [{"line": line, "task": t["id"], "workspace": w, "from": t["fields"]["due"], "times": t["fields"]["postponed"]}
+    out = [{"line": line, "task": t["id"], "workspace": w, "title": t["fields"]["title"], "from": t["fields"]["due"],
+            "times": t["fields"]["postponed"]}
            for w, t, line in _mine(now) if t["fields"]["due"] and t["fields"]["due"] < today and t["id"] not in taken]
-    return sorted(out, key=lambda u: u["from"])
+    return _once(sorted(out, key=lambda u: (u["from"], u["task"])))
+
+
+def _once(rows: list[dict]) -> list[dict]:
+    """Tasks of one workspace with the same title, shown once: the first stands for them, `twins` the ids of the
+    others (merged into it by `merge`, let go or postponed with it)."""
+    out, seen = [], {}
+    for u in rows:
+        key = (u["workspace"], " ".join(u["title"].lower().split()))
+        if key in seen:
+            seen[key]["twins"].append(u["task"])
+            continue
+        seen[key] = {**u, "twins": []}
+        out.append(seen[key])
+    return out
+
+
+def merge(workspace: str, task: str, twins: list[str], now: datetime | None = None) -> dict:
+    """Tasks with the same title made one: each twin's note brought to `task`, the twin done, "Merged into <id>"
+    (as the actions block's `into`)."""
+    from . import actions
+    for twin in twins:
+        if twin != task:
+            actions._change(workspace, "", {"id": twin, "into": task})
+    return view(_now(now))
 
 
 def postponed(now: datetime | None = None) -> list[dict]:
@@ -596,7 +621,7 @@ def postponed(now: datetime | None = None) -> list[dict]:
     now = _now(now)
     out = [{"line": line, "task": t["id"], "workspace": w, "title": t["fields"]["title"], "times": t["fields"]["postponed"]}
            for w, t, line in _mine(now) if t["fields"]["postponed"] and not t["fields"]["due"]]
-    return sorted(out, key=lambda u: -u["times"])
+    return _once(sorted(out, key=lambda u: (-u["times"], u["task"])))
 
 
 def postpone(workspace: str, task: str, now: datetime | None = None) -> dict:

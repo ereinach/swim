@@ -228,7 +228,7 @@ def go(wid: str, tid: str, message: int, item: int, do: str, fields: dict, accou
     images, attached = _parts(wid, e) if do in ("draft", "send", "later") else ({}, [])
     if images or attached:
         if e.get("channel"):
-            raise ValueError("A LinkedIn or WhatsApp message carries no file: take them out.")
+            raise ValueError("A chat message (LinkedIn, X, Instagram, WhatsApp) carries no file: take them out.")
     if do in ("edit", "undo"):  # what the owner typed, kept on the message as they type it: nothing goes
         return _done(wid, tid, message, item, e, "edit", account if do == "edit" else "")
     if do == "unlater":

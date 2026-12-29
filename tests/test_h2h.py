@@ -174,3 +174,23 @@ def test_only_the_levels_built_and_never_in_zero(box):
     c.patch(f"/api/ws/{wid}", json={"h2h": "drafts"}, headers=H)
     assert store.workspace(wid)["h2h_since"] == since  # already on: its start does not move
     assert c.patch(f"/api/ws/{wid}", json={"h2h": "off"}, headers=H).json()["h2h"] == "off"
+
+
+def test_ready_is_kept_until_the_pulse_names_the_workspace(box, monkeypatch):
+    wid = box["wid"]
+    on(wid)
+    MAIL[:] = [gm("1", "Ada <ada@client.com>", "A time to meet")]
+    go(wid)
+    tid = box["started"][0][1]
+    assert h2h.ready(wid) == []
+    asked = []
+    heads = store.thread_heads
+    monkeypatch.setattr(store, "thread_heads", lambda w, shared=False: asked.append(w) or heads(w, shared))
+    assert h2h.ready(wid) == [] and asked == []  # nothing announced: the kept answer, no thread read
+    h2h.pulse.changed("zero")  # Zero's mail or settings: not this workspace's threads
+    assert h2h.ready(wid) == [] and asked == []
+    with store.lock:  # a thread's file written: the pulse names the workspace
+        t = store.get_thread(wid, tid)
+        h2h.ended(t, {"emails": [{"to": "ada@client.com", "body": "Tuesday works."}]})
+        store.save_thread(t)
+    assert [r["thread"] for r in h2h.ready(wid)] == [tid] and asked == [wid]

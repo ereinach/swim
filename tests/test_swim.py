@@ -2359,6 +2359,28 @@ def test_a_folder_kept_is_read_again_when_a_file_in_it_changes(home, monkeypatch
     assert records.find(ws["id"], "task")[0]["fields"]["title"] == "Done task"
 
 
+def test_a_folder_glanced_at_is_made_again_only_when_a_file_changed_in_place(home, monkeypatch):
+    """Past FOLDER_GLANCE, kept_folder looks at each file's stat: none changed, what was made is kept; one changed in
+    place (the folder's stat the same), it is made again."""
+    import os
+    monkeypatch.setattr(store, "RACY", 0)
+    folder = home / "glance"
+    folder.mkdir()
+    (folder / "a.json").write_text('{"n": 1}')
+    old = os.stat(folder)
+    made = []
+    def make():
+        made.append(1)
+        return [store.read_json(p) for p in sorted(folder.glob("*.json"))]
+    assert store.kept_folder(folder, make) == [{"n": 1}] and len(made) == 1
+    monkeypatch.setattr(store, "FOLDER_GLANCE", 0)
+    assert store.kept_folder(folder, make) == [{"n": 1}] and len(made) == 1  # glanced at, nothing changed
+    with open(folder / "a.json", "w") as f:  # in place: the folder keeps its stat
+        f.write('{"n": 22}')
+    os.utime(folder, ns=(old.st_atime_ns, old.st_mtime_ns))
+    assert store.kept_folder(folder, make) == [{"n": 22}] and len(made) == 2
+
+
 def test_slow_routes_are_logged(home, monkeypatch, capsys):
     """A route past `SLOW` leaves one line in the server's log; a quick one, and what waits on purpose, none."""
     from swim import server
@@ -2492,6 +2514,31 @@ def test_a_thread_of_zeros_leaves_the_other_workspaces_kept(home):
     assert pulse.mark(ws["id"]) != before
     heads = store.thread_heads("zero", shared=True)
     assert store.thread_heads("zero")[0] is not heads[0]
+
+
+def test_state_settings_part_is_kept_while_only_a_workspace_own_files_change(home, monkeypatch):
+    """/api/state's settings part (routes/workspaces._all) is made again when Zero or a workspace.json changes, not when a
+    project writes a task, and the usage an agent reports is announced to nobody."""
+    from swim import pulse, records, usage
+    from swim.routes import workspaces as W
+    wid = store.add_workspace(home / "lambi", "Lambi")["id"]
+    made = []
+    real = W._all
+    monkeypatch.setattr(W, "_all", lambda local: made.append(local) or real(local))
+    W._state(True)
+    assert len(made) == 1
+    records.create(wid, "task", {"title": "Ship it"})  # a project's own file: not the settings
+    W._state(True)
+    assert len(made) == 1
+    seq = pulse.seq
+    usage.record_limits({"unifiedWindows": {"five_hour": {"utilization": 0.1, "resetsAt": 1}}})
+    assert pulse.seq == seq and usage.usage()["windows"]["five_hour"]["used"] == 0.1  # written, quietly
+    pulse.changed("zero")  # Zero's settings, accounts, agents
+    W._state(True)
+    assert len(made) == 2
+    store.update_workspace(wid, {"colour": store.BANK[1]})  # a workspace.json: access reads it
+    W._state(True)
+    assert len(made) == 3
 
 
 def test_a_turn_taken_up_again_checks_before_redoing_what_left_the_computer():

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from swim import agent, agents, gate, store
+from swim import agent, agents, gate, lessons, store
 from test_swim import H, _wait_idle, fake_claude, home  # noqa: F401  (fixtures)
 
 SKILL = "---\nname: Cold email\ndescription: Write a first email to a stranger\n---\n\nKeep it under 90 words.\n"
@@ -123,7 +123,8 @@ def test_an_agent_improves_its_skill_in_the_library_and_can_undo_it(lambi):
     assert lib.parent.parent in agents.folders(lambi, "writer")  # within its reach to write
     before = agents.mark(lambi, "writer")
     lib.write_text(SKILL + "\nNever open with the weather.\n")
-    assert agents.learned(lambi, "writer", before, "An email") == ["library: skills/cold-email/SKILL.md"]
+    files, commits = agents.learned(lambi, "writer", before, "An email", "never open with the weather")
+    assert files == ["library: skills/cold-email/SKILL.md"] and [c["where"] for c in commits] == ["skill:cold-email"]
     change = next(h for h in agents.history(lambi, "writer") if h["what"].startswith("Writer learned"))
     assert (change["where"], change["files"]) == ("skill:cold-email", ["skills/cold-email/SKILL.md"])
     agents.undo(lambi, "writer", change["id"], change["where"])
@@ -200,6 +201,9 @@ def test_a_thread_with_a_specialist_signs_and_shows_what_it_learned(lambi, fake_
         t = _wait_idle(lambi, t["id"])
         last = t["messages"][-1]
         assert (last["who"], last["learned"]) == ("Writer", ["cheatsheet.md"])
+        assert last["lesson"]["agent"] == "writer"  # a change to how it works: a lesson, counted until the owner looks
+        ws = next(w for w in client.get("/api/state", headers=H).json()["workspaces"] if w["id"] == lambi)
+        assert ws["lessons"] == {"writer": 1}
         args = json.loads((fake_claude / "args.json").read_text())
         assert str(sheet.parent) in args["args"] and str(store.state_dir(lambi) / "agents" / "writer") in args["args"]
         sub = client.post(f"/api/ws/{lambi}/threads", json={"text": "And one to Globex", "parent": t["id"]}, headers=H).json()
@@ -211,12 +215,36 @@ def test_a_thread_with_a_specialist_signs_and_shows_what_it_learned(lambi, fake_
 
         seen = client.get(f"/api/ws/{lambi}/agents/writer").json()
         assert seen["cheatsheet"] == "made by the agent"
+        assert [(l["thread"], l["files"], l["new"]) for l in seen["lessons"]] == [(t["id"], ["cheatsheet.md"], True)]
+        assert client.post(f"/api/ws/{lambi}/agents/writer/lessons/seen", headers={**H, "X-Swim-Agent": "x"}).status_code in (400, 403)
+        client.post(f"/api/ws/{lambi}/agents/writer/lessons/seen", headers=H)
+        assert lessons.unseen(lambi) == {} and not client.get(f"/api/ws/{lambi}/agents/writer").json()["lessons"][0]["new"]
         change = next(h for h in seen["history"] if h["files"] == ["cheatsheet.md"])
         assert change["what"].startswith("Writer learned: An email to Acme")
         back = client.post(f"/api/ws/{lambi}/agents/writer/undo", json={"id": change["id"], "where": change["where"]}, headers=H).json()
         assert back["cheatsheet"] == "" and back["history"][0]["what"].startswith("Undo: Writer learned")
         made = next(h for h in back["history"] if "agent.md" in h["files"])
         assert client.post(f"/api/ws/{lambi}/agents/writer/undo", json={"id": made["id"]}, headers=H).status_code == 400
+
+
+def test_a_lesson_says_what_was_learned_and_is_undone_whole(lambi):
+    body, why = lessons.said("Done.\n\nLearned: replies open with a summary, since you found them long\nDid: x")
+    assert (body, why) == ("Done.\n\nDid: x", "replies open with a summary, since you found them long")
+    assert lessons.said("Hi.") == ("Hi.", "")
+    assert lessons.counts(["scratchpad.md", "this project: scratchpad.md", "cheatsheet.md", "library: skills/a/SKILL.md"]) == ["cheatsheet.md", "library: skills/a/SKILL.md"]
+    agents.create(lambi, "Writer", scope="global")
+    sheet = store.state_dir("zero") / "agents" / "writer" / "cheatsheet.md"
+    before = agents.mark(lambi, "writer")
+    (sheet.parent / "scratchpad.md").write_text("noticed\n")
+    assert agents.learned(lambi, "writer", before, "T")[1] == []  # what it noticed is no lesson
+    before = agents.mark(lambi, "writer")
+    sheet.write_text("Short replies.\n")
+    files, commits = agents.learned(lambi, "writer", before, "T", "short replies")
+    l = lessons.add(lambi, "writer", "short replies", files, commits, "t1")
+    assert lessons.unseen(lambi) == {"writer": 1}
+    assert agents.history(lambi, "writer")[0]["what"] == "Writer learned: short replies"
+    lessons.undo(lambi, "writer", l["id"])
+    assert not sheet.exists() and lessons.of(lambi, "writer")[0]["undone"] and lessons.unseen(lambi) == {}
 
 
 def test_agents_api(lambi):

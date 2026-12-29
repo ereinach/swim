@@ -1,9 +1,10 @@
 /* Voice (voice.js): the Talk button in a thread's composer, and the pill while a session is open. */
-#saytalk { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 36px; min-height: 36px;
+#saytalk, #saydict { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 36px; min-height: 36px;
   margin-bottom: 4px; border-radius: 999px; color: var(--mu); }
-#saytalk:hover { background: var(--tint); color: var(--fg); }
+#saytalk:hover, #saydict:hover { background: var(--tint); color: var(--fg); }
 #saytalk.on { background: var(--ac); color: var(--bg); }
-#saytalk[hidden] { display: none; }
+#saydict.on { color: var(--ac); box-shadow: inset 0 0 0 1.5px var(--ac); animation: talkopening 1.2s ease-in-out infinite alternate; }   /* dictating: the box fills */
+#saytalk[hidden], #saydict[hidden] { display: none; }
 
 .voicepill { position: fixed; z-index: var(--z-float); left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
   max-width: min(520px, calc(100vw - 24px)); padding: 6px 6px 6px 14px; border: .5px solid var(--line); border-radius: 999px;

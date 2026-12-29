@@ -184,6 +184,21 @@ def test_unreviewed_open_goals_show_next_day_to_keep_or_delete(home):
     assert records.get("kestrel", "task", t1)["fields"]["status"] == "done"
 
 
+def test_tasks_of_one_title_show_once_and_merge_into_one(home):
+    a = records.create("kestrel", "task", {"title": "Call the printer", "owner": "you", "due": "2026-11-10", "note": "ask for the proofs"})
+    b = records.create("kestrel", "task", {"title": "call  the printer", "owner": "you", "due": "2026-11-10", "note": "and the invoice"})
+    tomorrow = NOW + timedelta(days=1)
+    rows = day.view(tomorrow)["unfinished"]
+    assert len(rows) == 1 and sorted([rows[0]["task"], *rows[0]["twins"]]) == sorted([a["id"], b["id"]])
+    keep, twin = rows[0]["task"], rows[0]["twins"][0]
+    v = day.merge("kestrel", keep, [twin], tomorrow)
+    assert v["unfinished"][0]["twins"] == []
+    gone = records.get("kestrel", "task", twin)["fields"]
+    assert gone["status"] == "done" and f"Merged into {keep}" in gone["note"]
+    kept = records.get("kestrel", "task", keep)["fields"]["note"]
+    assert "ask for the proofs" in kept and "and the invoice" in kept
+
+
 def test_a_sheet_left_open_past_midnight_answers_for_its_own_day(home):
     v = day.set_goals(["#kestrel one", "#kestrel two"], NOW)
     day.tick("g1", True, NOW.replace(hour=23, minute=50), on=NOW.date().isoformat())

@@ -191,3 +191,19 @@ def test_the_servers_browser_reads_signed_in_and_gives_back_what_changed(home, b
     assert "signin" in headless.ask("zero", {"do": "open", "url": bank + "/account"})
     assert signins.problems("zero")[0]["name"] == "127.0.0.1"
     headless.forget("zero")
+
+
+def test_the_plan_reads_the_sign_ins_once_until_one_changes(home, monkeypatch):
+    """The desktop app asks for the plan every minute: the shared sites' files (their cookies) are read once, and again
+    only when one of them changed."""
+    monkeypatch.setattr(store, "RACY", 0)
+    signins.share("zero", "https://app.venn.ca/login")
+    signins.put("zero", "venn.ca", [COOKIE], [], "mac")
+    read = []
+    real = store.read_json
+    monkeypatch.setattr(store, "read_json", lambda p, d=None: (read.append(p.name) if p.parent.name == "browser" else None) or real(p, d))
+    assert signins.plan() == {"zero": {"venn.ca": {"rev": 1, "by": "mac"}}} and read == ["venn.ca.json"]
+    assert signins.plan() == {"zero": {"venn.ca": {"rev": 1, "by": "mac"}}} and read == ["venn.ca.json"]  # kept
+    signins.put("zero", "venn.ca", [{**COOKIE, "value": "new"}], [], "server")
+    read.clear()
+    assert signins.plan() == {"zero": {"venn.ca": {"rev": 2, "by": "server"}}} and "venn.ca.json" in read

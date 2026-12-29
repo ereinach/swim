@@ -143,6 +143,52 @@ def test_go_and_broad_ask_payments_and_deletions_only(monkeypatch):
     assert not pilot.MONEY.search('Click "Unsubscribe"') and not pilot.MONEY.search('Click "Se désabonner"')
 
 
+def test_idle_wakes_only_when_the_window_would_be_lost():
+    now = 1_000_000.0
+    def report(used, left, week_used=0.1, week_left=3.5):  # hours left; the week half gone by default
+        return {"windows": {"five_hour": {"used": used, "resets": now + left * 3600},
+                            "seven_day": {"used": week_used, "resets": now + week_left * 86400}}}
+    assert commands.idle(report(0.15, 2), now)  # 2 h left: 15 % or less
+    assert not commands.idle(report(0.16, 2), now)
+    assert commands.idle(report(0.20, 1), now) and not commands.idle(report(0.21, 1), now)  # 1 h left: 20 %
+    assert not commands.idle(report(0.0, 2.5), now)  # too early in the window
+    assert not commands.idle(report(0.0, -0.1), now)  # that window is over
+    assert not commands.idle(report(0.0, 1, week_used=0.6), now)  # the week is ahead of pace
+    assert commands.idle(report(0.0, 1, week_used=0.5), now)  # exactly on pace
+    assert not commands.idle(report(0.0, 1, week_left=-1), now)  # the week's window is over
+    assert not commands.idle(None, now) and not commands.idle({"windows": {}}, now)  # no report
+    assert not commands.idle({"windows": {"five_hour": report(0, 1)["windows"]["five_hour"]}}, now)  # no week
+
+
+def test_a_specialist_with_an_idle_line_is_woken_once_per_window(home, monkeypatch):  # noqa: F811
+    from swim import agents
+    started = []
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: started.append((wid, tid)))
+    now = time.time()
+    report = {"windows": {"five_hour": {"used": 0.05, "resets": now + 3600},
+                          "seven_day": {"used": 0.0, "resets": now + 3 * 86400}}}
+    monkeypatch.setattr(usage, "usage", lambda: report)
+    agents.create("zero", "Saver", instructions="Spend what would be lost.")
+    agents.create("zero", "Quiet")  # no idle line: never woken
+    assert commands.wake_idle(4747) == []
+    agents.update("zero", "saver", {"description": "x"})  # an update keeps the line
+    path = agents.get("zero", "saver")["dir"] / "agent.md"
+    meta, body = agents.parse(path.read_text())
+    path.write_text(agents.render(meta | {"idle": "Pick a refactor from the backlog."}, body))
+    woken = commands.wake_idle(4747)
+    assert [(w, a) for w, a, _ in woken] == [("zero", "saver")] and started == [("zero", woken[0][2])]
+    t = store.get_thread("zero", woken[0][2])
+    assert t["agent_id"] == "saver" and "Pick a refactor" in t["messages"][-1]["text"]
+    assert commands.wake_idle(4747) == []  # once per window
+    report["windows"]["five_hour"]["resets"] = now + 3000  # the next window
+    again = commands.wake_idle(4747)
+    assert again[0][2] == t["id"]  # the same thread
+    assert store.get_thread("zero", t["id"])["messages"][-1]["pending"]
+    report["windows"]["five_hour"]["used"] = 0.5
+    report["windows"]["five_hour"]["resets"] = now + 2000
+    assert commands.wake_idle(4747) == []  # the window is used
+
+
 def test_local_sends_the_thread_s_heavy_work_to_the_build_machine(home, fake_claude):  # noqa: F811
     from swim import buildhost, server
     (fake_claude / "signed-in").touch()

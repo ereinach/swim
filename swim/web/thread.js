@@ -33,7 +33,7 @@ function message(t, m, i, last) {
     <div class="who mu">${typeof youActs === 'function' ? youActs(t, m, i) : ''}${esc(acrossWho(t, m, acrossSeat(t), zeroName()))} · ${hour(m.time)}${m.edited ? ' · edited' : ''}</div></div>`;   /* rewind.js: fork, edit, delete */
   return `<div class="msg agent ${isMain(t, m.who) ? 'main' : ''} ${last}" data-i="${i}" style="--rail:${rail(m.who, isMain(t, m.who))}">
     <div class="who">${Life.face(m.who, { size: 20 })}<b>${esc(m.who)}</b>${wrote(t, m, i)}<span class="mu">${hour(m.time)}</span></div>
-    <div class="body">${md(m.text)}</div>${blockCard(t, m, i)}${projected(t, m)}${consultedBlock(m)}${(m.learned || []).length && t.agent_id ? `<div class="learned cond">${esc(m.who)} updated <a href="${base()}/agents/${esc(t.agent_id)}" title="See what it changed, or undo it">${esc(m.learned.slice(0, 4).join(', '))}${m.learned.length > 4 ? ` and ${m.learned.length - 4} more` : ''}</a></div>` : ''}${typeof replyActs === 'function' && m.text ? replyActs(i) : ''}</div>`;   /* reply.js */
+    <div class="body">${md(m.text)}</div>${blockCard(t, m, i)}${projected(t, m)}${consultedBlock(m)}${m.lesson && typeof lessonLine === 'function' ? lessonLine(t, m) : (m.learned || []).length && t.agent_id ? `<div class="learned cond">${esc(m.who)} updated <a href="${base()}/agents/${esc(t.agent_id)}" title="See what it changed, or undo it">${esc(m.learned.slice(0, 4).join(', '))}${m.learned.length > 4 ? ` and ${m.learned.length - 4} more` : ''}</a></div>` : ''}${typeof replyActs === 'function' && m.text ? replyActs(i) : ''}</div>`;   /* reply.js */
 }
 /* A thin line where the day changes, with that day beside it. */
 /* Today and yesterday by name ("Today, December 14"), an older day by its weekday ("Thursday, December 10"). */
@@ -68,7 +68,7 @@ function threadParts(t) {
     (!t.running && t.later ? `<div class="closing"><span>Later: this waits until the 5-hour window has room to spare. Swim looks every half hour.</span><button class="pill" id="startnow">Start now</button></div>`
       : !t.running && t.queued ? `<div class="closing"><span>In line: automated threads run one after the other. This one starts by itself when its turn comes.</span><button class="pill" id="startnow">Start now</button></div>` : ''),
     /* queued: the machine is short of memory and other turns are at work (ram.py); it starts by itself */
-    (!t.running && t.tight && !t.later && !t.queued ? `<div class="closing"><span>Queued since ${esc(when(t.tight.since))}: the server had ${t.tight.free} MB of memory free, and Swim keeps ${t.tight.floor} MB before it starts another turn. This one starts by itself as soon as another turn ends or memory frees up.</span><button class="pill" id="startnow">Start now</button></div>` : ''),
+    (!t.running && t.tight && !t.later && !t.queued ? `<div class="closing"><span>Queued since ${esc(when(t.tight.since))}: ${t.tight.load != null ? `the server was busy, a load of ${t.tight.load} on ${t.tight.cores} cores, and Swim starts another turn only under ${t.tight.most}. This one starts by itself as soon as another turn ends or the load comes down.` : `the server had ${t.tight.free} MB of memory free, and Swim keeps ${t.tight.floor} MB before it starts another turn. This one starts by itself as soon as another turn ends or memory frees up.`}</span><button class="pill" id="startnow">Start now</button></div>` : ''),
     (!t.running && t.suggestion ? `<div class="suggest"><button type="button" id="suggest" data-text="${esc(t.suggestion)}" title="Put this in the message box">${esc(t.suggestion)}</button></div>` : ''),
     (t.approvals || []).filter((a) => !a.decision).map(approval).join(''),
     (t.running ? `<div class="working" role="status">${Life.icon((t.approvals || []).some((a) => !a.decision) ? 'asking' : 'working', { size: 12 })}<span>${esc(who)}${on ? ' · ' + esc(on) : ''} · ${(t.approvals || []).some((a) => !a.decision) ? 'Waiting for your answer' : esc(t.activity || 'Working')}</span><button id="stop" data-layer="ctrl" data-key="s">Stop</button></div>` : ''),
@@ -250,6 +250,9 @@ function workLine(t) {
   return lines.filter(Boolean).map((l) => `<div class="inline">${l}</div>`).join('');
 }
 async function thread(fresh, given) {   /* given: the thread as the page holds it, changed by what its turn said (pulse.js) */
+  /* A card's answer or a send reads the thread again once the server answered: by then the owner may have left it
+     (Home, another page). Nothing to read then, or it asks for a thread "undefined" and the page alerts "not found". */
+  if (S.route.page !== 'thread') return;
   const path = `/ws/${S.route.wid}/threads/${S.route.arg}`;
   if (given && given.id !== S.route.arg) return;
   if (fresh && !given && keptAnswer(path)?.id === S.route.arg && PROJ_ROLE !== 'projector') {   /* been here: drawn at once as it was, then as it is */
@@ -258,6 +261,7 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
     return;
   }
   const t = given || await api(path);
+  if (S.route.page !== 'thread' || `/ws/${S.route.wid}/threads/${S.route.arg}` !== path) return;   /* left while it was read */
   S.thread = t; sendLabel();   /* "Add to queue" while the agent works */
   /* The projector's own window (windows.js) shows no conversation: it takes the thread's projections and draws nothing
      else, so it follows the main window as fast as the thread is read. */
@@ -413,7 +417,7 @@ async function threadList() {
       : t.unmerged ? `<span style="color:${t.unread ? 'var(--ac)' : 'var(--mu)'}">${Life.icon('idle', { size: 7, label: 'Work waiting to be merged' })}</span>`
       : t.later ? `<span class="mu" title="Later: waits for the 5-hour window to have room">◷</span>`
       : t.queued ? `<span class="mu" title="In line: starts after the automated threads before it">◷</span>`
-      : t.tight ? `<span class="mu" title="Queued: starts when the server has memory to spare">◷</span>`
+      : t.tight ? `<span class="mu" title="Queued: starts when the server has memory and processor to spare">◷</span>`
       : t.unread ? `<span style="color:var(--ac)">${Life.icon('done', { size: 6 })}</span>`
       : t.archived ? `<span class="mu arch" title="Archived">${ICON.archive}</span>` : '';
     const row = `<button class="trow ${depth ? 'sub' : ''} ${on ? 'on' : ''} ${t.unread ? 'unread' : ''} ${t.focus ? 'focus' : ''} look-${threadLook(t)}" style="--depth:${depth}" ${on ? 'aria-current="page"' : ''} data-go="${threadAt(t)}" title="${esc((t.across ? t.across.num + ' ' + t.across.name + ' · ' : '') + t.title + (t.focus ? ' · In focus: ' + t.focus : ''))}">

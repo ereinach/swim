@@ -15,7 +15,7 @@ Each block is a fenced block in the reply, taken out of its text and kept on the
   Nothing is stored until they add it. Swim checks it against the other habits and the principles,
   and the card warns of what it finds. One block for each habit; does not wait for the owner.
 - `actions`: changes put to the owner one by one, each applied with a click (actions.py): a task, a change to a
-  task already there, an event, an edit to a knowledge file, a person linked to the workspace. Each has its default
+  task already there, an event, an edit to a knowledge file, a person linked to the workspace, a principle. Each has its default
   (`do:`, the verb of its button), Discuss and Skip. Waits for the owner.
 
 One decision, one card (`one_card`): two cards of a reply that offer the same choice are drawn once, the more specific.
@@ -35,7 +35,7 @@ CHECKS_RE = re.compile(r"```checks[ \t]*\n(.*?)```", re.S)
 LATER_RE = re.compile(r"```later[ \t]*\n(.*?)```", re.S)
 HABIT_RE = re.compile(r"```habit[ \t]*\n(.*?)```", re.S)
 ACTIONS_RE = re.compile(r"```actions[ \t]*\n(.*?)```", re.S)
-ACTION_KINDS = ("task", "change", "event", "knowledge", "person")
+ACTION_KINDS = ("task", "change", "event", "knowledge", "person", "principle")
 HABIT_KEYS = ("id", "when", "match", "do", "what", "everywhere", "agent", "note")
 RECOMMENDED_RE = re.compile(r"\s*\((recommended)\)\s*$", re.I)
 
@@ -186,7 +186,7 @@ def _value(lines: list[str]) -> str:
 def parse_actions(text: str) -> tuple[str, list[dict] | None]:
     """Split a reply into (text without actions blocks, the actions of the last one).
 
-    Each action starts with `- kind: title` (task, change, event, knowledge, person), then indented `key: value`
+    Each action starts with `- kind: title` (task, change, event, knowledge, person, principle), then indented `key: value`
     lines. A line that is no `key:` at the keys' indent goes on with the value before, as written: blank lines
     and deeper indents are kept, so a knowledge edit can be markdown with headings and lists. Whether an action fits is said when it is
     applied (actions.py), not here."""

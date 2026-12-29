@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from .. import pulse, runners
-from .. import access, cookiesync, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, h2h, mail, mcpcheck, people, permissions, pilot, settings, setup, store, terminal, usage
+from .. import access, cookiesync, day, agent, agents, apps, auth, catalog, composio, directory, focus, guardian, h2h, lessons, mail, mcpcheck, people, permissions, pilot, settings, setup, store, terminal, usage
 from .common import PORT, DEV, fast, web_version, Text
 
 router = APIRouter()
@@ -55,6 +55,7 @@ class Preferences(BaseModel):
     quick_keys: str | None = None  # the quick bar's keys (quick.py)
     agent_reserve: int | None = None  # % of each window kept for the owner (budget.py)
     auto_at_once: int | None = None  # automated turns at a time, 0 for no limit (waitline.py)
+    agent_load: int | None = None  # % of the cores: the load above which another turn waits (ram.py)
     agent_room: int | None = None  # MB of memory kept available before another turn starts (ram.py)
     onward_turns: int | None = None  # turns in a row an agent takes by itself, 0 for none (onward.py)
 
@@ -106,7 +107,7 @@ KEPT = 60.0  # seconds a part of the state is given again while nothing was anno
 # What changes without an announcement (a terminal ending, git touched from outside, the browser's holder) is _quick, made
 # at every answer. Kept 5 seconds before, every window's refresh every 10 seconds made the whole state again.
 _ws_kept: dict[str, tuple[tuple, float, dict]] = {}  # workspace -> (pulse.mark, when it was made, its entry)
-_all_kept: dict[bool, tuple[int, float, dict]] = {}  # local or not -> (pulse.rest, when it was made, what no workspace holds)
+_all_kept: dict[bool, tuple[tuple, float, dict]] = {}  # local or not -> (pulse.zero and the workspaces, when made, what no workspace holds)
 
 
 def _state(local: bool):
@@ -118,7 +119,8 @@ def _state(local: bool):
         if not (kept and kept[0] == mark and now - kept[1] < KEPT):
             kept = _ws_kept[ws["id"]] = (mark, now, _entry(ws))
         out.append({**ws, **kept[2], **_quick(ws)})
-    rest, kept = pulse.rest(), _all_kept.get(local)
+    # settings, access and agents are Zero's files, Swim's own, or a workspace.json (store.workspaces' list, kept by stat)
+    rest, kept = (pulse.zero(), store.workspaces_stamp()), _all_kept.get(local)
     if not (kept and kept[0] == rest and now - kept[1] < KEPT):
         kept = _all_kept[local] = (rest, now, _all(local))
     return fast({"workspaces": out, **kept[2], "usage": usage.usage()})
@@ -137,6 +139,7 @@ def _entry(ws: dict) -> dict:
             "runs": [t["id"] for t in threads if agent.running(t)],  # chime.js: one that stops rings
             "asking": sum(1 for t in threads if permissions.pending(t)),
             "asked": [a["id"] for t in threads for a in permissions.pending(t)],  # chime.js: a new one rings
+            "lessons": lessons.unseen(ws["id"]),  # what its specialists learned that the owner has not looked at (lessons.py)
             "own_keys": settings.workspace_keys(ws["id"]), "models": settings.model_sources(ws)}
 
 
@@ -166,7 +169,8 @@ def _all(local: bool) -> dict:
 @router.put("/api/preferences")
 def save_preferences(body: Preferences):
     return settings.set_preferences(body.permission_mode, body.model, body.model_source, body.quick_keys, body.runner,
-                                  body.agent_reserve, body.auto_at_once, body.agent_room, body.onward_turns)
+                                  body.agent_reserve, body.auto_at_once, body.agent_room, body.onward_turns,
+                                  body.agent_load)
 
 
 @router.post("/api/connections")

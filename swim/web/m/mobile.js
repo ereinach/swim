@@ -112,7 +112,7 @@ function voiceComposer() {
   }
   b.hidden = !on || document.body.dataset.home === '1';   /* Home has its big button */
   $('#hometalk')?.classList.toggle('on', !!voiceLive());
-  const s = voiceLive(), here = s && s.tid === S.route.arg && s.wid === S.route.wid;
+  const s = voiceLive(), here = s && (s.call || (s.tid === S.route.arg && s.wid === S.route.wid));
   b.classList.toggle('on', !!here);
   b.title = here ? 'Hang up' : r.arg ? 'Talk with this thread' : 'Start by voice';
   b.setAttribute('aria-label', b.title);
@@ -238,6 +238,12 @@ const tree = (rows, every = M.data?.threads || [], loud) => threadTree(rows, eve
    asks first (archive.js's modal), and the row comes back if the owner cancels. */
 const SWIPE = { row: null, x: 0, y: 0, dx: 0, on: false };
 document.addEventListener('touchstart', (e) => {
+  if (e.touches.length > 1 && SWIPE.row) {   /* a second finger: a gesture of two (the quick bar), not a swipe */
+    const w = SWIPE.row;
+    SWIPE.row = null; SWIPE.on = false;
+    w.classList.remove('dragging', 'go'); w.querySelector('.mrow-t').style.transform = '';
+    return;
+  }
   const w = e.target.closest('.mswipe');
   if (!w || e.touches.length !== 1) return;
   Object.assign(SWIPE, { row: w, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false });
@@ -446,7 +452,7 @@ function zeroEmpty() {
   theme(null);
   zeroHead(null);
   $('#main').innerHTML = `<div class="mhome">
-    <a class="mk" href="/quick">Search or ask Zero<kbd>${KEYS}</kbd></a>
+    <a class="mk" href="/quick" data-quick>Search or ask Zero<kbd>${KEYS}</kbd></a>
     <button class="mtalk" id="hometalk" type="button" aria-label="Talk to Zero">${VOICE_MIC}</button>
     <div id="homebox"></div><div class="mhomemodel">${modelPick()}</div><div id="homelist" class="mlist"></div>
     <a class="mhomeall mu" href="#/w/zero">All of Zero's threads</a></div>`;
@@ -463,7 +469,10 @@ function homeDraw() {
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
 document.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.shiftKey && !e.altKey) { e.preventDefault(); location.href = '/quick'; }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    location.href = '/quick';
+  }
 });
 
 /* ----------------------------------------------------------- a thread's artefacts

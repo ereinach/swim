@@ -1,4 +1,4 @@
-"""The queue: turns that wait for the machine's memory.
+"""The queue: turns that wait for the machine's memory, or for its processor.
 
 Each agent's turn is a process of its own, a few hundred megabytes and more once it builds or tests. On a small
 server, many at once fill the memory: everything slows, then the kernel stops a process (health.py says which). So a
@@ -11,6 +11,10 @@ the memory. "Start now" on the thread starts it anyway (`now` of `agent.start`).
 
 A turn takes its memory over its first minute, so each one started in the last `SETTLE` seconds counts for `EACH` MB
 not yet taken: ten turns asked for at once do not all see the same free memory.
+
+The processor is the other limit: three test suites at once slow every page with memory to spare. So a turn is queued
+the same way while the load (the one-minute average, `os.getloadavg`) is above `agent_load` % of the cores (150: a load
+of 12 on 8 cores; 0: never), each turn that just started counting for one more.
 
 Memory is read where the system says it plainly (Linux, /proc/meminfo's MemAvailable); elsewhere nothing is known
 and nothing is queued. `agent_room` in Zero's preferences is the floor, 0 for no queue. Standard library only.
@@ -27,6 +31,7 @@ from . import store
 FLOOR = 1000  # MB of memory kept available before another turn starts, by default
 EACH = 500  # MB a turn that just started is counted for, until it has taken its memory
 SETTLE = 60  # seconds a turn takes to do so
+BUSY = 150  # % of the cores: the load above which another turn waits, by default
 EVERY = 20  # seconds between two looks at the queue
 MEMINFO = "/proc/meminfo"
 _recent: list[float] = []  # when the last turns started
@@ -60,6 +65,29 @@ def floor() -> int:
         return FLOOR
 
 
+def busy() -> int:
+    """The load a turn waits above, in % of the cores, from Zero's preferences. 0: never."""
+    from . import settings
+    try:
+        return max(0, int(settings.preferences().get("agent_load", BUSY)))
+    except (TypeError, ValueError):
+        return BUSY
+
+
+def load() -> float | None:
+    """The machine's load over the last minute, or None where the system does not say (Windows)."""
+    if "PYTEST_CURRENT_TEST" in os.environ:  # as `available`: a test says it itself
+        return None
+    try:
+        return os.getloadavg()[0]
+    except (OSError, AttributeError):
+        return None
+
+
+def cores() -> int:
+    return os.cpu_count() or 1
+
+
 def working() -> int:
     """How many turns are at work, every workspace."""
     return sum(1 for ws in store.workspaces() for h in store.thread_heads(ws["id"], shared=True) if h.get("run"))
@@ -78,15 +106,23 @@ def started(now: float | None = None) -> None:
 
 
 def holds(now: float | None = None) -> dict | None:
-    """Why a turn waits now, `{free, floor}` in MB, or None when it may start."""
+    """Why a turn waits now, or None when it may start: `{free, floor}` in MB (memory), or `{load, most, cores}`
+    (the processor: the load, and the load it waits above)."""
+    settling = _settling(time.time() if now is None else now)
+    why = None
     keep = floor()
     free = available() if keep else None
-    if free is None:
+    if free is not None and free - EACH * settling < keep:
+        why = {"free": free, "floor": keep}
+    pct = busy()
+    at = load() if pct and not why else None
+    if at is not None:
+        most = round(cores() * pct / 100, 1)
+        if at + settling > most:
+            why = {"load": round(at, 1), "most": most, "cores": cores()}
+    if not why or not working():  # never hold everything: with no turn at work, this one starts
         return None
-    left = free - EACH * _settling(time.time() if now is None else now)
-    if left >= keep or not working():  # never hold everything: with no turn at work, this one starts
-        return None
-    return {"free": free, "floor": keep}
+    return why
 
 
 def queue() -> list[dict]:

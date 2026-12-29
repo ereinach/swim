@@ -70,3 +70,12 @@ test('a session that went quiet while the phone was locked says what it lost', (
   assert.deepStrictEqual(T.voiceWrong({ ...fine, frameAt: NOW - T.VOICE_DEAF }, NOW), ['deaf']);
   assert.deepStrictEqual(T.voiceWrong({ ...fine, frameAt: NOW - T.VOICE_DEAF, muted: true }, NOW), []);
 });
+
+test('a thread followed from now on (a call posted into it) is not news for what it already held', () => {
+  const sigs = {};
+  const was = { key: 'ac/t1', agent: 'Acmey', project: 'Acme', title: 'Contract', state: 'done', last: 4, text: 'Drafted.', told: 'done:4' };
+  assert.deepStrictEqual(T.voiceTrack([], sigs, [was], false), []);
+  const back = T.voiceTrack([], sigs, [{ ...was, last: 7, text: 'Clause added.' }], false);
+  assert.strictEqual(back.length, 1);
+  assert.strictEqual(back[0].text, 'Clause added.');
+});

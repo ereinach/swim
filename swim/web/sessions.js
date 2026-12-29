@@ -1,10 +1,11 @@
 /* Web sessions (sessions.py): apps read through a sign-in in the desktop app's browser, where no API reaches
-   (LinkedIn's messages). Zero's are apps like the others: connected in Settings, ticked like any account (access.js). This is the section of a workspace's Preferences for one signed in to there, for it alone. Loaded before core.js, whose helpers ($, esc, api, guard, when) it uses. */
+   (LinkedIn's, X's and Instagram's messages; Facebook for browsing). Zero's are apps like the others: connected in Settings, ticked like any account (access.js). This is the section of a workspace's Preferences for one signed in to there, for it alone. Loaded before core.js, whose helpers ($, esc, api, guard, when) it uses. */
 'use strict';
 
 function sessionState(s) {
   if (!s.signed) return 'Not signed in';
   const who = s.me && s.me.name ? `Signed in as ${esc(s.me.name)}` : 'Signed in';
+  if (s.reads === false) return `${who}, for browsing`;
   if (!s.on) return `${who}, not read`;
   const read = s.now ? 'reading now' : s.seen ? `read ${when(s.seen, true)}, ${s.conversations} conversation${s.conversations === 1 ? '' : 's'}` : 'not read yet';
   return `${who}, ${read}`;
@@ -15,7 +16,7 @@ function sessionRow(wid, r) {
   const own = r.own;
   if (!own.on) return `<div class="line"><span class="on">${esc(own.name)}</span><span class="mu" style="flex-grow:3">Only to use an account other than Zero's here</span><button class="fix" data-sesconnect="${esc(own.service)}" data-url="${esc(own.signin)}">Connect for this workspace</button></div>`;
   return `<div class="line"><span class="on">${esc(own.name)}</span><span class="mu" style="flex-grow:3">${sessionState(own)}${own.error ? ` · <span style="color:var(--adv)">${esc(own.error)}</span>` : ''}</span>
-    ${DESK ? `<button class="fix" data-signin="${esc(own.signin)}">${own.signed ? 'Open' : 'Sign in'}</button>` : ''}${own.signed ? `<button class="fix" data-sesnow="${esc(own.service)}" ${own.now ? 'disabled' : ''}>Read now</button>` : ''}<button class="fix adv" data-sesoff="${esc(own.service)}">Remove</button></div>`;
+    ${DESK ? `<button class="fix" data-signin="${esc(own.signin)}">${own.signed ? 'Open' : 'Sign in'}</button>` : ''}${own.signed && own.reads !== false ? `<button class="fix" data-sesnow="${esc(own.service)}" ${own.now ? 'disabled' : ''}>Read now</button>` : ''}<button class="fix adv" data-sesoff="${esc(own.service)}">Remove</button></div>`;
 }
 
 async function sessionsPrefs(wid) {

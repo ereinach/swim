@@ -84,7 +84,8 @@ function voiceFollowText(item, others = []) {
 function voiceTrack(queue, sigs, follow, first) {
   for (const f of follow || []) {
     const sig = `${f.state}:${f.last}`;
-    if (first ? f.told === sig || !(f.unread || f.state === 'waiting') : sigs[f.key] === sig) { sigs[f.key] = sig; continue; }
+    /* a thread followed only from now on (a call posted into it) carries how it stood then: what it held is not news */
+    if (first ? f.told === sig || !(f.unread || f.state === 'waiting') : sigs[f.key] === sig || (!(f.key in sigs) && f.told === sig)) { sigs[f.key] = sig; continue; }
     sigs[f.key] = sig;
     queue = queue.filter((q) => q.key !== f.key);
     if (f.state === 'working' || !f.last) continue;
@@ -112,9 +113,10 @@ function voiceWrong(s, now) {
 }
 
 class VoiceSession {
-  /* `call`: a call, not a thread: `onSaid(who, text)` keeps each turn heard, `onTool(c, s)` answers its own tools. */
-  constructor({ wid, tid, base = '/api', onState, onCaption, onShow, onError, call = false, onSaid, onTool } = {}) {
-    Object.assign(this, { wid, tid, base, onState, onCaption, onShow, onError, call, onSaid, onTool });
+  /* `call`: a call, not a thread: `onSaid(who, text)` keeps each turn heard, `onTool(c, s)` answers its own tools,
+     `onLook(s)` runs at each look (a call's eyes: what the owner sees, told with see()). */
+  constructor({ wid, tid, base = '/api', onState, onCaption, onShow, onError, call = false, onSaid, onTool, onLook } = {}) {
+    Object.assign(this, { wid, tid, base, onState, onCaption, onShow, onError, call, onSaid, onTool, onLook });
     this.state = 'idle';     /* idle, opening, listening, speaking, closed */
     this.muted = false;
     this.handle = '';        /* to carry the conversation on in a new connection */
@@ -252,6 +254,9 @@ class VoiceSession {
     this.send({ realtimeInput: { audio: { data: voiceB64(buf), mimeType: `audio/pcm;rate=${VOICE_IN}` } } });
   }
   note(text) { this.send({ realtimeInput: { text: `${VOICE_NOTE} ${text}` } }); }
+  /* Context the voice model reads and does not answer: client content with no turn completion, so it waits in the
+     conversation for the next thing the owner says (a call's eyes). */
+  see(text) { this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `${VOICE_NOTE} ${text}` }] }], turnComplete: false } }); }
 
   hear(msg) {
     if (msg.setupComplete) { this.ready = true; this.again = false; this.set('listening'); }
@@ -379,6 +384,7 @@ class VoiceSession {
      are put to the owner at once. Then the queue gives one follow-up, when there is a lull. */
   async look() {
     if (!this.ready || this.state === 'paused') return;   /* paused: nothing is told until the owner picks it up */
+    if (this.onLook) await this.onLook(this).catch(() => {});
     const n = await this.call(`/ws/${this.wid}/threads/${this.tid}/voice/news?since=${this.last}`);
     this.projections = n.projections;
     const who = this.agent = n.agent || this.agent, before = this.queue.length;
@@ -470,6 +476,8 @@ const SwimVoice = window.SwimVoice = {
 /* --------------------------------------------------------- this page's glue */
 const VOICE_MIC = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const VOICE_PLAY = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>';
+/* The general voice (a waveform), apart from the composer's microphone, which may dictate */
+const VOICE_WAVE = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>';
 const VOICE_PAUSE = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>';
 const voiceLive = () => SwimVoice.session && SwimVoice.session.state !== 'closed' ? SwimVoice.session : null;
 
@@ -503,10 +511,11 @@ function voiceComposer(inThread) {
     $('#saysend').before(b);
     b.onclick = () => guard(voiceToggle);
   }
-  b.hidden = !inThread;
-  const s = voiceLive(), here = s && s.tid === S.route.arg && s.wid === S.route.wid;
+  let one = false;   /* the one voice (a call) answers wherever the owner is */
+  b.hidden = !inThread && !one;   /* the one voice talks from any composer */
+  const s = voiceLive(), here = s && (s.call || (s.tid === S.route.arg && s.wid === S.route.wid));
   b.classList.toggle('on', !!here);
-  b.title = here ? 'Hang up' : S.route.page === 'thread' ? 'Talk with this thread' : 'Start a thread by voice';
+  b.title = here ? 'Hang up' : one ? 'Talk with Swim: the voice follows you around' : S.route.page === 'thread' ? 'Talk with this thread' : 'Start a thread by voice';
   b.setAttribute('aria-label', b.title);
 }
 /* One at a time: a second tap while a session opens (a second or two, the phone's mic prompt) would start a second
@@ -522,7 +531,7 @@ async function voiceStart() {
   let wid = S.route.wid, tid = ['thread', 'zero'].includes(S.route.page) ? S.route.arg || '' : '';   /* the phone's Zero chat is 'zero' */
   if (s?.state === 'paused') return s.resume();   /* any Talk tap picks a paused talk up: a tap gives the page its sound back */
   if (s && tid && s.wid === wid && s.tid === tid) { SwimVoice.stop(); return voiceDraw(); }
-  if (s?.call && !tid) { SwimVoice.stop(); return voiceDraw(); }   /* a call on: the Talk button hangs up */
+  if (s?.call) { SwimVoice.stop(); return voiceDraw(); }   /* the one voice on: any Talk button hangs it up */
   const fresh = !tid ? voiceNewTarget() : null;   /* no thread yet: one is started, and the talk is with it */
   if (fresh) wid = fresh.wid;
   const st = await SwimVoice.available(wid);
@@ -551,11 +560,11 @@ const VOICE_UI = { title: '', wid: '', tid: '', caption: '', who: '', opening: f
 const VOICE_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const VOICE_KEY = VOICE_MAC ? 'Ctrl+P' : 'Alt+P';
 const VOICE_SAYS = { opening: 'Connecting…', listening: 'Listening', speaking: 'Speaking', paused: 'Paused · tap to pick up' };
-/* Another workspace on screen: the talk is paused, as Ctrl+P does; coming back does not pick it up by itself
-   (render in app.js calls this at each page). */
+/* Another workspace on screen: a talk inside a thread is paused, as Ctrl+P does; coming back does not pick it up by
+   itself (render in app.js calls this at each page). A call follows the owner: moving changes nothing of it. */
 function voiceSeat() {
   const s = voiceLive();
-  if (s && VOICE_UI.seat && seatId() !== VOICE_UI.seat && s.state !== 'paused') { s.pause(); voiceDraw(); }
+  if (s && !s.call && VOICE_UI.seat && seatId() !== VOICE_UI.seat && s.state !== 'paused') { s.pause(); voiceDraw(); }
 }
 /* Ctrl+P (Alt+P off a Mac, where Ctrl+P is Cmd+P, the projector): pause the talk, or pick it up. Taken before the
    shortcuts (capture), even in a field: while a talk is open, the key is the talk's. */

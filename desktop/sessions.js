@@ -16,7 +16,8 @@ const { BrowserWindow, app, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const SERVICES = ['linkedin', 'whatsapp'];   /* one reader each, in readers/ */
+const SERVICES = ['linkedin', 'whatsapp', 'x', 'instagram', 'facebook'];   /* one reader each, in readers/ */
+/* A reader with no `read` (Facebook) is for browsing only: its sign-in is said and shared, nothing is read. */
 /* A service's reader, as its file is now: one that changed since it was loaded (a fix merged while Swim runs) is
    loaded again, so it does not wait for the owner to quit and reopen the window. One that no longer loads keeps the last. */
 const loaded = {};
@@ -191,6 +192,7 @@ async function lookOnce() {
       const signed = await reader.signedIn(ses) && !await isCopy(wid, ses, reader.cookie, info.domains);
       if (signed !== !!(p.signed || {})[service]) await call(`/api/sessions/${wid}/${service}/report`, { signed, error: '' }).catch(() => {});
       const key = `${wid}/${service}`;
+      if (!reader.read) continue;   /* for browsing only */
       if (signed && ((p.send || {})[service] || []).length) await deliver(wid, service, reader, p.send[service]);
       if (signed && (p.read || []).includes(service) && (p.now || []).includes(service)) kept.next[key] = 0;
       if (signed && (p.read || []).includes(service) && (kept.next[key] || 0) <= Date.now()) read(wid, service, reader);

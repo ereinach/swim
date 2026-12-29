@@ -37,7 +37,7 @@ async function agentsPart() {
   const wid = S.route.wid, d = await agentList(true);
   if (S.route.page !== 'wsadmin' || S.route.wid !== wid || !$('#specialists')) return;   /* the owner moved on while it loaded */
   $('#specialists').innerHTML = d.agents.length ? d.agents.map((a) => `<button class="row" data-go="${base()}/agents/${a.id}">
-      <span class="from">${Life.face(a.name, { size: 24 })}<span class="nm">${esc(a.name)}</span></span>
+      <span class="from">${Life.face(a.name, { size: 24 })}<span class="nm">${esc(a.name)}</span>${lessonCount(a.id)}</span>
       <span class="text"><span class="preview">${esc(a.description)}</span></span>
       <span class="cond">${plural(a.skills, 'skill')}</span><span class="cond" style="flex:0 0 120px;text-align:right">${agentTag(a)}</span></button>`).join('')
     : `<div class="note" style="padding:0 14px">No specialist yet. ${esc(agentName())} does everything. Hire one for a kind of work you want done your way every time: it keeps its own skills, asks for your feedback, and writes down what it learns.</div>`;
@@ -175,6 +175,7 @@ async function agentPage(aid) {
         <div class="note">The page ${esc(a.name)} writes for itself and reads on every turn: how you like the work done. You can correct it here.</div></section>
       <div class="inline"><button class="pill" id="asave">Save</button>${a.here ? `<button type="button" id="adapt">${a.here.brief ? 'Adapt again' : `Adapt to ${esc(ws().name)}`}</button><button type="button" id="letgo">Let go from ${esc(ws().name)}</button>` : ''}</div>
     </form>
+    ${lessonsSection(a)}
     ${budgetHTML(a)}
     <section class="stack"><h2>Its calendar</h2><div>${clockHTML(a.clock, a.id)}</div>
       <div class="note">Its events come back to it as messages when they are due; its habits run when you turned them on. Removing ${esc(a.name)} removes them too.</div></section>
@@ -225,6 +226,7 @@ async function agentPage(aid) {
   $('#main').querySelectorAll('[data-drop]').forEach((b) => {
     b.onclick = () => guard(async () => { if (confirm(`Take ${b.dataset.drop} off ${a.name}'s skills? It stays in the library.`)) { await api(`${path}/skills/${b.dataset.drop}`, 'DELETE'); await again(); } });
   });
+  lessonsBind(a);
   $('#main').querySelectorAll('[data-undo]').forEach((b) => {
     b.onclick = () => guard(async () => { await api(`${path}/undo`, 'POST', { id: b.dataset.undo, where: b.dataset.where }); await again(); });
   });

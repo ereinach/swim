@@ -240,7 +240,8 @@ be picked up closes the session, and the pill and buttons say so: never "Listeni
 
 Ctrl+P (Alt+P off a Mac, where Ctrl+P is the projector's Cmd+P) or the pill's pause button pauses the talk
 (`VoiceSession.pause`): the voice stops, the microphone is let go, nothing is told meanwhile (`look` waits), and the
-conversation is kept by its handle. Going to another workspace pauses it the same way (`voiceSeat`, at each page).
+conversation is kept by its handle. Going to another workspace pauses a talk inside a thread the same way (`voiceSeat`,
+at each page); a voice that follows the owner is not paused by moving.
 Coming back does not pick it up by itself: Ctrl+P again, the pill's play button or any Talk button does (`resume`,
 which is `wake(true)`: the microphone taken again, a new connection if the old one closed meanwhile).
 

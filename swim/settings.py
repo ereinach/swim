@@ -44,7 +44,7 @@ from . import auth, store
 KEY_RE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 RESERVED = {"PATH", "HOME", "SHELL", "USER", "PWD", "MCP_TOOL_TIMEOUT"}
 DEFAULTS = {"permission_mode": "acceptEdits", "model": "", "model_source": "", "quick_keys": "Alt+Space",
-            "runner": "claude", "agent_reserve": 30, "auto_at_once": 1, "agent_room": 1000, "onward_turns": 10}  # onward_turns: turns in a row an agent takes by itself, 0 for none (onward.py)  # agent_room: MB of memory kept free (ram.py)  # auto_at_once: automated turns at a time (waitline.py)  # agent_reserve: % of each window kept for the owner (budget.py)  # what agents run on: an entry of runners.RUNNERS
+            "runner": "claude", "agent_reserve": 30, "auto_at_once": 1, "agent_room": 1000, "onward_turns": 10, "agent_load": 150}  # agent_load: % of the cores above which a turn waits (ram.py)  # onward_turns: turns in a row an agent takes by itself, 0 for none (onward.py)  # agent_room: MB of memory kept free (ram.py)  # auto_at_once: automated turns at a time (waitline.py)  # agent_reserve: % of each window kept for the owner (budget.py)  # what agents run on: an entry of runners.RUNNERS
 # The quick bar's keys, as Electron names them (desktop/quick.js): modifiers, then one key. At least one modifier,
 # but for a function key alone.
 KEYS_RE = re.compile(r"((Command|Control|Alt|Shift|Super)\+){1,4}([A-Z0-9]|F\d{1,2}|Space|Up|Down|Left|Right|Enter|Tab|"
@@ -74,7 +74,8 @@ def preferences() -> dict:
 def set_preferences(permission_mode: str | None = None, model: str | None = None,
                     model_source: str | None = None, quick_keys: str | None = None, runner: str | None = None,
                     agent_reserve: int | None = None, auto_at_once: int | None = None,
-                    agent_room: int | None = None, onward_turns: int | None = None) -> dict:
+                    agent_room: int | None = None, onward_turns: int | None = None,
+                    agent_load: int | None = None) -> dict:
     with store.lock:
         cfg = store._load_config()
         prefs = {**DEFAULTS, **cfg.get("preferences", {})}
@@ -101,6 +102,10 @@ def set_preferences(permission_mode: str | None = None, model: str | None = None
             if not 0 <= int(auto_at_once) <= 50:
                 raise ValueError("automated threads at a time: from 0 (no limit) to 50")
             prefs["auto_at_once"] = int(auto_at_once)
+        if agent_load is not None:  # the load, in % of the cores, above which another turn waits (ram.py); 0: never
+            if not 0 <= int(agent_load) <= 10_000:
+                raise ValueError("the load is a share of the cores in %, 0 for never")
+            prefs["agent_load"] = int(agent_load)
         if agent_room is not None:  # MB of memory kept available before another turn starts (ram.py); 0: no queue
             if not 0 <= int(agent_room) <= 1_000_000:
                 raise ValueError("the memory kept free is a number of megabytes, 0 for no queue")
@@ -333,8 +338,8 @@ def effective(ws: dict) -> dict:
             mcp[name] = _local(c, {**shared, **own})
             continue
         mcp[name] = {"type": "http", "url": c["url"]}
-        if c.get("key") in shared:
-            mcp[name]["headers"] = {"Authorization": f"Bearer {shared[c['key']]}"}
+        if c.get("key") in {**shared, **own}:
+            mcp[name]["headers"] = {"Authorization": f"Bearer {({**shared, **own})[c['key']]}"}
     if ws["id"] == "zero":  # Zero's preferences are the global ones: Settings is Zero's Preferences
         ws = {**ws, "permission_mode": "", "model": "", "model_source": ""}
     mine = bool(ws.get("model") or ws.get("model_source"))
@@ -344,5 +349,7 @@ def effective(ws: dict) -> dict:
     unset = [API_KEY] if source == LOGIN else []
     if source == LOGIN:
         env.pop(API_KEY, None)
+    from . import shellkeys  # a key that can spend is its server's alone: never in the shell
+    env, gone, held = shellkeys.sift(env)
     return {"permission_mode": ws.get("permission_mode") or prefs["permission_mode"],
-            "model": model, "env": env, "mcp": mcp, "unset": unset}
+            "model": model, "env": env, "mcp": mcp, "unset": unset + gone, **({"held": held} if held else {})}

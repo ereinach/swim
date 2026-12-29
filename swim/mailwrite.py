@@ -14,12 +14,16 @@ made once per workspace and kept `CONTACTS_KEPT` seconds: the page loads it once
 
 AI in the writer, on the owner's click only, one step on Haiku each (`rewrite`, `draft`): a passage rewritten as the
 owner asks, or a reply drafted from the conversation and the owner's own replies to that person. Nothing is sent.
+When the conversation is about finding a time to meet (`SCHEDULING`), the draft reads the owner's calendars
+(calendars.py, live) and Python works out the free times (`free`: weekdays, `DAY_HOURS`, the next `FREE_DAYS`): the
+step picks two or three of them that fit what the message asks, and never a time outside that list.
 """
 from __future__ import annotations
 
 import html
 import re
 import time
+from datetime import date, datetime, timedelta
 from email.utils import formataddr, getaddresses
 
 from . import compose, mail, people, richtext, store
@@ -30,6 +34,12 @@ CONTACTS_MOST = 3000  # addresses at most in it
 QUOTE_MAX = 200_000  # characters of the quoted message's HTML
 CONV_MAX = 12_000  # characters of the conversation a step reads
 HTML_MAX = 200_000
+FREE_DAYS = 28  # days ahead a draft looks for free times in
+DAY_HOURS = (9, 18)  # the working day free times are looked for in
+FREE_MIN = 30  # minutes at least a free time lasts
+SCHEDULING = re.compile(  # a conversation about finding a time: the draft reads the calendar
+    r"\b(dispos?|disponibilit\w*|disponible|cr[ée]neaux?|rdv|rendez-vous|r[ée]union|appel|caler|se voir|"
+    r"semaine (du|prochaine)|available|availability|schedule|slots?|meet(ing)?|catch up|call|next week)\b", re.I)
 
 
 class Error(ValueError):
@@ -297,6 +307,11 @@ def _steps():
         their_replies: str = dspy.InputField(desc="a few of the owner's earlier replies to this person; may be empty")
         owner: str = dspy.InputField(desc="the owner's name and address")
         say: str = dspy.InputField(desc="what the owner wants the reply to say; may be empty")
+        availability: str = dspy.InputField(desc="today's date and the owner's free times from their calendar, when "
+                                            "the conversation is about meeting; may be empty. When it is given and a "
+                                            "time is to be found, propose two or three of these free times that fit "
+                                            "what the message asks (the days or week it names), written naturally in "
+                                            "the conversation's language; never a time that is not in this list")
         reply: str = dspy.OutputField(desc="the reply, plain text, blank lines between paragraphs")
 
     return Rewrite, DraftReply
@@ -317,6 +332,57 @@ def rewrite(wid: str, ck: str, passage: str, instruction: str, email: str = "") 
     return str(got.rewritten or "").strip()
 
 
+def free(wid: str, first: date | None = None, days: int = FREE_DAYS) -> str:
+    """The owner's free times on weekdays from `first` (tomorrow when left out), as a step reads them: Python works
+    them out from the calendars the workspace takes, live, and Swim's own events of the owner's. Empty when no
+    calendar is connected or none answered."""
+    from . import calendars
+    ws = store.workspace(wid)
+    if not calendars.accounts(ws):
+        return ""
+    first = first or date.today() + timedelta(days=1)
+    lo = datetime.combine(first, datetime.min.time()).astimezone()
+    hi = lo + timedelta(days=days)
+    try:
+        read, _ = calendars.live(ws, lo, hi)
+        taken = calendars._taken(ws, read, calendars._filters(wid) if wid != "zero" else [])
+        swim = [x for x in calendars._swim(wid, lo, hi) if x.get("owner") == "you" and not x.get("done")]
+    except Exception:
+        return ""
+    busy, allday = [], {}
+    for e in [*taken, *swim]:
+        if e.get("declined"):
+            continue
+        if e.get("allday"):
+            d, last = date.fromisoformat(e["start"][:10]), date.fromisoformat((e.get("end") or e["start"])[:10])
+            while d <= last:  # an all-day event is said, not counted: a holiday blocks, a birthday does not
+                allday.setdefault(d, []).append(e.get("title") or "")
+                d += timedelta(days=1)
+            continue
+        try:
+            busy.append((datetime.fromisoformat(e["start"][:16]), datetime.fromisoformat((e.get("end") or e["start"])[:16])))
+        except ValueError:
+            continue
+    lines = [f"Today is {date.today():%A %Y-%m-%d}. Free times, weekdays {DAY_HOURS[0]}:00-{DAY_HOURS[1]}:00, "
+             "in the owner's time zone:"]
+    for n in range(days):
+        d = first + timedelta(days=n)
+        if d.weekday() >= 5:
+            continue
+        at, end = datetime.combine(d, datetime.min.time()).replace(hour=DAY_HOURS[0]), datetime.combine(d, datetime.min.time()).replace(hour=DAY_HOURS[1])
+        spans = []
+        for s0, s1 in sorted(b for b in busy if b[0] < end and b[1] > at):
+            if (s0 - at).total_seconds() >= FREE_MIN * 60:
+                spans.append((at, s0))
+            at = max(at, s1)
+        if (end - at).total_seconds() >= FREE_MIN * 60:
+            spans.append((at, end))
+        said = ", ".join(f"{a:%H:%M}-{b:%H:%M}" for a, b in spans) or "nothing free"
+        titles = [t for t in dict.fromkeys(allday.get(d, [])) if t]
+        lines.append(f"- {d:%a %Y-%m-%d}: {said}" + (f" (all day: {'; '.join(titles)[:120]})" if titles else ""))
+    return "\n".join(lines)
+
+
 def draft(wid: str, ck: str, say: str = "") -> str:
     """A reply drafted for the conversation, to edit: one step on Haiku, with a few of the owner's replies to that person."""
     from . import steps
@@ -326,8 +392,11 @@ def draft(wid: str, ck: str, say: str = "") -> str:
     me = mail._me(ms[-1]["account"]) if ms else ""
     mine = next((m["from"] for m in ms if m.get("me")), {"name": "", "address": me})
     owner = formataddr((mine.get("name") or "", mine.get("address") or me)) or me
+    say = " ".join(str(say or "").split())[:1000]
+    last = next((m for m in reversed(ms) if not m.get("me")), ms[-1] if ms else {})
+    asks = SCHEDULING.search(f"{last.get('subject') or ''}\n{mail.body(last) or last.get('snippet') or ''}\n{say}") if last else None
     got = steps.run(_steps()[1], _ws(wid), MODEL, conversation=conv, their_replies=_theirs(wid, ms), owner=owner,
-                    say=" ".join(str(say or "").split())[:1000])
+                    say=say, availability=free(wid) if asks else "")
     return str(got.reply or "").strip()
 
 

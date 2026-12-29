@@ -58,6 +58,20 @@ def mark(wid: str) -> tuple[int, int, int]:
     return _marks.get(wid, 0), _rests.get("zero", 0), _marks.get("", 0)
 
 
+def own(wid: str) -> tuple[int, int]:
+    """Narrower than `mark`: it changes only when something changed in this workspace itself, or somewhere that could
+    not be said. For a kept answer made of that workspace's own files alone (its threads, its tasks: h2h.ready, the
+    phone's rows), which Zero's mail and settings, written many times a minute, need not make again."""
+    return _marks.get(wid, 0), _marks.get("", 0)
+
+
+def zero() -> tuple[int, int]:
+    """It changes when something changed in Zero but its threads (settings, accounts, agents, mail: what every workspace
+    reads), or somewhere that could not be said (Swim's own folder). With the workspaces' own files (store.workspaces),
+    what /api/state's settings part is made from: a task, a thread or an alert written in a project no longer makes it again."""
+    return _rests.get("zero", 0), _marks.get("", 0)
+
+
 def rest() -> int:
     """It changes when anything but a thread changed, anywhere: what no thread's turn touches (settings, access,
     agents) is kept until then."""

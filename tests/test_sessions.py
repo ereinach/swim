@@ -366,3 +366,57 @@ def test_whatsapp_messages_show_in_the_inbox_and_find_people_by_phone(home):
     assert m["app"] == "whatsapp" and m["from"]["address"] == "+33612345678" and m["labels"] == ["WHATSAPP"]
     sessions.send(sessions.account("zero", "whatsapp"), jid, "Oui, 10h")
     assert sessions.plan()["profiles"]["zero"]["send"]["whatsapp"][0]["conversation"] == jid
+
+
+def test_a_look_that_brought_nothing_new_says_so_and_the_plan_reads_no_whole_file(home, monkeypatch):
+    """The desktop app looks every 15 minutes and asks for the plan every minute: a push that brought the same as the
+    last one says nothing changed (no Inbox fetch after it), and the plan reads each session's head, kept while its
+    file is the same, never the whole file again."""
+    monkeypatch.setattr(store, "RACY", 0)
+    sessions.report("zero", "linkedin", True)
+    sessions.switch("zero", "linkedin", True)
+    assert sessions.push("zero", "linkedin", ME, CONVS, MSGS) == (5, True)
+    assert sessions.push("zero", "linkedin", ME, CONVS, MSGS) == (0, False)  # the same look again
+    assert sessions.push("zero", "linkedin", ME, [{**CONVS[0], "unread": 2}], []) == (0, True)  # read state moved
+    assert sessions.head("zero", "linkedin")["seen"]  # still said when it was last read
+    sessions.plan()
+    loaded = []
+    real = store.read_json
+    monkeypatch.setattr(store, "read_json", lambda p, d=None: (loaded.append(p.name) if p.parent.name == "sessions" else None) or real(p, d))
+    plan = sessions.plan()
+    assert plan["profiles"]["zero"]["read"] == ["linkedin"] and loaded == []  # kept: no session file read
+    assert plan["profiles"]["zero"]["now"] == []
+    sessions.read_now("zero", "linkedin")  # the file changed: its head is read again
+    assert sessions.plan()["profiles"]["zero"]["now"] == ["linkedin"] and "linkedin.json" in loaded
+
+
+def test_x_and_instagram_are_read_and_shared_like_linkedin(home):
+    """X's and Instagram's messages: signed in to in Zero, read there, and Zero's sign-in copied into a workspace that ticks it."""
+    acme = store.add_workspace(home / "acme", "Acme")["id"]
+    for service in ("x", "instagram"):
+        sessions.report("zero", service, True)
+    plan = sessions.plan()
+    assert {"x", "instagram"} <= set(plan["profiles"]["zero"]["read"]) and plan["services"]["x"]["reads"]
+    access.grant(acme, "account", [sessions.account("zero", "instagram")], True)
+    plan = sessions.plan()
+    assert plan["profiles"][acme]["copy"] == ["instagram"]
+    sessions.push("zero", "instagram", {"urn": "1", "name": "Owner", "url": "https://www.instagram.com/owner/"},
+                  [{"id": "t1", "url": "https://www.instagram.com/direct/t/t1/", "title": "", "last": NOW.isoformat(), "unread": 1,
+                    "people": [{"urn": "2", "name": "Ada", "url": "https://www.instagram.com/ada/"}]}],
+                  [{"id": "i1", "conversation": "t1", "date": NOW.isoformat(), "from": {"urn": "2", "name": "Ada"}, "text": "Hello"}])
+    assert sessions.boxes(store.workspace(acme)) == {sessions.account("zero", "instagram"): "instagram"}
+    assert [m["text"] for m in sessions.messages(sessions.account("zero", "instagram"))] == ["Hello"]
+
+
+def test_facebook_is_signed_in_to_for_browsing_only(home):
+    """Facebook's sign-in is said and shared, so the workspace's browser opens Facebook as the owner, but nothing is read."""
+    acme = store.add_workspace(home / "acme", "Acme")["id"]
+    sessions.report("zero", "facebook", True)
+    plan = sessions.plan()
+    assert "facebook" not in plan["profiles"]["zero"]["read"] and plan["services"]["facebook"]["reads"] is False
+    row = next(a for a in sessions.accounts() if a["app"] == "facebook")
+    assert row["status"] == "ACTIVE" and row["reads"] is False
+    access.grant(acme, "account", [sessions.account("zero", "facebook")], True)
+    assert sessions.plan()["profiles"][acme]["copy"] == ["facebook"]
+    own = next(r["own"] for r in sessions.public(acme)["services"] if r["own"]["service"] == "facebook")
+    assert own["reads"] is False

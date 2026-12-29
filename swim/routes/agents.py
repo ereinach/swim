@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import agents, budget, hire, store
+from .. import agents, budget, hire, lessons, store
 from .common import PORT
 from .records import _caller
 
@@ -103,7 +103,8 @@ async def upload_agent(wid: str, request: Request, name: str = "", scope: str = 
 
 @router.get("/api/ws/{wid}/agents/{aid}")
 def get_agent(wid: str, aid: str):
-    return {**agents.view(wid, aid), "clock": hire.clock(wid, aid), "budget": budget.view(aid), "background": _background(wid, aid)}
+    return {**agents.view(wid, aid), "clock": hire.clock(wid, aid), "budget": budget.view(aid), "background": _background(wid, aid),
+            "lessons": lessons.of(wid, aid)}
 
 
 def _background(wid: str, aid: str) -> list[dict]:
@@ -170,6 +171,23 @@ def remove_agent_skill(wid: str, aid: str, sid: str):
 @router.post("/api/ws/{wid}/agents/{aid}/undo")
 def undo_agent_change(wid: str, aid: str, body: Undo):
     return agents.undo(wid, aid, body.id, body.where)
+
+
+@router.post("/api/ws/{wid}/agents/{aid}/lessons/seen")
+def lessons_seen(wid: str, aid: str, request: Request):
+    """The owner looked at what the agent learned: its new lessons are counted no more."""
+    if getattr(request.state, "agent", None):
+        raise ValueError("only the owner sees an agent's lessons")
+    lessons.seen(wid, aid)
+    return {"ok": True}
+
+
+@router.post("/api/ws/{wid}/agents/{aid}/lessons/{lid}/undo")
+def undo_lesson(wid: str, aid: str, lid: str, request: Request):
+    """Take back what the agent changed in how it works in one turn, on the owner's click."""
+    if getattr(request.state, "agent", None):
+        raise ValueError("only the owner undoes a lesson")
+    return lessons.undo(wid, aid, lid)
 
 
 @router.get("/api/ws/{wid}/skills")

@@ -15,6 +15,8 @@ S.models = S.models || { sources: [], other: [] };   /* thread.js reads it for t
 const Q = { t: null, sending: false, open: false, files: [], drag: 0 };
 const QD = window.swimDesktop && window.swimDesktop.quick;   /* the floating window, when the desktop app shows the bar */
 const QBASE = '/ws/zero/quick';
+/* In the phone's page, as its overlay (m/mobile.js, a two-finger swipe): closing, a thread and the voice are the phone page's */
+const QIN = new URLSearchParams(location.search).get('in') === 'm' && window.parent !== window ? window.parent : null;
 const QMAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const QLINES = 7;
 const QHINT = 'Type to go to anything, or ask Zero · ↵ send · space or ⌘N talk · esc close';
@@ -128,6 +130,7 @@ function closed() {
   if (Q.t) api(`${QBASE}/${Q.t.id}/close`, 'POST').catch(() => {});
 }
 function hide() {
+  if (QIN && QIN.mQuickClose) { QIN.mQuickClose(); return; }
   if (QD) QD.hide(); else closed();
 }
 /* One conversation at a time: the one there is, or a new one, started with what was typed (or with nothing, to talk). */
@@ -365,7 +368,9 @@ if (QD && QD.resize) {
 /* The mic button, and ⌘N: talk with Zero in this conversation. voice.js calls this as the dock's composer. */
 function voiceComposer() {
   const b = $('#qmic'), s = voiceLive(), on = !!(s && (s.call || (Q.t && s.tid === Q.t.id)));
-  if (!b.innerHTML) { b.innerHTML = VOICE_MIC; b.onclick = () => guard(talk); }
+  if (!b.innerHTML) {
+    b.innerHTML = VOICE_MIC; b.onclick = () => guard(talk);
+  }
   b.classList.toggle('on', on);
   b.title = on ? 'Hang up (⌘N)' : 'Talk (⌘N)';
   b.setAttribute('aria-label', on ? 'Hang up' : 'Talk');
@@ -374,6 +379,9 @@ function voiceComposer() {
   $('#qhint').textContent = on ? [s.muted ? 'Muted' : VOICE_SAYS[s.state] || '', VOICE_UI.caption.slice(-120)].filter(Boolean).join(' · ') : QHINT;
 }
 async function talk() {
+  if (QIN && QIN.voiceToggle) { QIN.mQuickClose?.(); return QIN.guard(QIN.voiceToggle); }   /* the phone's one voice, with its pill */
+  /* the one voice: a conversation here is where the owner is when it opens */
+  const here = Q.t && (Q.t.messages || []).length ? { workspace: 'zero', page: 'thread', arg: Q.t.id } : null;
   await ensure('');
   route();
   if (!S.thread) S.thread = Q.t;
@@ -385,6 +393,7 @@ async function talk() {
 /* A thread named in a reply opens in Swim's main window. */
 function inSwim(hash) {
   if (QD) { QD.go(hash); return; }
+  if (QIN) { QIN.location.hash = hash; QIN.mQuickClose?.(); return; }
   window.open('/' + hash, '_blank', 'noopener');
 }
 document.addEventListener('click', (e) => {

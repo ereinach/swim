@@ -115,6 +115,7 @@ if (typeof document === 'object') {
     SW.el = null; SW.on = false;
   };
   document.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1 && SW.el) { SW.dx = 0; swipeEnd(); return; }   /* a second finger: a gesture of two (the phone's quick bar), not a reply */
     const m = e.touches.length === 1 && e.target.closest('#main .msg[data-i]');
     if (!m || e.target.closest('pre, table, textarea, input, select, [data-surface], .block, .rwedit') || !rpKey()) return;
     if (!window.getSelection().isCollapsed) return;

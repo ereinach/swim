@@ -15,7 +15,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   threads at each refresh (the rail, the thread list, the phone) reads `thread_heads`: each thread without its conversation,
   the last message cut short and `count`; `list_threads` gives them whole. `thread_heads` and `records.find` read a folder
   through `kept_folder`: kept while the folder keeps its stat (every write replaces a file whole, which dates its folder),
-  each file looked at again every `FOLDER_GLANCE` seconds, one read of a folder at a time (the pages that ask meanwhile take what it made, `_FLIGHTS`); the server reads them all once as it starts (`server._warm`).
+  each file's stat looked at every `FOLDER_GLANCE` seconds, made again only when one changed, one read of a folder at a time (the pages that ask meanwhile take what it made, `_FLIGHTS`); the server reads them all once as it starts (`server._warm`).
   What a turn says many times a second (`draft`, `activity`) is never written to the thread's file each time: `store.live`
   keeps it in memory, laid over the file by every read of the thread (`_lay`), and saved at the first word, at the thread's
   next save and every `LIVE_SAVE` seconds.
@@ -45,7 +45,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   change made without `write_json` that a page must show at once calls `pulse.changed` itself; the rest (git touched from
   outside, a terminal ending by itself) shows at the page's full refresh every 10 seconds. A page's reads must never write
   on every call: each refresh would call the next. `/api/state` is made from parts kept until the pulse names them, `KEPT` (60 s) at most, beside `_quick`, what changes unannounced (terminals, git, the browser's holder), made at every answer (`pulse.mark`:
-  a workspace's entry; `pulse.rest`: what no thread's turn changes), so an agent at work costs one entry, not all; `/api/mobile` keeps each workspace's rows the same way. Standard library only.
+  a workspace's entry; `pulse.rest`: what no thread's turn changes), so an agent at work costs one entry, not all; its settings part waits for `pulse.zero` and the workspaces' files (`store.workspaces_stamp`), not any project's task. `clock.alerts` is kept until the pulse names a workspace, `rings.due` for the minute. `usage.json` is written quietly (`write_atomic`): an announcement from no workspace (`""`) makes every kept answer again; `/api/mobile` keeps each workspace's rows, and `h2h.ready` its replies ready, until `pulse.own` names that workspace itself (Zero's mail and settings do not), 10 minutes at most: both are polled every minute. Standard library only.
 - `swim/branchoff.py`: Cmd+Shift (Ctrl+Shift elsewhere) in a thread's composer, "Start in a new thread": the message starts a
   sub-thread (`POST …/threads/<tid>/branch`) that carries the conversation over: a copy of it (the fork) under 8 % of the
   context window and at rest, else a brief compacted by one step, put in the new agent's prompt (`carried`; it waits, `carrying`,
@@ -148,6 +148,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   that says whose a token is (`check`, the one thing Swim runs itself; kept in the workspace's `runs/clis.json`). Per workspace
   only: a tool is a workspace's once it holds its token as a key of its own; for the others an agent's run gets a token that
   is none (`guard`, `NONE`), so the owner's own login on the computer is never an agent's. Standard library only.
+- `swim/shellkeys.py`: keys kept out of an agent's shell. A route of the catalog may say `"shell": "<another key>"` (Meta Ads
+  first): its own key, one that can spend, goes to its MCP server only, where the gate reads every call, and never to a
+  run's environment (`sift`, from `settings.effective`: taken out of `env`, named in `unset`, whatever the workspace ticks);
+  the key named there, a read-only one the owner adds for report scripts, is given once the service itself said it cannot
+  write (`CHECKS`, one entry per key: Meta's `/me/permissions`; kept by the token's hash in Zero's `runs/shellkeys.json`),
+  else held with why (`held` on `effective`). Agents are told (`prompt`); Swim's own reads take the read-only one when
+  there is one (`reads`). An agent's run is still the owner's user: this closes the script that reads its environment,
+  not one that goes looking for Swim's files. Standard library only.
 - `swim/connect.py`: the `connect` block, an agent asking in its reply for an outside service its workspace lacks, whatever the
   kind (one entry of `CONN_KINDS` in `web/connect.js` each): a command-line tool (a token pasted), an MCP server of the catalog
   (added, then ticked for this workspace), an app (an account ticked, or Composio's sign-in page). Kept on the message as
@@ -221,7 +229,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   `~/swim-builds/<workspace>/<thread>/`) and one command runs in it over SSH. A run is waited on half an hour, or `wait` seconds (up to `LONGEST`, six hours). A command starting with one of the owner's `allow`
   lines runs at once; any other is put to the owner first (`permissions.owner_says`). Swim's own key (`$SWIM_HOME/buildhost_ed25519`)
   may only call the gate there (`GATE`, installed by the line the owner pastes, `install`): copies into `swim-builds/`, runs from a
-  thread's folder, a log. gate.py asks before an agent's own ssh there. Standard library only.
+  thread's folder, a log. gate.py asks before an agent's own ssh there. What builds leave there is given back (`sweep`, nightly from tidy.py; `drop` on archiving): a thread's folder, with the Xcode DerivedData made from it, once the thread is archived or gone or has not built for `IDLE_DAYS` (`runs/buildhost.json`), through the gate's `swim-list` and `swim-drop` (`GATE_VERSION`: an older gate says to paste its line again; Clean up now in Preferences). Standard library only.
 - `swim/legacy.py`: Swim was called Swarmy. What still answers to the old name (the `SWARMY_*` variables, the <!-- legacy-name -->
   `X-Swarmy` headers, `swarmy:` pointers, the `swarmy` command and the `swarmy/` shims that the old code and agents <!-- legacy-name -->
   started before the rename still call) and the one move from the old places (`~/.swarmy`, each `.swarmy/`, the <!-- legacy-name -->
@@ -569,10 +577,12 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/mailboxes.py`: the services mail is fetched from (Gmail, Outlook, a web session as `Session`), one class each
   in `SERVICES`, read through Composio's API. mail.py keeps and sorts what they bring.
 - `swim/sessions.py`: web sessions, services read through a sign-in in the desktop app's browser where no API reaches
-  (LinkedIn's messages first). Each workspace has its own browser profile. Zero's are apps like the others: a button in
+  (LinkedIn's, X's and Instagram's messages, each asked as the site's own page asks; Facebook signed in to for browsing only, `reads` False:
+  shared like the others so the workspace's browser and the pilot open it as the owner, nothing read). Each workspace has its own browser profile. Zero's are apps like the others: a button in
   Settings → Apps (`WEB_PICKS`), listed with the accounts (`sessions.accounts`), ticked under Apps in Preferences
   (`web:<service>:zero` in `accounts`); one signed in to in another workspace stays its own (`web/sessions.js`). Read once, where
-  signed in, kept in that workspace's `runs/sessions/`. `desktop/sessions.js` does the reading and copies granted cookies,
+  signed in, kept in that workspace's `runs/sessions/`. A push that brought the same as the last look fetches no Inbox (`push`
+  says `changed`); the plans the desktop app asks every minute (`sessions.plan`, `signins.plan`) read kept heads and folders, by paths made from the workspace list. `desktop/sessions.js` does the reading and copies granted cookies,
   one reader per service in `desktop/readers/`, paced. WhatsApp is a local one (`local` in `SERVICES`): no sign-in nor browser, `desktop/readers/whatsapp.js`
   reads WhatsApp Desktop's own database on the Mac (ChatStorage.sqlite, with the Mac's `sqlite3`, read-only), in Zero only and once
   switched on; a reply opens WhatsApp at its chat with the text typed in (`whatsapp://send`), and the owner presses Enter. The Inbox shows them as mail (`mail.Session`). Replies are drafts (the
@@ -729,7 +739,7 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   save per pause, as mailKeeper did) and sent from there as HTML (`keep`, `POST …/writer/<ck>/keep`); a forward goes by the
   mailbox's forward, its note as text, no file. AI on the owner's click only, one Haiku step each: a selection's bar
   (`mwSelAi`: Improve, Shorter, formal, friendly, spelling, Translate, an instruction; replaced in place, Undo/⌘Z) and Draft a
-  reply (`draft`, from a line of what to say and a few of the owner's replies to that person); both on LinkedIn and
+  reply (`draft`, from a line of what to say and a few of the owner's replies to that person; a conversation about meeting, `SCHEDULING`, adds the owner's free times, worked out in Python from the calendars, `free`); both on LinkedIn and
   WhatsApp's plain box too (`mwChatAi`). The reply H2H prepared opens in the writer (`prepared`), and is marked sent from it
   (`_prepared`, compose._done). Routes under `/writer/` (`/mail/<ck>` takes any word), the owner's but the mailboxes.
 - `swim/compose.py`: an `email` block, a mail an agent wrote for the owner (header lines, a blank line, the body), kept on
@@ -865,6 +875,14 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   completed as it is typed like the `!!` commands (`web/commands.js`).
   A skill a reply uses (the Skill tool, or a SKILL.md read: `agents.used`) shows while it runs, "Using the X skill", and
   under the reply, "Skills used" (`skills` on the message), a click reading its SKILL.md (`web/sources.js`).
+- `swim/lessons.py`, `web/lessons.js`: lessons, a specialist's turn that changed how it works (its brief, cheatsheet, notes
+  or a skill; its scratchpad and journal aside, `counts`). Its reply's `Learned:` line is taken out (`said`) and kept as the
+  commit message (`agents.learned`, which returns the files and the commits) and as the lesson, in the workspace's
+  `runs/lessons.json` with the commits, so Undo takes the whole turn back (`undo`, the owner's only). Shown under the reply
+  (`lesson` on the message, `lessonLine`) and on the agent's page ("What it learned"); new until the owner opens that page
+  (`seen`, a POST of the page's), counted per agent in /api/state (`lessons` on a workspace's entry) on the Agents tab of
+  Preferences and each specialist's row (`lessonCount`). Main proposes a principle instead: a `principle` action
+  (actions.py: the rule, `replace:` the line it changes, `source:` where the owner said it), added to doctrine.md on the owner's click.
 - `swim/hire.py`: hiring a specialist. A first thread, "Set up <name>", on the model picked when hiring (then back to
   the workspace's): it reads its brief, sets its own series on the calendar (`agent` on the event, removed with it), proposes its
   habits, and the reply carries a setup card (`setup`). Also each specialist's `scratchpad.md` (its observations) and
@@ -874,7 +892,10 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   `permissions.owner_says`; the owner's alone, `commands.given`; a confirm card's Go ahead does the same), `!!plan`/`!!backlog`, `!!note`, `!!people`,
   `!!principles`, `!!agent`, `!!local` (alias mac): the thread's heavy work, evaluations, builds and test suites, runs on the workspace's build machine from then on, `local` on the thread until `!!server`, told each turn by `buildhost.prompt`; off with why where no build machine is set), one entry of `COMMANDS` each. Most add an instruction to what the agent reads; `!!fast`
   turns on Claude Code's fast mode for the turn; `!!later` holds the thread until the five-hour window is underpaced
-  by half, checked every 30 minutes. `web/commands.js` completes them as they are typed.
+  by half, checked every 30 minutes. The same check wakes a specialist whose `agent.md` header has an `idle:` line (its
+  standing instruction, `commands.idle`, `wake_idle`): 2 h or less left of the five-hour window, at most a quarter of the share
+  gone used, the week not ahead of pace; once per window, in the thread it was woken in last, else its newest top-level
+  one, else a new one (`$SWIM_HOME/idle.json`). `web/commands.js` completes them as they are typed.
 - `swim/voice.py`: voice, talking with a thread out loud (`docs/VOICE.md`). Gemini Live is the ears and the mouth: the page
   opens the session over a WebSocket (`web/voice.js`) with a short-lived token the server mints (standard library HTTPS,
   `GEMINI_API_KEY` from the keys), its setup locked; the thread's agent is the brain. To the owner it is one assistant: the voice answers

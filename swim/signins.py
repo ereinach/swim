@@ -24,6 +24,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import store
@@ -108,14 +109,18 @@ def _public(d: dict) -> dict:
             "rev": d.get("rev", 0), "wants": d.get("wants", ""), "held": bool(d.get("cookies") or d.get("origins"))}
 
 
-def listing(wid: str) -> list[dict]:
+def listing(wid: str, folder=None) -> list[dict]:
     """The sites a workspace shares, without their sign-ins: since when, last in step when and from where (`by`),
-    whether the server holds a sign-in yet (`held`) and whether it was asked to sign in again (`wants`)."""
-    folder = _dir(wid)
+    whether the server holds a sign-in yet (`held`) and whether it was asked to sign in again (`wants`). `folder`,
+    its _dir() when the caller has it (plan)."""
+    folder = folder or _dir(wid)
     if not folder.is_dir():
         return []
-    out = [store.read_json(p) for p in sorted(folder.glob("*.json"))]
-    return [_public(d) for d in out if d and d.get("site")]
+
+    def make() -> list[dict]:
+        out = [store.read_json(p) for p in sorted(folder.glob("*.json"))]
+        return [_public(d) for d in out if d and d.get("site")]
+    return store.kept_folder(folder, make)  # the desktop app asks every minute: the sign-ins are read once they change
 
 
 def share(wid: str, url: str) -> dict:
@@ -154,8 +159,11 @@ def stop(wid: str, of: str) -> bool:
 def plan() -> dict:
     """What the desktop app keeps in step: per workspace, each shared site with its `rev` and who changed it last."""
     out = {}
-    for ws in store.workspaces():
-        sites = {d["site"]: {"rev": d["rev"], "by": d["by"]} for d in listing(ws["id"])}
+    every = store.workspaces()
+    paths = {w["id"]: w["path"] for w in every}
+    for ws in every:  # _dir() of each, from the list: asking the store for each is most of the time (every minute)
+        home = ws.get("under") if ws.get("under") in paths else ws["id"]
+        sites = {d["site"]: {"rev": d["rev"], "by": d["by"]} for d in listing(ws["id"], Path(paths[home]) / ".swim" / "runs" / "browser")}
         if sites:
             out[ws["id"]] = sites
     return out

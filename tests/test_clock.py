@@ -139,6 +139,19 @@ def test_an_agents_event_with_no_alert_still_fires_at_its_start(home, monkeypatc
     assert clock.tick(at("2026-11-14T19:05")) == 0  # the owner's own event with no alert stays quiet
 
 
+def test_alerts_are_kept_until_the_pulse_names_a_workspace(home, monkeypatch):
+    """Every page asks every 15 seconds: the ledgers and events are read again only once a workspace's file was written."""
+    e = records.create("zero", "event", {"title": "Call Paul", "start": "2026-11-14T10:00", "alert": 15})
+    clock.tick(at("2026-11-14T09:45"))
+    assert [a["id"] for a in clock.alerts()] == [e["id"]]
+    read = []
+    ledger = clock._ledger
+    monkeypatch.setattr(clock, "_ledger", lambda wid: read.append(wid) or ledger(wid))
+    assert [a["id"] for a in clock.alerts()] == [e["id"]] and read == []  # nothing announced: kept
+    clock.answer("zero", e["id"], "seen")  # the ledger written: the pulse names Zero
+    assert clock.alerts() == [] and read
+
+
 def test_a_series_that_cannot_fire_stops_no_other(home, monkeypatch):
     """A specialist removed by hand leaves its series behind: it fails alone, and the workspace's other events still run."""
     monkeypatch.setattr(agent, "start", lambda wid, tid, port: None)

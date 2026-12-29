@@ -17,11 +17,15 @@ const OUTLOOK_ICON = brandIcon('M7.88 12.04q0 .45-.11.87-.1.41-.33.74-.22.33-.58
 const LINKEDIN_MARK = brandIcon('M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z');
 /* WhatsApp's: a speech bubble with a tail, drawn here. */
 const WHATSAPP_MARK = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.6a6.4 6.4 0 0 0-5.5 9.7L1.6 14.4l3.2-.9A6.4 6.4 0 1 0 8 1.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.8 5.2c.3-.3.7-.3.9 0l.6 1.1c.1.3 0 .5-.2.7l-.3.3c.4.9 1.1 1.6 2 2l.3-.3c.2-.2.5-.3.7-.2l1.1.6c.3.2.3.6 0 .9-.6.6-1.5.7-2.3.3A6 6 0 0 1 5.5 7.5c-.4-.8-.3-1.7.3-2.3z" fill="currentColor"/></svg>';
-const mailIcon = (c) => c.app === 'linkedin' ? LINKEDIN_MARK : c.app === 'whatsapp' ? WHATSAPP_MARK : c.app === 'outlook' ? OUTLOOK_ICON : GMAIL_ICON;
+const X_MARK = brandIcon('M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z');
+/* Instagram's: a rounded square, a lens and a dot, drawn here. */
+const INSTAGRAM_MARK = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="12" height="12" rx="3.5"/><circle cx="8" cy="8" r="2.8"/><circle cx="11.6" cy="4.4" r=".6" fill="currentColor" stroke="none"/></svg>';
+const SESSION_MARKS = { linkedin: LINKEDIN_MARK, whatsapp: WHATSAPP_MARK, x: X_MARK, instagram: INSTAGRAM_MARK };
+const mailIcon = (c) => SESSION_MARKS[c.app] || (c.app === 'outlook' ? OUTLOOK_ICON : GMAIL_ICON);
 const MAIL_WHY = { contact: 'In your contacts', reply: 'Replies to you', 'placed:you': 'Placed here by you', 'placed:step': 'Placed here by the sort', rest: 'Not taken by another workspace' };
 const mailWhy = (w) => MAIL_WHY[w] || (String(w).startsWith('filter:') ? 'Let in by a filter' : '');
 const mailWho = (p) => p.name ? `${esc(p.name)} <span class="mu">&lt;${esc(p.address)}&gt;</span>` : esc(p.address);
-const mailService = (m) => ({ outlook: 'Outlook', linkedin: 'LinkedIn', whatsapp: 'WhatsApp' })[m.app] || 'Gmail';
+const mailService = (m) => ({ outlook: 'Outlook', linkedin: 'LinkedIn', whatsapp: 'WhatsApp', x: 'X', instagram: 'Instagram' })[m.app] || 'Gmail';
 
 const FUNNEL_ICON = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></svg>';
 
@@ -419,7 +423,7 @@ function mailReplyWire(c) {
   }
 }
 
-/* A reply in a LinkedIn or WhatsApp conversation: a draft first (the owner's, or one an agent wrote), kept as it is typed;
+/* A reply in a LinkedIn, X, Instagram or WhatsApp conversation: a draft first (the owner's, or one an agent wrote), kept as it is typed;
    Send asks to confirm, then the desktop app sends it at once (or at its next look), through the sign-in it was read
    with. WhatsApp's is opened in the Mac's app with the text typed in: the owner presses Enter there. */
 function mailDraftBar(c, last) {
