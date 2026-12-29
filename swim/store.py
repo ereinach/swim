@@ -501,6 +501,7 @@ def add_workspace(folder: str | Path, name: str | None = None, wid: str | None =
         cfg["workspaces"].append({"id": wid, "path": str(root)})
         write_json(_config_path(), cfg)
         commit(wid, "Create workspace")
+        commit(wid, "Create workspace: principles", VERSIONED)
         return workspace(wid)
 
 
@@ -582,21 +583,34 @@ def _exclude_from_host(root: Path) -> None:
         exclude.write_text(text + ("" if text.endswith("\n") or not text else "\n") + ".swim/\n", encoding="utf-8")
 
 
-def _git(sd: Path, *args: str) -> None:
-    subprocess.run(
+def _git(sd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
         ["git", "-c", "user.name=Swim", "-c", "user.email=swim@localhost",
          "-c", "commit.gpgsign=false", *args],
         cwd=sd, capture_output=True, check=False,
     )
 
 
-def commit(wid: str, message: str) -> None:
-    """Auto-commit the workspace state. Never fails the caller."""
+VERSIONED = ("knowledge", "doctrine.md")  # what kbhistory.py keeps a history of: committed apart, each change with who made it
+
+
+def commit(wid: str, message: str, paths: tuple[str, ...] = ()) -> None:
+    """Auto-commit the workspace state. Never fails the caller. The knowledge base and the principles (`VERSIONED`)
+    are left to their own commits: a writer names them in `paths`, and a turn's edits are stamped with its thread
+    when it ends (kbhistory.stamp), so a change there is never swept into a commit about something else."""
     try:
         sd = state_dir(wid)
         with lock:
-            _git(sd, "add", "-A")
-            _git(sd, "commit", "-q", "-m", message)
+            if paths:
+                for p in paths:  # one at a time: a path git knows nothing of fails the whole command
+                    _git(sd, "add", "-A", "--", p)
+                staged = _git(sd, "diff", "--cached", "--name-only", "-z", "--", *paths).stdout.decode("utf-8", "replace")
+                names = [n for n in staged.split("\0") if n]
+                if names:
+                    _git(sd, "commit", "-q", "-m", message, "--", *names)
+            else:
+                _git(sd, "add", "-A", "--", ".", *(f":(exclude){v}" for v in VERSIONED))
+                _git(sd, "commit", "-q", "-m", message)
     except Exception:
         pass
 
@@ -1360,12 +1374,17 @@ def read_knowledge(wid: str, name: str) -> str:
     return (state_dir(wid) / "knowledge" / _md_name(name)).read_text(encoding="utf-8")
 
 
-def write_knowledge(wid: str, name: str, text: str) -> str:
+def _versioned(wid: str, what: str, path: str, thread: str = "") -> None:
+    """One change to the knowledge base or the principles, committed alone, with the thread it was made from."""
+    commit(wid, what + (f"\n\nThread: {thread}" if thread else ""), (path,))
+
+
+def write_knowledge(wid: str, name: str, text: str, thread: str = "") -> str:
     name = _md_name(name)
     p = state_dir(wid) / "knowledge" / name
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text, encoding="utf-8")
-    commit(wid, f"Knowledge: {name}")
+    _versioned(wid, f"Knowledge: {name}", f"knowledge/{name}", thread)
     return name
 
 
@@ -1390,11 +1409,11 @@ def add_knowledge_file(wid: str, folder: str, name: str, data: bytes) -> str:
             n += 1
         (kb / rel).parent.mkdir(parents=True, exist_ok=True)
         (kb / rel).write_bytes(data)
-    commit(wid, f"Knowledge: add {rel}")
+    _versioned(wid, f"Knowledge: add {rel}", f"knowledge/{rel}")
     return rel
 
 
-def delete_knowledge(wid: str, name: str) -> None:
+def delete_knowledge(wid: str, name: str, thread: str = "") -> None:
     kb = state_dir(wid) / "knowledge"
     name = _kb_name(name)
     p = kb / (name if Path(name).suffix else name + ".md")
@@ -1403,7 +1422,7 @@ def delete_knowledge(wid: str, name: str) -> None:
         if d == kb or any(d.iterdir()):
             break
         d.rmdir()
-    commit(wid, f"Knowledge: remove {name}")
+    _versioned(wid, f"Knowledge: remove {name}", str(p.relative_to(kb.parent)), thread)
 
 
 # Folders skipped when a workspace folder is not a git repo (a repo's own .gitignore decides there).
@@ -1464,6 +1483,6 @@ def read_doctrine(wid: str) -> str:
     return p.read_text(encoding="utf-8") if p.exists() else ""
 
 
-def write_doctrine(wid: str, text: str) -> None:
+def write_doctrine(wid: str, text: str, thread: str = "") -> None:
     (state_dir(wid) / "doctrine.md").write_text(text, encoding="utf-8")
-    commit(wid, "Principles updated")
+    _versioned(wid, "Principles updated", "doctrine.md", thread)

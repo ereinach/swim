@@ -59,7 +59,9 @@ async function knowledge() {
     return frame(`<div class="head" style="padding-bottom:8px"><h1>Knowledge</h1></div>
       <div class="note">What is known about this project. The knowledge base is the agent's: it reads it, and keeps its research there in folders by subject. Drop documents anywhere on this page to add them, or on a folder to put them in it. The files of the workspace folder can be read and edited here too.</div>
       <div class="note">Your bookmarks are in <code>bookmarks/</code>: the bookmark icon on a projector tab (on hover) saves what the tab shows there, as a pointer to its address or file. Pick one to open it.</div>
-      <div class="mu kpick">Pick a file on the left.</div>`);
+      <div class="mu kpick">Pick a file on the left.</div>
+      <div><button id="khistall" title="Every change to the knowledge base: who made it, what it changed, and Undo">History of changes</button></div>`);
+    if ($('#khistall')) $('#khistall').onclick = () => kbHistory(wid, 'knowledge', 'Knowledge base', () => knowledge());
   }
   /* A knowledge base file (`clients/acme.md`) or, with a leading slash, a file of the workspace
      folder (`/docs/VISION.md`), saved straight into the folder. Text opens rendered; Edit edits it. */
@@ -78,7 +80,7 @@ async function knowledge() {
   const show = (editing) => {
     const acts = editing
       ? `${isNew ? '' : '<button id="cancel" data-layer="ctrl" data-key="c">Cancel</button>'}<button class="pill" id="save" data-layer="ctrl" data-key="s">Save</button>`
-      : `${mark ? '<button class="pill" id="kopen" title="Open this page in the projector">Open</button>' : ''}<button id="ask" data-layer="ctrl" data-key="h">Edit in a thread</button>${inFolder ? '' : '<button class="adv hard" id="del">Delete</button>'}${isText ? '<button class="pill" id="edit" data-layer="ctrl" data-key="e">Edit</button>' : `<a class="pill" href="${raw}" target="_blank" rel="noopener">Open</a>`}`;
+      : `${mark ? '<button class="pill" id="kopen" title="Open this page in the projector">Open</button>' : ''}<button id="ask" data-layer="ctrl" data-key="h">Edit in a thread</button>${inFolder ? '' : '<button id="khist" title="Who changed this file, what changed, and Undo">History</button>'}${inFolder ? '' : '<button class="adv hard" id="del">Delete</button>'}${isText ? '<button class="pill" id="edit" data-layer="ctrl" data-key="e">Edit</button>' : `<a class="pill" href="${raw}" target="_blank" rel="noopener">Open</a>`}`;
     /* Markdown is drawn here; any other file as the projector draws its kind (SHOWS, projector.js): a page, a PDF,
        a table, a spreadsheet, a Word document, an image, a sound… */
     const viewer = !editing && !(ext === '.md' || inFolder) && SHOWS.find((k) => k.test({ name: shown, title: shown }));
@@ -116,6 +118,7 @@ async function knowledge() {
     }
     if (isText) $('#edit').onclick = () => show(true);
     if (mark) $('#kopen').onclick = () => markOpen(mark);
+    if ($('#khist')) $('#khist').onclick = () => kbHistory(wid, `knowledge/${name}`, shown, () => knowledge());   /* kbhistory.js */
     $('#ask').onclick = () => {
       S.draft = inFolder ? `Edit \`${shown}\` in the workspace folder: ` : `About the knowledge file \`${shown}\`: `;
       go(`${base()}/new`);
@@ -209,7 +212,7 @@ function dropInto(page, wid, open) {
 /* Principles: what this workspace stands for, given to its agents at the start of every turn. A tab of Preferences
    (prefs.js). The file is still .swim/doctrine.md, and the route /doctrine, so that workspaces made before the rename keep working. */
 const principles = () => go(`${base()}/admin/principles`);   /* its old address */
-const principlesTab = () => `<section class="stack"><div class="head" style="padding-bottom:0"><h2>Principles</h2><button class="pill" id="psave" data-layer="ctrl" data-key="s">Save</button></div>
+const principlesTab = () => `<section class="stack"><div class="head" style="padding-bottom:0"><h2>Principles</h2><div class="inline"><button id="phist" title="Who changed the principles, what changed, and Undo">History</button><button class="pill" id="psave" data-layer="ctrl" data-key="s">Save</button></div></div>
     <div class="note">The principles of this workspace: its rules and what it stands for. They are given to the agent at the start of every turn, in every thread, and a new habit is checked against them.</div>
     <textarea class="field" id="ptext" aria-label="Principles" style="min-height:50vh"></textarea></section>`;
 async function principlesBind(w) {
@@ -218,4 +221,5 @@ async function principlesBind(w) {
   $('#ptext').value = text;
   $('#psave').onclick = () => guard(async () => { await api(`/ws/${w.id}/doctrine`, 'PUT', { text: $('#ptext').value }); $('#psave').textContent = 'Saved'; });
   $('#ptext').oninput = () => { $('#psave').textContent = 'Save'; };
+  $('#phist').onclick = () => kbHistory(w.id, 'principles', 'Principles', () => principlesBind(w));   /* kbhistory.js */
 }

@@ -4,5 +4,7 @@ from . import access, bookmarks, buildhost, cookiesync, agents, connect, approva
 ROUTERS = [m.router for m in (workspaces, threads, knowledge, bookmarks, approvals, terminals, people, mail, mailbatch, mailrules, records, signin, agents, calls, sessions, health, guardian, pulse, access, cookiesync, sources, compose, cards, voice, mobile, books, pilot, briefing, files, quick, calendar, day, signins, google, connect, buildhost, reports, contribute, links, solicit, h2h, explorer, codes, leftover)]
 from . import mailwrite  # the writer: its own routes, under /writer/
 ROUTERS.append(mailwrite.router)
+from . import kbhistory  # the history of the knowledge base and the principles
+ROUTERS.append(kbhistory.router)
 from . import mailfolders  # Sent and Drafts beside the Inbox's panels
 ROUTERS.append(mailfolders.router)

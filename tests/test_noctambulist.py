@@ -87,3 +87,71 @@ def test_the_owner_keeps_a_thread_and_an_agent_cannot(home):
     agent_h = {**h, "X-Swim-Agent": permissions.badge("shop", t["id"])}
     assert c.post(f"/api/ws/shop/threads/{t['id']}/keep", headers=agent_h).status_code == 403
     assert c.post(f"/api/ws/shop/threads/{t['id']}/keep", headers=h).json()["archives_in"] is None
+
+
+def _talk(title, *said):
+    """A thread where the owner and the agent spoke in turn, the owner first."""
+    t = store.create_thread("shop", title)
+    for n, text in enumerate(said):
+        store.add_message("shop", t["id"], "You" if n % 2 else "Main", "user" if n % 2 else "agent", text)
+    return t["id"]
+
+
+def test_friction_is_gathered_across_threads_and_told_to_the_night(home, monkeypatch):
+    from swim import friction, permissions
+    started = []
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: started.append(tid))
+    a = _talk("The prices page", "Here it is.", "No, I said never use tables for prices.")
+    b = _talk("The cart", "Done.", "Thanks, lovely.")
+    friction.note("shop", b, "check", "uv run pytest: 2 failed", 2)
+    got = permissions.request("shop", b, "Bash", {"command": "git push"})
+    permissions.answer("shop", b, got["id"], "deny")
+    found = friction.gather("shop", "")
+    assert [i["thread"] for i in found["kinds"]["corrected"]] == [a]  # "Thanks, lovely" corrects nothing
+    assert found["kinds"]["refused"][0]["what"].startswith("Bash: git push") and found["threads"] == 2
+    text = "\n".join(friction.brief("shop", found))
+    assert f"swim:thread/shop/{a}#3" in text and f"swim:thread/shop/{b}#2" in text and "- lesson:" in text and "**new**" in text
+    assert "- principle:" not in "\n".join(friction.brief("shop", found, principles=False))
+    tid = noctambulist.check("shop", 0)  # the night's message carries it
+    assert started == [tid] and "## Friction" in store.get_thread("shop", tid)["messages"][0]["text"]
+    later = datetime.now().astimezone() + timedelta(hours=1)
+    assert friction.gather("shop", noctambulist._state("shop")["friction"], later, skip=tid) is None  # nothing new since
+
+
+def test_friction_in_one_thread_only_is_nothing_to_compare(home):
+    from swim import friction
+    a = _talk("The prices page", "Here it is.", "No, not what I asked.")
+    friction.note("shop", a, "stalled", "Three turns with no step ticked", 2)
+    assert friction.gather("shop", "") is None
+
+
+def test_a_lesson_action_adds_a_line_to_a_cheatsheet_or_a_skill_and_is_undone(home):
+    from swim import actions, agents, lessons
+    agents.create("shop", "Writer", "Writes the pages")
+    tid = store.create_thread("shop", "Noctambulist")["id"]
+    store.add_message("shop", tid, "Main", "agent", "Two patterns.", extra={"actions": [
+        {"kind": "lesson", "title": "Prices are never in a table", "agent": "writer", "note": "seen 3 times in 2 threads"},
+        {"kind": "lesson", "title": "No agent named", "agent": "nobody"}]})
+    t = actions.apply("shop", tid, 2)
+    done, refused = t["messages"][1]["actions"]
+    assert done["done"] == "lesson" and "no agent" in refused["error"]
+    assert "- Prices are never in a table" in agents.view("shop", "writer")["cheatsheet"]
+    mine = lessons.of("shop", "writer")
+    assert mine[0]["what"] == "Prices are never in a table" and mine[0]["new"]
+    lessons.undo("shop", "writer", mine[0]["id"])
+    assert "Prices" not in agents.view("shop", "writer")["cheatsheet"]
+    with pytest.raises(ValueError):  # said twice
+        agents.teach("shop", "Prices are never in a table", "writer")
+        agents.teach("shop", "Prices are never in a table", "writer")
+
+
+def test_a_lesson_for_a_skill_goes_under_its_lessons(home):
+    from swim import agents
+    agents.put_skill("shop", "", "pricing.md", b"---\nname: pricing\ndescription: Price pages\n---\n\n# Pricing\n\nUse the grid.\n")
+    path = store.state_dir("shop") / "skills" / "pricing" / "SKILL.md"
+    assert agents.teach("shop", "Round to the cent", sid="pricing") == (["library: skills/pricing/SKILL.md"], [])  # no agent has it: no Undo
+    path.write_text(path.read_text() + "\n## Later\n\nMore.\n")
+    agents.teach("shop", "Say the currency", sid="pricing")
+    assert path.read_text().endswith("## Lessons\n\n- Round to the cent\n- Say the currency\n\n## Later\n\nMore.\n")
+    with pytest.raises(KeyError):
+        agents.teach("shop", "A line", sid="nothing")

@@ -1,0 +1,15 @@
+/* The history of the knowledge base and the principles (kbhistory.js). */
+#kbhmodal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#kbhmodal .mailsheet { gap: 14px; }
+.kbhtop { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.kbhlist { display: flex; flex-direction: column; gap: 10px; }
+.kbhrow { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.kbhline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.kbhline > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.kbherr { color: var(--adv); }
+.kbhdiff { margin: 0; padding: 10px 12px; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--tint); border-radius: 8px; }
+.kbhdiff .add { color: var(--ok, #2a8a4a); }
+.kbhdiff .del { color: var(--adv); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--adv) 40%, transparent); }
+.kbhdiff .at { color: var(--mu); }

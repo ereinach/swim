@@ -214,6 +214,12 @@ def _commit(wid: str, p: Path) -> None:
     stays its own), and noted on the thread for its agent's next turn. Never fails the save."""
     at = _thread_of(wid, p)
     if not at:
+        try:  # a file of the knowledge base, or the principles: kept in their history as the owner's (kbhistory.py)
+            rel = p.resolve().relative_to(store.state_dir(wid).resolve()).as_posix()
+            if rel == "doctrine.md" or rel.startswith("knowledge/"):
+                store.commit(wid, f"The owner edited {rel.removeprefix('knowledge/')}", (rel,))
+        except Exception:
+            pass
         return
     tid, wt = at
     rel = str(p.relative_to(wt))

@@ -17,6 +17,10 @@ the owner reads them and clicks. Each kind is one entry of `KINDS`; adding a kin
     principle   a rule every agent of the         title is the rule, as it will read; replace (the line of the
                 workspace follows (doctrine.md)  principles it changes, as written there), source (a pointer to
                                                  where the owner said it, kept after the rule)
+    lesson      a line a specialist or a skill   title is the line, as it will read; agent (a specialist's id:
+                keeps (agents.teach)             a line of its cheatsheet) or skill (a library skill's id: a
+                                                 line under its "Lessons"). Kept as a lesson (lessons.py), so
+                                                 the agent's page undoes it
 
 Agents no longer propose `knowledge`: what a call or a message brings is pointed to from the index, by the agent
 itself, with no click (sources.py). The kind stays so that replies written before still apply.
@@ -33,7 +37,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from . import people, records, store
+from . import agents, lessons, people, records, store
 
 
 class Refused(ValueError):
@@ -140,7 +144,7 @@ def _knowledge(wid: str, tid: str, a: dict) -> dict:
         new = (old.rstrip() + "\n\n" if old.strip() else "") + a["add"].strip() + "\n"
     else:
         raise Refused("a knowledge action says what to add, or what to replace and with what")
-    return {"done": "knowledge", "id": store.write_knowledge(wid, name, new)}
+    return {"done": "knowledge", "id": store.write_knowledge(wid, name, new, thread=tid)}
 
 
 def _person(wid: str, tid: str, a: dict) -> dict:
@@ -180,11 +184,26 @@ def _principle(wid: str, tid: str, a: dict) -> dict:
         raise Refused("the principles already say it")
     else:
         new = old.rstrip() + "\n" + line + "\n"
-    store.write_doctrine(wid, new)
+    store.write_doctrine(wid, new, thread=tid)
     return {"done": "principle", "id": ""}
 
 
-KINDS = {"principle": _principle, "task": _task, "change": _change, "event": _event, "knowledge": _knowledge, "person": _person}
+def _lesson(wid: str, tid: str, a: dict) -> dict:
+    """A line for a specialist's cheatsheet or a skill: what repeated across threads (friction.py), read the next time."""
+    line = " ".join(a["title"].split()).strip().lstrip("-* ").strip()
+    aid, sid = a.get("agent", "").strip().strip("`"), a.get("skill", "").strip().strip("`")
+    if not line or not (aid or sid):
+        raise Refused("a lesson says the line, and the agent or the skill it is for")
+    try:
+        files, commits = agents.teach(wid, line, aid, sid)
+    except (KeyError, ValueError) as exc:
+        raise Refused(f"there is no {'skill' if sid else 'agent'} {exc.args[0]!r} here" if isinstance(exc, KeyError) else str(exc)) from None
+    if aid and commits:
+        lessons.add(wid, aid, line, files, commits, tid)
+    return {"done": "lesson", "id": sid or aid}
+
+
+KINDS = {"principle": _principle, "lesson": _lesson, "task": _task, "change": _change, "event": _event, "knowledge": _knowledge, "person": _person}
 
 
 def apply(wid: str, tid: str, message: int, item: int | None = None, kind: str | None = None) -> dict:

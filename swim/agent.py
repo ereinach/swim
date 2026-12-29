@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, shellkeys, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, leftover, lessons, legacy, onward, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
+from . import agents, auth, shellkeys, backlog, budget, blocks, bookmarks, books, buildhost, kbhistory, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, friction, guardian, h2h, habits, hire, history, leftover, lessons, legacy, onward, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -1314,6 +1314,7 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     """The turn is over: its reply becomes a message. `model` wrote it; `at` is the session's last entry.
     `why` says what the owner is needed for when the turn itself knows (blocks.WHY): "error" or "lock"."""
     before = store.get_thread(wid, tid)
+    kbhistory.stamp(wid, tid)  # what the turn changed in the knowledge base and the principles, kept as this thread's
     try:
         from . import pilot
         pilot.release(wid, tid)  # the browser is free for the workspace's other threads
@@ -1468,6 +1469,11 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     waits = any(k not in ("checks", "later", "habits") for k in asks)
     said = store.add_message(wid, tid, name, "agent", body or achieved or ("A few questions." if asks.get("questions") else "A decision to make." if waits else "A habit to review." if asks.get("habits") else "Projected." if shown else "Launch buttons updated." if buttons and tasks is None else "Plan updated."),
                              extra=extra)
+    at_reply = said["messages"][-1]["id"]  # what rubbed in this turn, for Noctambulist to learn from (friction.py)
+    if any(not c.get("ok") for c in asks.get("checks") or []):
+        friction.note(wid, tid, "check", "; ".join(f"{c['name']}: {c.get('detail', '')}" for c in asks["checks"] if not c.get("ok")), at_reply)
+    if on.get("stalled"):
+        friction.note(wid, tid, "stalled", on["stalled"], at_reply)
     if extra.get("lesson"):
         try:
             lessons.placed(wid, extra["lesson"]["id"], said["messages"][-1]["id"])
@@ -1620,7 +1626,10 @@ def _failed(wid: str, tid: str, text: str, passing: bool, **finish) -> dict:
         t["failed"] = {"tries": tries, "auto": auto, "stopped": bool(run.get("stopped")),
                        "next": time.time() + RETRY_WAIT * 3 ** (tries - 1) if auto else None}
         store.save_thread(t)
-    return _finish(wid, tid, text, needs_you=not auto, why="error", **finish)
+    said = _finish(wid, tid, text, needs_you=not auto, why="error", **finish)
+    if not passing and not run.get("stopped"):  # one that will not pass by itself: a rub (friction.py)
+        friction.note(wid, tid, "error", text, said["messages"][-1]["id"])
+    return said
 
 
 def retry(wid: str, tid: str, port: int) -> dict:

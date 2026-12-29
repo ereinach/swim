@@ -20,6 +20,11 @@ Each night at HOUR (after Tidy), or as soon as the computer is awake after it, e
      and lists each change in its reply;
    - People, where the workspace reaches them: the people the new sources are about, their interactions logged, the
      ones missing proposed; in Zero, which keeps People, the pairs that may be one person (`people.duplicates`), told once.
+   - friction (friction.py): where the agents' work rubbed in the last days (tools the owner refused, checks that failed,
+     turns that stalled or ended on an error, the owner's corrections), every thread's side by side. The agent looks
+     for what repeats across threads, which no thread's own agent can see, and proposes where the lesson goes (a
+     principle, a line of a specialist's cheatsheet or of a skill), each with its count and its passages, as actions
+     the owner applies with a click.
    A night with nothing new costs nothing.
 
 A workspace's first pass also converts what was written before pointers: each note that repeats a source becomes a
@@ -39,7 +44,7 @@ import sys
 import threading
 from datetime import datetime, timedelta
 
-from . import agent, links, people, permissions, sources, store, tidy
+from . import agent, friction, links, people, permissions, sources, store, tidy
 
 HOUR = 5  # after Tidy, at 4:00
 AFTER = 7  # days a resolved thread rests before it is archived
@@ -150,8 +155,10 @@ def _pair(d: dict) -> str:
 
 
 def brief(wid: str, new: dict, broken: list, first: bool, day: str, archived: list | None = None,
-          unmerged: list | None = None, backlog: bool = False, dups: list | None = None, index: bool = True) -> str:
-    """The night's message to the workspace's Main. `index` False: its Knowledge is switched off, no Index section."""
+          unmerged: list | None = None, backlog: bool = False, dups: list | None = None, index: bool = True,
+          rubs: dict | None = None) -> str:
+    """The night's message to the workspace's Main. `index` False: its Knowledge is switched off, no Index section.
+    `rubs`: the friction gathered (friction.gather), when there is some to learn from."""
     lines = [f"Noctambulist: the night of {day}", "",
              "Swim's nightly pass, where you tidy what this workspace knows. Leave this thread's own messages out."]
     if archived or unmerged:
@@ -207,6 +214,8 @@ def brief(wid: str, new: dict, broken: list, first: bool, day: str, archived: li
         if dups:
             lines += ["These may be one person (the owner merges them in People; say each pair in your reply, with why you think so or not):"]
             lines += [f"- {d['a']['name']} (`{d['a']['id']}`) and {d['b']['name']} (`{d['b']['id']}`): {d['why']}" for d in dups]
+    if rubs:
+        lines += friction.brief(wid, rubs, principles=store.part_on(wid, "principles"), specialists=store.part_on(wid, "agents"))
     lines += ["", "Reply in a few lines, by section: what you archived, indexed, changed in the backlog and in People, what you fixed, "
               "and what you could not. What the owner should look at (a task that looks done, two that are one, a task you may "
               "not change because it is theirs, one whose thread is archived) never comes as prose asking them to go and do it: "
@@ -239,13 +248,15 @@ def check(wid: str, port: int, now: datetime | None = None) -> str | None:
     else:  # Knowledge switched off: nothing is indexed, and what comes in meanwhile waits for it to be on again
         new, broken, first = {"threads": [], "more": 0, "docs": [], "uploads": []}, [], False
         stamp = st.get("last", "")
-    keep_told = {"told": sorted(told & {x["id"] for x in left} | {x["id"] for x in unmerged}),
+    rubs = friction.gather(wid, st.get("friction", ""), now, skip=tid)
+    seen = now.isoformat(timespec="seconds")  # friction has its own mark: `last` stands still while Knowledge is off
+    keep_told = {"friction": seen, "told": sorted(told & {x["id"] for x in left} | {x["id"] for x in unmerged}),
                  "pairs": sorted(set(st.get("pairs") or []) | {_pair(d) for d in dups})}
-    if not (new["threads"] or new["docs"] or new["uploads"] or broken or first or archived or unmerged or dups):
+    if not (new["threads"] or new["docs"] or new["uploads"] or broken or first or archived or unmerged or dups or rubs):
         store.write_json(_path(wid), {**st, "last": stamp, **keep_told})
         return None
     text = brief(wid, new, broken, first, now.date().isoformat(), archived, unmerged, backlog_on(wid), dups,
-                 index=store.part_on(wid, "knowledge"))
+                 index=store.part_on(wid, "knowledge"), rubs=rubs)
     if t:
         store.add_message(wid, tid, "Swim", "user", text, pending=True)
         if t["title"] in ("Index", "Dream", "Noctiluca"):  # its names before

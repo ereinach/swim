@@ -1052,6 +1052,52 @@ def learned(wid: str, aid: str, since: dict, title: str = "", why: str = "") -> 
     return files, commits
 
 
+LESSONS = "## Lessons"  # where a skill keeps the lines the owner accepted
+
+
+def teach(wid: str, line: str, aid: str = "", sid: str = "") -> tuple[list[str], list[dict]]:
+    """A line the owner accepted (the `lesson` action, actions.py), written where it is read the next time and
+    committed: under "Lessons" in the library skill `sid`, else at the end of the cheatsheet of the specialist `aid`
+    (what it knows about this project, when it keeps that apart). Returns the file and the commit as `learned` does,
+    for Undo. KeyError: no such agent or skill here; ValueError: it says so already."""
+    a = get(wid, aid) if aid else None
+    if sid:
+        own = [x for x in mine(wid, a)] if a else []
+        s = next((x for x in [*own, *reach(wid)] if x["id"] == sid), None)
+        if s is None:
+            raise KeyError(sid)
+        path = Path(s["path"])
+        sd, rel, which, label = path.parent.parent.parent, f"skills/{sid}", f"skill:{sid}", f"library: skills/{sid}/SKILL.md"
+        undoable = any(x["id"] == sid for x in own)  # Undo goes through an agent that has the skill (`_places`)
+    else:
+        over = overlay(wid, a)
+        path = (over or a["dir"]) / "cheatsheet.md"
+        sd, rel = (store.state_dir(wid) if over else a["dir"].parent.parent), f"agents/{aid}"
+        which, label, undoable = ("here", "this project: cheatsheet.md", True) if over else ("own", "cheatsheet.md", True)
+    old = _text(path)
+    if line in old:
+        raise ValueError("it says so already")
+    lines = old.rstrip().splitlines()
+    if sid:
+        at = next((i for i, l in enumerate(lines) if l.strip() == LESSONS), None)
+        if at is None:
+            lines += ["", LESSONS, "", f"- {line}"]
+        else:  # at the end of that section: before the next heading, after its last line
+            end = next((j for j in range(at + 1, len(lines)) if lines[j].startswith("#")), len(lines))
+            while end > at + 1 and not lines[end - 1].strip():
+                end -= 1
+            lines[end:end] = ([""] if end == at + 1 else []) + [f"- {line}"]
+    else:
+        lines.append(f"- {line}")
+    with store.lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines).lstrip("\n") + "\n", encoding="utf-8")
+        _g(sd, "add", "-A", "--", rel)
+        _g(sd, "commit", "-q", "-m", f"Lesson accepted: {line}"[:120], "--", rel)
+        sha = _g(sd, "rev-parse", "HEAD").stdout.strip()
+    return [label], [{"where": which, "id": sha}] if sha and undoable else []
+
+
 def history(wid: str, aid: str, limit: int = 30) -> list[dict]:
     """The changes made to an agent's folders, newest first, each with the files it touched."""
     out = []

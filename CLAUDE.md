@@ -645,6 +645,25 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   backlog brought up to date where the Backlog panel is on (done, merged, grouped, blockers; never deleted); People checked where
   the workspace reaches them, with the pairs that may be one person in Zero. Nothing new, no turn. A workspace's first pass
   converts the notes written before pointers (in Zero, People's too). Was the nightly index, then Noctiluca: its state and thread carry over.
+- `swim/friction.py`: friction, where the agents' work rubbed, for Noctambulist to learn from across threads (no thread's
+  agent sees the others). Noted as it happens, with no model (`note`, into `runs/friction.json`, `KEEP` days, a pointer and a
+  few words each): a tool the owner refused (`permissions.answer`), a failed check or a stall (`agent._finish`), an error
+  that does not pass (`agent._failed`); the owner's messages that read as a correction are found at night (`corrections`,
+  `CORRECTION`, candidates only). `gather` gives the last `WINDOW` days, what is new since the last pass marked (`friction`
+  in Noctambulist's state); nothing new, or one thread only: nothing. Its section of the night's message (`brief`) asks
+  for what repeats in two threads or more, proposed as actions with a count and passages: a `principle`, a task for a
+  defect, or a `lesson` (actions.py: a line of a specialist's cheatsheet, `agent:`, or under a skill's "Lessons", `skill:`;
+  `agents.teach` writes and commits it, kept as a lesson so the agent's page undoes it). Standard library only.
+- `swim/kbhistory.py`, `routes/kbhistory.py`, `web/kbhistory.js`: the history of the knowledge base and the principles. A
+  workspace's `.swim/` is its own git repository, so their changes were always kept, but swept into the next commit about
+  anything. Now `store.commit` leaves them out of its sweep (`store.VERSIONED`): a write through Swim commits its file alone
+  (`store._versioned`, with the thread an agent's call came from or an action card was in; the owner's editor save,
+  `files._commit`), and what a turn edited in place is committed when it ends with a `Thread:` trailer (`stamp`, first thing
+  in `agent._finish`; two turns ending close together: the first takes what both edited so far). `history` (one file, the
+  principles, or all of `knowledge`), `change` (a diff), `undo` (that path only, as `agents.undo`; a removed file comes
+  back): `GET …/kb-history?of=&sha=`, `POST …/kb-history/undo` (the owner's only). The History button on a knowledge
+  file, on Knowledge's first page and on the Principles tab opens it (`kbHistory`). Never published: `.swim/` is not in
+  the code's git, and `private/publish.py` refuses a release that holds a path under it (`STATE`). Standard library only.
 - `swim/steps.py`: steps, where a model has to return typed data. A step is a DSPy signature, and its
   model call is one Claude Code run with every tool off. History is the first to use it. Imports DSPy only when a step runs.
 - `docs/ROUTINES.md`, `docs/CALENDAR.md`: thinking, the calendar's first steps built. Routines are Swim's system automations;

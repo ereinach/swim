@@ -1,5 +1,5 @@
 /* Actions: the changes a reply puts to the owner, each applied with a click (actions.py): a task, a change to a task
-   already there, an event, an edit to a knowledge file, a person (new or in People) linked to the workspace, a principle added or changed. A thread made
+   already there, an event, an edit to a knowledge file, a person (new or in People) linked to the workspace, a principle added or changed, a lesson (a line for a specialist's cheatsheet or a skill). A thread made
    from a call is mostly one of these lists. Each item has three buttons: its default (the verb the agent wrote as `do:`,
    else one per kind, `actionVerb`), Discuss (the item put in the message box, blocks.js's `data-discuss`) and Skip.
    Stays usable after the turn, like later. Grouped by kind (people, tasks, events, knowledge, principles), each group with its own Apply all.
@@ -7,7 +7,7 @@
 'use strict';
 
 // One group per kind, in this order: who it is about, then what to do, then when, then what to know.
-const ACTION_GROUPS = [['person', 'People'], ['task', 'New tasks'], ['change', 'Tasks to change'], ['event', 'Events'], ['knowledge', 'Knowledge'], ['principle', 'Principles']];
+const ACTION_GROUPS = [['person', 'People'], ['task', 'New tasks'], ['change', 'Tasks to change'], ['event', 'Events'], ['knowledge', 'Knowledge'], ['principle', 'Principles'], ['lesson', 'Lessons']];
 const STATUS_WORD = { todo: 'to do', run: 'in progress', done: 'done', block: 'blocked' };
 
 /* The button's word: what clicking it does. */
@@ -16,6 +16,7 @@ function actionVerb(a) {
   if (a.kind === 'task') return 'Add task';
   if (a.kind === 'event') return 'Add to calendar';
   if (a.kind === 'principle') return a.replace ? 'Change principle' : 'Add principle';
+  if (a.kind === 'lesson') return a.skill ? 'Add to the skill' : 'Add to its cheatsheet';
   if (a.kind === 'person') return a.id ? 'Link' : 'Add to People';
   if (a.kind === 'change') return a.into ? 'Close duplicate' : a.status === 'done' ? 'Mark done'
     : a.status === 'todo' ? 'Back to todo' : a.status === 'block' ? 'Mark blocked' : a.status === 'run' ? 'Mark in progress' : 'Change it';
@@ -30,6 +31,7 @@ function actionDetail(a) {
   if (a.kind === 'event') return [a.start, a.alert && a.alert !== 'none' ? `alert ${a.alert} min before` : '', a.note].filter(Boolean).join(' · ');
   if (a.kind === 'knowledge') return a.replace ? `“${a.replace}” → “${a.with || ''}”` : (a.under ? `Under ${a.under}\n\n` : '') + (a.add || '');
   if (a.kind === 'principle') return [a.replace && `in place of “${a.replace}”`, a.note, 'Every agent here follows it'].filter(Boolean).join(' · ');
+  if (a.kind === 'lesson') return [a.skill ? `the ${a.skill} skill, under Lessons` : `${a.agent || 'a specialist'}'s cheatsheet`, a.note].filter(Boolean).join(' · ');
   if (a.kind === 'person') return [!a.id && ['New in People', a.company, a.role].filter(Boolean).join(', '), a.note || (a.id && 'Link to this workspace')].filter(Boolean).join(' · ');
   return '';
 }

@@ -225,6 +225,11 @@ address, the day, who saved it, a note), never the page's text, and a line in `i
 the page the owner is on now; for a file, `swim:doc/<ws>/<path>` or its path. The same address saved again updates its
 one file and its one line. A bookmark picked in Knowledge opens its page or file in the projector.
 
+**Its history.** Every change to the knowledge base and to the principles is kept with the thread it was made from:
+what an agent edited during a turn is recorded when the turn ends, under that thread. The History button (on a file, on
+Knowledge's first page, on the Principles tab) lists the changes, shows each one as a diff, and Undo takes one back
+and nothing else, a removed file included. Only the owner undoes.
+
 **Links.** Every Swim thing has an address of the same form (`swim:task/<workspace>/<id>`, `swim:person/<id>`, beside
 the pointers above), and one lookup says what it links to and what links to it, one hop: a task → the call it came up in
 → the person on that call → their latest mail. The links are the ones the fields already hold (a task's parent, a
@@ -281,7 +286,7 @@ Three ways something happens without you asking at that moment:
 | | Made by | Example |
 |---|---|---|
 | **Event** | you or an agent, for someone | "Remind me Thursday at 10 to call Paul" |
-| **Routine** | Swim itself | **Noctambulist**, each night: archive what is resolved, index the day's sources, tidy the backlog |
+| **Routine** | Swim itself | **Noctambulist**, each night: archive what is resolved, index the day's sources, tidy the backlog, learn from the friction of the last days across threads (tools refused, failed checks, stalls, errors, the owner's corrections: a principle or a lesson proposed, applied by the owner's click) |
 | **Habit** | you, often on an agent's proposal | "Whenever a thread is merged, run the tests" |
 
 Code: `swim/clock.py`, `swim/noctambulist.py`, `swim/habits.py`.

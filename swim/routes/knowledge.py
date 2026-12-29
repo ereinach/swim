@@ -9,6 +9,12 @@ from .common import Text
 
 router = APIRouter()
 
+
+def _thread(request: Request) -> str:
+    """The thread an agent's call comes from, kept with the change it makes (kbhistory.py); none for the owner's."""
+    return (getattr(request.state, "thread", "") or "") if getattr(request.state, "agent", None) else ""
+
+
 @router.get("/api/ws/{wid}/knowledge")
 def knowledge(wid: str):
     return store.list_knowledge(wid)
@@ -47,13 +53,13 @@ def knowledge_file(wid: str, name: str, raw: bool = False, view: bool = False):
 
 
 @router.put("/api/ws/{wid}/knowledge/{name:path}")
-def save_knowledge(wid: str, name: str, body: Text):
-    return {"name": store.write_knowledge(wid, name, body.text)}
+def save_knowledge(wid: str, name: str, body: Text, request: Request):
+    return {"name": store.write_knowledge(wid, name, body.text, thread=_thread(request))}
 
 
 @router.delete("/api/ws/{wid}/knowledge/{name:path}")
-def delete_knowledge(wid: str, name: str):
-    store.delete_knowledge(wid, name)
+def delete_knowledge(wid: str, name: str, request: Request):
+    store.delete_knowledge(wid, name, thread=_thread(request))
     return {"ok": True}
 
 
@@ -87,6 +93,6 @@ def doctrine(wid: str):
 
 
 @router.put("/api/ws/{wid}/doctrine")
-def save_doctrine(wid: str, body: Text):
-    store.write_doctrine(wid, body.text)
+def save_doctrine(wid: str, body: Text, request: Request):
+    store.write_doctrine(wid, body.text, thread=_thread(request))
     return {"ok": True}

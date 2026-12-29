@@ -41,7 +41,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import store
+from . import friction, store
 
 READS = ("Read", "Grep", "Glob")  # the tools that only look
 # In a workspace's `.swim/`: its own keys, and the run files that can carry keys. Never read from Zero unasked.
@@ -293,6 +293,8 @@ def answer(wid: str, tid: str, aid: str, choice: str) -> dict:
             if a["id"] == aid or (a["tool"] == tool and settles):
                 a["decision"] = "allow" if choice in ("always", "session", "once") else "deny"
                 a["message"] = (NEVER if choice == "never" else REFUSED).format(tool=tool)
+                if a["decision"] == "deny":  # a rub, for Noctambulist to learn from (friction.py)
+                    friction.note(wid, tid, "refused", f"{a['tool']}: {a.get('what', '')}")
         left = pending(t)
         return store.update_thread(wid, tid, approvals=t["approvals"], session_tools=t.get("session_tools") or [],
                                    activity=f"Waiting for you: {left[0]['tool']}" if left else "Working")
