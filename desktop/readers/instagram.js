@@ -63,7 +63,7 @@ async function fetchIn(wc, url, form, headers = {}) {
     try {
       const r = await fetch(${JSON.stringify(url)}, { method: form ? 'POST' : 'GET', credentials: 'include',
         body: form ? new URLSearchParams(form).toString() : undefined,
-        headers: { 'X-CSRFToken': m ? m[1] : '', 'X-Requested-With': 'XMLHttpRequest', ...${JSON.stringify(headers)},
+        headers: { 'X-CSRFToken': m ? m[1] : '', ...${JSON.stringify(headers)},
           ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) } });
       return { status: r.status, url: r.url, text: await r.text() };
     } catch (e) { return { status: 0, url: '', text: '', error: String(e) }; }
@@ -103,7 +103,7 @@ function settings(html) {
   const dtsg = (entry(html, 'DTSGInitData') || {}).token || '';
   const lsd = (entry(html, 'LSD') || {}).token || '';
   const user = entry(html, 'CurrentUserInitialData') || {};
-  const viewer = (entry(html, 'PolarisViewer') || {}).data || null;
+  const viewer = (entry(html, 'PolarisViewer') || {}).data || null;   /* none on some pages: not a sign-out */
   const device = (entry(html, 'IGDMqttWebDeviceID') || {}).clientId || '';
   const scripts = [...new Set([...html.matchAll(/<script[^>]+src="(https:\/\/[^"]+\.js[^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&')))];
   return { dtsg, lsd, app: String(user.APP_ID || APP), viewer, eimu: String(user.IG_USER_EIMU || ''), device, scripts };
@@ -199,12 +199,37 @@ function messages(thread, conversation, me, users = []) {
 
 /* ------------------------------------------------------------------ asking */
 
-/* The page's settings, from the Messages page's HTML, asked from a light page of Instagram's own. */
+/* The page's settings, read from the Messages page itself, opened in the window as the owner opens it: its own module
+   registry when it has one (`require`), else the settings written in its inline scripts. Signed in or not is the
+   cookie's to say (`sessionid`, and a page that sends to the login), never a setting the page may stop writing. */
 async function page(wc) {
-  await open(wc, BASE + '/robots.txt');
-  const got = settings(await fetchIn(wc, BASE + '/direct/inbox/'));
-  if (!got.viewer) throw fail('Signed out of Instagram', 'signedout');
-  if (!got.dtsg || !got.lsd) throw fail('Instagram\'s Messages page did not give what a request needs', '');
+  if (!await signedIn(wc.session)) throw fail('Signed out of Instagram', 'signedout');
+  await open(wc, BASE + '/direct/inbox/');
+  let got = {};
+  for (let tries = 0; tries < 3 && !(got.dtsg && got.lsd); tries++) {
+    if (tries) await new Promise((ok) => setTimeout(ok, 2000));
+    got = await within(wc.executeJavaScript(`(() => {
+      const entry = ${entry.toString()};
+      const settings = ${settings.toString()};
+      const APP = ${JSON.stringify(APP)};
+      const html = [...document.scripts].filter((x) => !x.src).map((x) => x.textContent).join('\\n');
+      const got = settings(html);
+      const mod = (n) => { try { return typeof window.require === 'function' ? window.require(n) : null; } catch { return null; } };
+      got.dtsg = got.dtsg || (mod('DTSGInitialData') || mod('DTSGInitData') || {}).token || '';
+      got.lsd = got.lsd || (mod('LSD') || {}).token || '';
+      const user = mod('CurrentUserInitialData') || {};
+      if (user.APP_ID && got.app === APP) got.app = String(user.APP_ID);
+      got.eimu = got.eimu || String(user.IG_USER_EIMU || '');
+      got.viewer = got.viewer || (mod('PolarisViewer') || {}).data || null;
+      got.device = got.device || (mod('IGDMqttWebDeviceID') || {}).clientId || '';
+      got.scripts = [];
+      return got;
+    })()`, true), 'reading the Messages page');
+  }
+  if (!got.dtsg || !got.lsd) {
+    const missing = [!got.dtsg && 'fb_dtsg', !got.lsd && 'lsd'].filter(Boolean).join(', ');
+    throw fail(`Instagram's Messages page did not give what a request needs (${missing})`, '');
+  }
   return got;
 }
 
