@@ -157,6 +157,9 @@ def test_the_evening_review_carries_goals_to_the_next_morning(home):
     monday = NOW.replace(day=16)
     assert [w["line"] for w in day.waiting(monday)] == ["#kestrel +call the printer"]
     assert day.view(monday)["carried"][0]["task"] == task
+    day.let_go("kestrel", task, monday)  # deleted from the morning box: no longer carried
+    assert day.waiting(monday) == [] and day.view(monday)["carried"] == []
+    records.update("kestrel", "task", task, {"due": "2026-11-16"})  # put back on the day
     v = day.set_goals([w["line"] for w in day.waiting(monday)], monday)
     assert v["goals"][0]["task"] == task and v["goals"][0]["carried"] == "2026-11-13"
     assert "Evening review" in day.for_agent("zero", evening + timedelta(minutes=30))

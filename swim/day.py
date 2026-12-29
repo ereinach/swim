@@ -537,8 +537,20 @@ def _carried(now: datetime, back: int) -> list[dict]:
             return [one(g) for g in actions(r["fields"]["goals"]) if not g["done"] and _alive(g, now)]
         if next_day(datetime.combine(d, datetime.min.time())) > now.date():
             return []  # carried to a day still to come
-        return [one(g) for g in actions(r["fields"]["goals"]) if g["id"] in rv["carry"]]
+        return [one(g) for g in actions(r["fields"]["goals"]) if g["id"] in rv["carry"] and _kept(g)]
     return []
+
+
+def _kept(g: dict) -> bool:
+    """A goal carried by the review that is still wanted: no task, or a task not done that still has a due day
+    (deleted from the days or postponed, it has none)."""
+    if not g["task"]:
+        return True
+    try:
+        t = records.get(g["workspace"], "task", g["task"])
+    except KeyError:
+        return False
+    return t["fields"]["status"] != "done" and bool(t["fields"]["due"])
 
 
 def _alive(g: dict, now: datetime) -> bool:

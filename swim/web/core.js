@@ -339,6 +339,7 @@ const ICON = {
   why_error: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17.2v.1"/></svg>',
   /* launch: what starts a thread, in the small form of its button */
   rocket: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4.5c2.5-1.3 4.6-1.5 5-1 .5.4.3 2.5-1 5L13 14l-3-3z"/><path d="M10 11 6.5 10.5 4 13l4 .5M13 14l.5 3.5L11 20l-.5-4"/><circle cx="15.8" cy="8.2" r="1.2"/><path d="M6.5 15.5c-1.3.4-2 1.8-2 4 2.2 0 3.6-.7 4-2"/></svg>',
+  trash: '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg>',
   chev: '<svg aria-hidden="true" width="9" height="9" viewBox="0 0 10 10"><path d="M2 6.5 5 3.5l3 3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
 };
 /* A small ring chart: how much of something is used. */

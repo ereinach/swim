@@ -209,7 +209,7 @@ function dayBefore(d) {
 }
 const dayBeforeList = (d) => {
   const before = dayBefore(d);
-  return before.length ? `<div class="daybefore"><div class="mu cond">From previous days</div><ul>${before.map((u, i) => `<li><span>${esc(u.line)}</span><button class="outline daychip" data-pick="${i}" title="Put it on today">Today</button></li>`).join('')}</ul></div>` : '';
+  return before.length ? `<div class="daybefore"><div class="mu cond">From previous days</div><ul>${before.map((u, i) => `<li data-task="${esc(u.task || '')}"><span>${esc(u.line)}</span><span class="inline"><button class="outline daychip" data-pick="${i}" title="Put it on today">Today</button>${u.task ? `<button class="daytrash" data-unpick="${i}" title="Delete it from your days (it stays in its backlog, with no date)" aria-label="Delete">${ICON.trash}</button>` : ''}</span></li>`).join('')}</ul></div>` : '';
 };
 
 /* ------------------------------------------------------------ the morning box */
@@ -240,6 +240,15 @@ async function dayMorning() {
       b.closest('li').remove();
       if (!box.querySelector('[data-pick]')) box.querySelector('.daybefore')?.remove();
     };
+  });
+  box.querySelectorAll('[data-unpick]').forEach((b) => {   /* deleted from the days: its task loses its due day */
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => guard(async () => {
+      const u = before[b.dataset.unpick];
+      await api('/day/drop', 'POST', { workspace: u.workspace, task: u.task });
+      box.querySelectorAll('.daybefore li').forEach((li) => { if (li.dataset.task === u.task) li.remove(); });
+      if (!box.querySelector('[data-pick]')) box.querySelector('.daybefore')?.remove();
+    });
   });
   box.querySelectorAll('[data-weekpick]').forEach((b) => {
     b.onmousedown = (e) => e.preventDefault();   /* the field keeps its focus */

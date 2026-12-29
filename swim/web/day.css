@@ -82,6 +82,9 @@ body.solo #main { height: 100vh; height: 100dvh; padding-top: 32px; }
 /* what is open from the days before: a list to pick from, one click each */
 .daybefore ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .daybefore li { display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 14px; }
+.daytrash { color: var(--mu); padding: 4px; line-height: 0; opacity: 0; }
+.daybefore li:hover .daytrash, .daytrash:focus-visible { opacity: 1; }
+.daytrash:hover { color: var(--ac); }
 .daystatsbtn { margin-left: auto; font-size: 13px; color: var(--mu); }
 /* the stats modal */
 .daystattable { border-collapse: collapse; font-size: 14px; }
