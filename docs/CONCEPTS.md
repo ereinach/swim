@@ -73,6 +73,18 @@ conflict on its own branch, without asking; a conflict with the folder is still 
 
 A thread that has reached its goal is **archived**, which writes its entry in the workspace's history.
 
+An agent **carries on** by itself. A turn ends when the agent replies; when it ends with steps of the thread's plan
+still to do and no card for you, Swim starts the next turn, with no model deciding it: the plan and the cards are data
+it already holds. A step that is blocked waits for you without holding the others, and a check that failed is sent
+back to be fixed once before you are asked. It stops at a card for you, at your own message (which always comes first),
+when a turn of its own finished no step or ticked one with no check to show for it, and after ten turns in a row (a
+preference; zero switches it off). A thread stopped that way is **stalled**: it waits for you and says why, never as
+if it were done. These turns take their place in the line of automated turns and respect your share of the subscription.
+
+*Example: "Write the five pages of the plan, don't wait for my go." The agent publishes page 2 and reports; Swim sends
+it on to page 3, 4 and 5, each with its report and its commit. The redirect only you can set in Cloudflare stays in
+For you the whole time. After page 5 nothing is left that it can do, and it stops.*
+
 A thread where only agents talk is a **background thread**: one an agent starts (a sub-thread, or a specialist briefed
 for a piece of work), or one the clock opens for an agent's own event. What an agent posts there, or in the thread that
 started it (a **report** to its parent), is signed with its name, never as yours, and the other thread's agent takes a
@@ -87,7 +99,7 @@ to Main in a few lines, and nothing reaches you; the week a renewal needs a yes,
 *Example: "Add a dark mode to the settings page." The agent plans, edits, runs the tests on its branch, merges, and
 suggests archiving. Meanwhile another thread in the same project is rewriting the onboarding.*
 
-Code: `swim/store.py`, `swim/agent.py`, `swim/branchoff.py`.
+Code: `swim/store.py`, `swim/agent.py`, `swim/onward.py`, `swim/branchoff.py`.
 
 
 ## Agent

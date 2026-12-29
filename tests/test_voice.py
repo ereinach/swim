@@ -333,7 +333,7 @@ from datetime import date, datetime  # noqa: E402
 from swim import calendars, composio, mail, mailboxes, voiceapps  # noqa: E402
 from test_mail import acme, box  # noqa: E402,F401  (fixtures)
 
-DAY = date.today()
+DAY = date.today()  # read once: every test reads this day, never "today", so a run that crosses midnight passes
 WROTE = []
 
 
@@ -376,7 +376,7 @@ def gcal(home, monkeypatch):  # noqa: F811
 
 
 def test_the_voice_reads_the_day_once_per_event_and_says_whose_calendar(gcal):
-    got = voiceapps.calendar("zero")
+    got = voiceapps.calendar("zero", DAY.isoformat())
     ev = {e["title"]: e for e in got["events"]}
     assert [e["title"] for e in got["events"]] == ["Dentist", "Standup"]  # seen through four calendars, each once
     assert ev["Standup"]["on"] == "your @work calendar" and ev["Standup"]["can_edit"]  # the owner's own copy speaks
@@ -388,7 +388,7 @@ def test_the_voice_reads_the_day_once_per_event_and_says_whose_calendar(gcal):
 def test_a_calendar_edit_waits_for_the_owners_word(gcal):
     from swim.server import app
     tid = gcal["id"]
-    sid = next(e["id"] for e in voiceapps.calendar("zero")["events"] if e["title"] == "Standup")
+    sid = next(e["id"] for e in voiceapps.calendar("zero", DAY.isoformat())["events"] if e["title"] == "Standup")
     plan = voiceapps.calendar_edit("zero", tid, "move", sid, start=f"{DAY.isoformat()}T16:00")
     assert plan["approval"].startswith("cal-") and plan["word"] in voice.WORDS
     assert "14:00 to 15:00" in plan["will"] and "16:00 to 17:00" in plan["will"] and "Sam will not be told" in plan["will"]
@@ -410,7 +410,7 @@ def test_a_calendar_edit_waits_for_the_owners_word(gcal):
 
 def test_a_calendar_edit_is_checked_before_it_is_put_to_the_owner(gcal):
     tid = gcal["id"]
-    dentist = next(e["id"] for e in voiceapps.calendar("zero")["events"] if e["title"] == "Dentist")
+    dentist = next(e["id"] for e in voiceapps.calendar("zero", DAY.isoformat())["events"] if e["title"] == "Dentist")
     with pytest.raises(ValueError, match="read-only"):
         voiceapps.calendar_edit("zero", tid, "cancel", dentist)  # Sam's: not the owner's to change
     with pytest.raises(ValueError, match="Say which calendar"):

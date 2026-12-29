@@ -253,10 +253,13 @@ ${zero ? `      <div class="line"><span class="on">Runs on</span><span style="ov
       <div class="note">The specialists work on their own clock, on the subscription you use too. While less than this is left of the five-hour or the weekly window, the turns you did not ask for wait, and start by themselves once there is room. What you send them always runs, and a turn that started always finishes. Each one's page shows what it spent.</div></section>
     <section class="stack"><h2>Automated threads</h2><div>
       <div class="line"><span class="on">At a time</span><span style="overflow:visible;flex-grow:2"><input class="field" id="gatonce" type="number" min="0" max="50" value="${p.auto_at_once ?? 1}" aria-label="Automated threads at a time, 0 for no limit" style="width:90px"> (0 for no limit)</span></div></div>
-      <div class="note">What the calendar, a habit, H2H or Noctambulist starts, over every workspace. The others wait in line and start by themselves. What you send always runs at once.</div></section>
+      <div class="note">What the calendar, a habit, H2H or Noctambulist starts, and the turns an agent takes by itself, over every workspace. The others wait in line and start by themselves. What you send always runs at once.</div></section>
     <section class="stack"><h2>The queue</h2><div>
       <div class="line"><span class="on">Memory kept free</span><span style="overflow:visible;flex-grow:2"><input class="field" id="groom" type="number" min="0" step="100" value="${p.agent_room ?? 1000}" aria-label="Memory kept free before another turn starts, in MB" style="width:90px"> MB</span></div></div>
-      <div class="note">For a small server. While the machine Swim runs on has less than this available and an agent is at work, a new turn is queued instead of started: your messages first, then the oldest. It starts by itself when a turn ends or memory frees up, and Start now on the thread starts it anyway. A turn that started is never stopped. 0: no queue. Read on Linux only; elsewhere nothing is queued.</div></section>` : generalPrefs(w)}
+      <div class="note">For a small server. While the machine Swim runs on has less than this available and an agent is at work, a new turn is queued instead of started: your messages first, then the oldest. It starts by itself when a turn ends or memory frees up, and Start now on the thread starts it anyway. A turn that started is never stopped. 0: no queue. Read on Linux only; elsewhere nothing is queued.</div></section>
+    <section class="stack"><h2>Carrying on</h2><div>
+      <div class="line"><span class="on">Turns in a row</span><span style="overflow:visible;flex-grow:2"><input class="field" id="gonward" type="number" min="0" max="100" value="${p.onward_turns ?? 10}" aria-label="Turns in a row an agent takes by itself, 0 for none" style="width:90px"> (0: an agent never carries on by itself)</span></div></div>
+      <div class="note">When a turn ends with steps of its plan still to do and nothing to ask you, the agent starts the next one by itself, in every workspace. It stops at a card for you, when a turn finishes no step, or after this many turns in a row: the thread then says it stalled. A blocked step waits for you without holding the others, and a failed check is fixed once before you are asked.</div></section>` : generalPrefs(w)}
     ${leftoverSection()}
     ${partOn(w, 'agents') ? `<section class="stack"><div class="head" style="padding-bottom:0"><h2>Specialists</h2>
       <div class="inline"><button data-go="${base()}/agents/import">Import</button><button class="pill" data-go="${base()}/agents/new">New agent</button></div></div><div id="specialists"></div></section>
@@ -272,6 +275,7 @@ function bindAgents(w, zero, c) {
     $('#grunner').onchange = () => guard(async () => { await api('/preferences', 'PUT', { runner: $('#grunner').value }); await c.again(); });
     $('#groom').onchange = () => guard(async () => { await api('/preferences', 'PUT', { agent_room: Number($('#groom').value) }); await c.again(); });
     $('#greserve').onchange = () => guard(async () => { await api('/preferences', 'PUT', { agent_reserve: Number($('#greserve').value) }); await c.again(); });
+    $('#gonward').onchange = () => guard(async () => { await api('/preferences', 'PUT', { onward_turns: Number($('#gonward').value) }); await c.again(); });
     $('#gatonce').onchange = () => guard(async () => { await api('/preferences', 'PUT', { auto_at_once: Number($('#gatonce').value) }); await c.again(); });
     return;
   }

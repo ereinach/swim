@@ -13,7 +13,7 @@ Both use the clock and the runs described here.
 
 - The **heartbeat** is the server's own tick, every 30 to 60 seconds. It never calls a model.
   It reads what is due (routines here, events from the calendar) and cheap conditions, and starts runs.
-- A **routine** is a system automation shipped by Swim: Dream, Check-in, Housekeeping, the history
+- A **routine** is a system automation shipped by Swim: Dream, Housekeeping, the history
   digests, nightly reconciliations (people sources, outside calendars, the record index), later Dispatch
   for email. Each has triggers, the agent that runs it and a few policies.
 - The owner does not write routines. They turn each one on or off, per workspace or everywhere, and adjust
@@ -21,8 +21,10 @@ Both use the clock and the runs described here.
   adjustments are kept apart from them, so an update of Swim keeps them.
 - A **run** is one firing of a routine, or of an event for an agent. **A run is a message**: it replies
   in an existing thread or starts a new one. The thread stays the one object; the message is the unit of activity.
-- The agent's "heartbeat" in VISION (waking to see what needs doing) is the routine **Check-in**.
-  **Dream** is another. Neither needs code of its own.
+- The agent's "heartbeat" in VISION (waking to see what needs doing) is no routine. An agent with a plan carries it
+  out turn after turn (`swim/onward.py`: the turn after a turn, started when a turn ends, never by a timer), and what it
+  does at a rhythm is an event of its own on the calendar. A routine that nudges stalled threads (once planned here as
+  Check-in) is not needed: a thread that stalls says so and waits for the owner. **Dream** is a routine.
 - The best tools converged on this. Paperclip treats a timer as one way to wake an agent. OpenClaw
   replaced its special heartbeat with ordinary scheduled jobs. Hermes has one cron store, one tick a minute
   and a fresh session per run.
@@ -36,7 +38,7 @@ Both use the clock and the runs described here.
 
 - **The routine's home thread**: Dream, a reconciliation's report. The first run starts the thread,
   later runs reply in it, like a daily email thread.
-- **Chosen by the run**: Check-in replies in whichever stalled thread it nudges. A run may post one
+- **Chosen by the run**: a run replies in whichever thread it is about. A run may post one
   message per thread it touches, with a cap, or one summary in its home thread linking to them.
 - **Nowhere**: a routine with no model (Housekeeping, a reconciliation with nothing new) posts nothing.
   The ledger records it as quiet.
@@ -89,7 +91,7 @@ Both use the clock and the runs described here.
 - **Later**: webhooks and email. They need an address reachable from outside, and the server is
   local only, so they wait for the remote VM.
 - **Conditions**: a cheap check, with no model, decides whether to wake the model at all:
-  "anything new since the last run?". Most Check-ins and Dreams should stop here. This is the biggest cost lever.
+  "anything new since the last run?". Most Dreams should stop here. This is the biggest cost lever.
 
 ## The clock
 
@@ -154,7 +156,8 @@ started when the window closes, and closing the last window quits. The clock nee
 - **Reconciliations** (nightly, no model unless the input is messy): people sources (Contacts, LinkedIn),
   outside calendars, the record index rebuilt from the files.
 - **Dream**, built as **Noctambulist** (`swim/noctambulist.py`): each night, archives resolved threads, indexes, tidies the backlog and People. Below.
-- **Check-in**: nudges stalled threads and finished branches nobody merged, and stays silent otherwise.
+- **Check-in**: dropped (2026-12-29). Hermes, OpenClaw and Claude Code all moved from a timer that nudges to a turn that
+  follows a turn; Swim does the same in `swim/onward.py` (research: `research/agents/keep-going.md` in Swim's knowledge base).
 - **Mail read** (built, `swim/mailread.py`): every 10 minutes and after each fetch, each new conversation is read
   once by one step that follows the mail manifest: its kind, its workspaces, its priority panel. Replaced the mail
   rules Zero learned by itself (one per cold sender) and, before them, the nightly mail triage.
@@ -189,10 +192,10 @@ date and checks People. What follows is the thinking it started from.
 ## User stories
 
 - Overnight, Dream tidies each active workspace's knowledge; I see the diff and can undo it.
-- Check-in nudges stalled threads and finished branches nobody merged, and stays silent otherwise.
+- An agent carries its plan out by itself, and a thread that stalls says so (built, `swim/onward.py`).
 - Housekeeping prunes old logs and worktrees without calling a model.
 - My contacts and calendars are reconciled each night without my asking.
-- I move Dream to 2 a.m., or switch Check-in off in one workspace, and an update of Swim keeps that.
+- I move Dream to 2 a.m., or switch a routine off in one workspace, and an update of Swim keeps that.
 - I see why a routine did not run, and what each routine costs.
 - I pause everything for a holiday, or one workspace's routines.
 - A restart or a wake never runs anything twice and never drops a run silently.
@@ -202,7 +205,7 @@ date and checks People. What follows is the thinking it started from.
 1. The clock and its lock, the ledger, report runs that reply or start a thread, Run now.
    The history routine moves onto it. Housekeeping. The calendar's first step builds on this.
 2. Work runs, and run messages carried into the thread agent's next turn.
-3. Dream, then Check-in, then the reconciliations. Conditions and waiting on usage. The owner's adjustments.
+3. Dream, then the reconciliations. Conditions and waiting on usage. The owner's adjustments.
 4. Background running: menu bar, closing without quitting, the LaunchAgent opt-in, `caffeinate`,
    wake detection, notifications.
 5. Swim event triggers.
@@ -214,9 +217,7 @@ date and checks People. What follows is the thinking it started from.
 - Answered: a routine in Zero may read other workspaces. Zero sees every project
   (VISION, Workspaces): it reads them, it does not change them. It is the one exception to workspace isolation.
 - Answered: routines are Swim's only; what the owner or an agent schedules is an event (CALENDAR).
-- Check-in: one message per nudged thread, with a cap, or one summary in its home thread?
-- VISION calls the agent's check-in "Heartbeat". Proposed: call that routine **Check-in** and keep
-  **heartbeat** for the clock.
+- Answered: no Check-in routine. **Heartbeat** is the clock; an agent's own going on is onward (`swim/onward.py`).
 
 ## Sources
 

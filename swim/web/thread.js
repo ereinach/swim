@@ -28,6 +28,7 @@ function wrote(t, m, i) {
 /* One message of the thread. */
 function message(t, m, i, last) {
   if (m.call) return callChat(t, m, last);
+  if (m.onward) return `<div class="msg onward mu ${last}" data-i="${i}" title="${esc(m.text)}">${m.onward.fix ? 'Sent back by Swim to fix a failed check' : `Carried on by itself${m.onward.n ? `, turn ${m.onward.n} of ${m.onward.of}` : ''}`} · ${hour(m.time)}</div>`;   /* swim/onward.py */
   if (m.role === 'user') return `<div class="msg you ${last}" data-i="${i}">${cmdTags(m.commands, m.off)}${m.text ? `<div class="body">${md(m.text)}</div>` : ''}${attached(m.files)}
     <div class="who mu">${typeof youActs === 'function' ? youActs(t, m, i) : ''}${esc(acrossWho(t, m, acrossSeat(t), zeroName()))} · ${hour(m.time)}${m.edited ? ' · edited' : ''}</div></div>`;   /* rewind.js: fork, edit, delete */
   return `<div class="msg agent ${isMain(t, m.who) ? 'main' : ''} ${last}" data-i="${i}" style="--rail:${rail(m.who, isMain(t, m.who))}">
@@ -72,7 +73,7 @@ function threadParts(t) {
     (t.approvals || []).filter((a) => !a.decision).map(approval).join(''),
     (t.running ? `<div class="working" role="status">${Life.icon((t.approvals || []).some((a) => !a.decision) ? 'asking' : 'working', { size: 12 })}<span>${esc(who)}${on ? ' · ' + esc(on) : ''} · ${(t.approvals || []).some((a) => !a.decision) ? 'Waiting for your answer' : esc(t.activity || 'Working')}</span><button id="stop" data-layer="ctrl" data-key="s">Stop</button></div>` : ''),
     (!t.running && (t.auth_retry || []).length ? signin('thread') : ''),
-    limitCard(t), failedCard(t), contextCard(t));   /* blocks.js */
+    limitCard(t), failedCard(t), stalledCard(t), contextCard(t));   /* blocks.js */
   const msgs = pieces.join('');
   const done = t.tasks.filter((k) => k.status === 'done').length;
   const note = { run: who, block: 'Needs you' };

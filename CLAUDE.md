@@ -74,6 +74,16 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   started, under the reply that started it, with how it goes (`_there`, `acrossCard`): no turn of Zero's is spent to follow one.
   The phone is Zero's from end to end: there every such thread reads as from Zero (`acrossSeat` in `web/m/mobile.js`).
 - `swim/usage.py`: the usage of the subscription, as Claude Code reports it in its event stream; shown in the top bar.
+- `swim/onward.py`: onward, the turn after a turn (CONCEPTS.md, Thread). When a turn ends well, `agent._finish` asks
+  `decide`, with no model: no card waiting and the plan (`steps`, the thread's own task records) has steps to do, or a
+  check failed (once: `fix`), and Swim adds one message signed Swim and marked `onward` (`say`), which `_tail`'s last
+  `start` sends. A blocked step is the owner's and holds nothing. It ends at a card, a tool refused, an error, the limit,
+  an archive block, a message waiting (the owner's first), and stalls (`why` "stalled", `onward.stalled` on the thread,
+  `stalledCard` in `web/blocks.js` with Carry on) when a turn of its own ticked no step, ticked one with no checks block,
+  or after `onward_turns` in a row (Zero's preference, 10, 0 for off; Settings → Agents, Carrying on). Its turns are
+  automated ones (`waitline._by_itself`) and wait for the reserve whoever the agent (`budget.holds`). The page draws
+  its message as one muted line (`m.onward` in `web/thread.js`). Agents are told in "How to reply": a plan is carried
+  out, dated work is an event, an approve block only when asked or costly to undo. Standard library only.
 - `swim/budget.py`: the specialists' budget. A reserve, not a cap: a specialist's turn that no message of the owner's asked
   for (its calendar, a habit, Swim) waits while less than `agent_reserve` % (Zero's preference, 30) of the five-hour or
   weekly window is left (`holds`, in `agent.start`; `reserve` on the thread), and `wake` starts it, from the later routine

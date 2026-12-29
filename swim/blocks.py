@@ -222,7 +222,7 @@ def waits(extra: dict) -> bool:
             or any(s.get("asks") or s.get("error") for s in extra.get("surfaces", [])))  # a surface with a button, or one not drawn
 
 
-WHY = ("reply", "blocked", "lock", "waiting", "error")  # what the owner is needed for: a thread's `why`, one icon each
+WHY = ("reply", "blocked", "lock", "waiting", "error", "stalled")  # what the owner is needed for: a thread's `why`, one icon each
 GO_AHEAD = ("confirm", "approve")  # a decision made ready: it waits for the owner's go-ahead, not for words
 
 

@@ -1,6 +1,7 @@
 """The line: automated turns take turns, so that the calendar never starts more agents than the machine can hold.
 
-A turn is automated when nothing but Swim asked for it: the calendar, a habit, Noctambulist, H2H (`automated`). At most
+A turn is automated when nothing but Swim asked for it: the calendar, a habit, Noctambulist, H2H, an agent carrying on
+by itself (onward.py) (`automated`). At most
 `auto_at_once` of them run at a time, over every workspace (Zero's preference, 1 by default, 0 for no limit). The others
 wait with `queued` on their thread and start by themselves, first come first served (`wake`, at each look of the clock).
 What the owner sends never waits and is not counted, and a message of theirs in a thread that waits starts it.
@@ -32,7 +33,8 @@ def at_once() -> int:
 def _by_itself(m: dict) -> bool:
     who = m.get("who") or ""
     return (who in ("Calendar", "H2H") or who.split(":")[0] == "Habit"
-            or (who == "Swim" and (m.get("text") or "").startswith("Noctambulist:")))
+            or (who == "Swim" and (m.get("text") or "").startswith("Noctambulist:"))
+            or bool(m.get("onward")))  # a turn an agent takes by itself (onward.py)
 
 
 def automated(pending: list[dict]) -> bool:

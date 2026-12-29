@@ -5,7 +5,7 @@ task's due date. The rest is thinking, not decided until the owner says so.
 
 Everything timed that the owner or an agent sets: events, reminders, things that repeat, and the
 owner's outside calendars. Read `VISION.md` first. What Swim itself runs on a schedule (Dream,
-Check-in, nightly reconciliations) is not here: those are routines, in `docs/ROUTINES.md`.
+nightly reconciliations) is not here: those are routines, in `docs/ROUTINES.md`.
 Both run on the same clock, the heartbeat, described there.
 
 ## Calendar or routine

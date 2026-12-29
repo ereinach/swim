@@ -72,8 +72,10 @@ def owners(pending: list[dict]) -> bool:
 
 
 def holds(t: dict, pending: list[dict]) -> str:
-    """The window a specialist's turn waits for, or "". Main's turns and the owner's messages never wait."""
-    if not t.get("agent_id") or owners(pending):
+    """The window a turn waits for, or "": a specialist's that the owner did not ask for, and any agent's turn that
+    it takes by itself (onward.py). What the owner sends never waits."""
+    from . import onward
+    if owners(pending) or not (t.get("agent_id") or onward.mine(pending)):
         return ""
     from . import usage
     return short(usage.usage())

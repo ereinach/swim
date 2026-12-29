@@ -190,6 +190,18 @@ function failedCard(t) {
     <div class="inline"><button type="button" class="pill yes" data-retry>${f.stopped ? 'Carry on' : 'Retry now'}</button></div></div>`;
 }
 
+/* -------------------------------------------------------------- stalled */
+/* The agent carried on by itself (swim/onward.py) and stopped short of its plan: said as such, never as done. */
+const CARRY_ON = 'Carry on with the plan.';
+function stalledCard(t) {
+  const s = t.onward && t.onward.stalled, last = t.messages[t.messages.length - 1];
+  if (!s || t.running || !last || last.role !== 'agent') return '';
+  return `<div class="block failed" role="group" aria-label="The agent stalled">
+    <div class="on">${esc(s)}</div>
+    <div class="inline"><button type="button" class="pill yes" data-carryon>Carry on</button></div>
+    <div class="note">It waits for you here: read its last reply, then send it on, or tell it what to do instead.</div></div>`;
+}
+
 /* -------------------------------------------------------------- context */
 function contextCard(t) {
   const c = ctxOf(t.context), last = t.messages[t.messages.length - 1];
@@ -264,9 +276,10 @@ async function answer(text, el) {
 }
 
 document.addEventListener('click', (e) => {
-  const x = e.target.closest('[data-habit], [data-later], [data-tchoose], [data-limitnow], [data-retry], [data-fresh], [data-compact], [data-ctxok], [data-confirm], [data-approveplan], [data-changeplan], [data-fixchecks]');
+  const x = e.target.closest('[data-habit], [data-later], [data-tchoose], [data-limitnow], [data-carryon], [data-retry], [data-fresh], [data-compact], [data-ctxok], [data-confirm], [data-approveplan], [data-changeplan], [data-fixchecks]');
   if (!x || x.disabled) return;
   if (x.matches('[data-limitnow]')) return guard(async () => { x.disabled = true; await api(bpath() + '/limit/now', 'POST'); S.last = ''; await thread(false); });
+  if (x.matches('[data-carryon]')) return guard(async () => { x.disabled = true; try { await api(bpath() + '/messages', 'POST', { text: CARRY_ON }); } finally { S.last = ''; await thread(false); } });
   if (x.matches('[data-retry]')) return guard(async () => { x.disabled = true; await api(bpath() + '/retry', 'POST'); S.last = ''; await thread(false); });
   if (x.matches('[data-compact]')) return guard(async () => { x.disabled = true; await api(bpath() + '/compact', 'POST', {}); S.last = ''; await thread(false); });
   if (x.matches('[data-fresh]')) return guard(async () => { x.disabled = true; const n = await api(bpath() + '/fresh', 'POST'); go(`#/w/${S.route.wid}/t/${n.id}`); });

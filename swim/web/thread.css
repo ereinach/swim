@@ -12,6 +12,7 @@
 .msg .body { font-size: 13.5px; line-height: 1.65; color: var(--soft); overflow-wrap: anywhere; }
 .msg.last .body { color: var(--fg); }
 /* The owner's message heads each exchange; agent replies sit under it, each agent on its own rail. */
+.msg.onward { align-self: center; font-size: 12px; }
 .msg.you { align-self: flex-end; max-width: 86%; padding: 12px 18px; border-radius: 16px 16px 4px 16px; background: var(--tint); }
 .msg.you .who { padding-top: 6px; font-size: 12px; text-align: right; }
 /* rewind.js: the icons on a message of the owner's (fork; edit and delete on the last), and the message opened as a text to change */

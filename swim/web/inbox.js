@@ -17,6 +17,7 @@ function threadLook(t) {
 const WHY = {
   reply: 'Needs your answer', blocked: 'Something is blocked', lock: 'Needs a permission or a sign-in',
   waiting: 'Waiting for your go-ahead', error: 'Something broke: the turn did not complete',
+  stalled: 'Stalled: it carried on by itself and stopped short of the plan',
 };
 function whyIcon(t) {
   const k = t.approval ? 'lock' : t.needs_you && !t.running ? (t.why || 'reply') : '';

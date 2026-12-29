@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, leftover, legacy, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
+from . import agents, auth, backlog, budget, blocks, bookmarks, books, buildhost, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, guardian, h2h, habits, hire, history, leftover, legacy, onward, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -315,6 +315,9 @@ History is the index: search it (grep the entries and digests) before anything e
 - [ ] a task not started
 ```
 - If you need the owner (a decision, an access), mark the task `[!]` and say exactly what you need.
+- Your plan is what you carry out, not what you propose: the owner does not start each step. When a turn ends with steps still to do and no card for the owner, Swim starts your next turn by itself, so never end a turn to wait for a go-ahead you already have ("shall I continue?", "I will do X next"): do X. Stop for the owner only for what is theirs: money, something sent or published in their name that they have not already allowed, a choice with no default. Ask it with a card, and keep on with the steps that do not depend on the answer. A step marked `[!]` waits for them without holding the others.
+- A plan holds only what can be done now. What is for a later day ("on the 4th, the report") is an event of your own on the calendar (below), never a step.
+- Tick a step only once you checked it, and show it in a checks block. A check is something you ran: when you cannot run one, find another way to check, or say in your text what is not verified; never write a check you did not run as failed.
 - When the goal this thread was started for is met, with nothing left here for you or the owner to do or decide, suggest archiving it: end your reply with an archive block holding one line that says what was achieved. Swim offers the owner an Archive button, and archiving writes the thread's entry in the history. Leave it out while anything is open, and do not archive the thread yourself.
 ```archive
 The landing page is built and its form saves sign-ups.
@@ -347,7 +350,7 @@ Where should the tasks be kept?
 Publish swim 0.4.0 to PyPI
 Built from the branch at 3f2a1c, with the changelog below.
 ```
-- Before a large piece of work, or when the owner asks for a plan first, put your plan block in your reply and end it with an approve block saying in a line or two what the plan comes to, then stop. Swim shows the plan with Approve and Change it; start only once it is approved.
+- When the owner asks for a plan first, or the work would be costly to undo or goes where they did not ask, put your plan block in your reply and end it with an approve block saying in a line or two what the plan comes to, then stop. Swim shows the plan with Approve and Change it; start only once it is approved. Otherwise, large or not, plan and start in the same turn.
 ```approve
 Three steps: the parser, then the cards, then the tests. Nothing outside swim/web changes.
 ```
@@ -1203,7 +1206,7 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
                 if denials:
                     names = ", ".join(sorted({d.get("tool_name", "a tool") for d in denials}))
                     text += f"\n\n**Blocked:** I was not allowed to use {names}. If you want me to, change its preference under Agents, then tell me to continue."
-                _finish(wid, tid, text or "(no reply)", needs_you=bool(denials), why="lock", session_id=result.get("session_id"),
+                _finish(wid, tid, text or "(no reply)", needs_you=bool(denials), why="lock" if denials else "", session_id=result.get("session_id"),
                         model=model, at=tip)
                 if not result.get("is_error"):
                     _after(wid, tid, log, offset, buf, pid, proc, tasks, suggestion)
@@ -1421,8 +1424,14 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
             asks["approve"]["steps"] = [k["title"] for k in plan]
             extra["approve"] = asks["approve"]
         blocked = any(k["status"] == "block" for k in plan)
-        t["needs_you"] = needs_you or blocks.waits(asks) or blocked
-        t["why"] = (why or ("blocked" if blocked else blocks.why(asks))) if t["needs_you"] else ""
+        try:  # what follows by itself: the next step of the plan, or a failed check fixed once (onward.py)
+            ran = [m for i, m in enumerate(before["messages"]) if i in ((before.get("run") or {}).get("sent") or [])]
+            on = onward.decide(before, t, asks, onward.steps(wid, tid),
+                               stopped=needs_you or bool(achieved) or bool(before.get("setup")) or any(m.get("compact") for m in ran))
+        except Exception:
+            on = {}  # never leave a thread stuck as "working" over its next turn
+        t["needs_you"] = needs_you or blocked or bool(on.get("stalled")) or (blocks.waits(asks) and not on.get("say"))
+        t["why"] = (why or ("stalled" if on.get("stalled") else "blocked" if blocked else blocks.why(asks) if blocks.waits(asks) else "reply")) if t["needs_you"] else ""
         by_agents = sent_by_agents(before)  # a turn only other agents asked for: the owner is not called for it
         t["unread"] = t["needs_you"] or not by_agents or bool(t.get("unread"))
         h2h.ended(t, asks)  # a reply Swim asked for (the H2H slider), now on its card: the owner is told it is ready
@@ -1460,6 +1469,11 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     if tasks is None:  # the reply sent no plan: its steps may be out of date, a step on Haiku ticks those it shows done
         try:
             replan.start(wid, tid, said["messages"][-1]["id"])
+        except Exception:
+            pass
+    if on.get("say"):
+        try:
+            onward.say(wid, tid, on["say"], on.get("mark"))  # the turn's follower starts it (`_tail`), in its place in the line
         except Exception:
             pass
     try:

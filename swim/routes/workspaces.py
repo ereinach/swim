@@ -56,6 +56,7 @@ class Preferences(BaseModel):
     agent_reserve: int | None = None  # % of each window kept for the owner (budget.py)
     auto_at_once: int | None = None  # automated turns at a time, 0 for no limit (waitline.py)
     agent_room: int | None = None  # MB of memory kept available before another turn starts (ram.py)
+    onward_turns: int | None = None  # turns in a row an agent takes by itself, 0 for none (onward.py)
 
 
 class Connection(BaseModel):
@@ -165,7 +166,7 @@ def _all(local: bool) -> dict:
 @router.put("/api/preferences")
 def save_preferences(body: Preferences):
     return settings.set_preferences(body.permission_mode, body.model, body.model_source, body.quick_keys, body.runner,
-                                  body.agent_reserve, body.auto_at_once, body.agent_room)
+                                  body.agent_reserve, body.auto_at_once, body.agent_room, body.onward_turns)
 
 
 @router.post("/api/connections")
