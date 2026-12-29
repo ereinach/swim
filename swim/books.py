@@ -408,6 +408,44 @@ def _pair(wid: str) -> int:
     return n
 
 
+def _invoice_in(wid: str, inv: dict, mine: dict, pays: dict, out: dict, by: str) -> None:
+    """One invoice a service gave (`take`): added, brought up to date or removed, with what was paid on it."""
+    ext, r, p = inv["external"], mine.get(inv["external"]), pays.get(inv["external"])
+    if inv["gone"]:
+        if r:
+            try:
+                if p:
+                    records.remove(wid, "payment", p["id"], by, commit=False)
+                records.remove(wid, "invoice", r["id"], by, commit=False)
+                out["removed"] += 1
+            except records.Refused as why:  # something else points to it: it stays, for the owner to look at
+                del why
+        return
+    fields = {**{k: inv[k] for k in OWNED}, "confirmed": True}  # also one an agent had proposed from a mail
+    if not r:
+        r = records.create(wid, "invoice", {**fields, "direction": "in", "external": ext, "note": inv.get("note", "")}, by, commit=False)
+        out["added"] += 1
+    elif any(r["fields"][k] != v for k, v in fields.items()):
+        r = records.update(wid, "invoice", r["id"], fields, by, commit=False)
+        out["changed"] += 1
+    paid = inv["paid"]
+    if paid and not p:
+        records.create(wid, "payment", {**{k: v for k, v in paid.items() if k in ("date", "amount", "label")}, "account": by, "invoice": r["id"], "external": ext, "source": inv["source"]}, by, commit=False)
+        out["paid"] += 1
+    elif paid and (p["fields"]["amount"], p["fields"]["date"]) != (paid["amount"], paid["date"]):
+        records.update(wid, "payment", p["id"], {"amount": paid["amount"], "date": paid["date"]}, by, commit=False)
+    elif p and not paid:  # refunded or reopened there
+        records.remove(wid, "payment", p["id"], by, commit=False)
+
+
+def _payout_in(wid: str, po: dict, mine: dict, pays: dict, out: dict, by: str) -> None:
+    """A service's payout to the bank (`take`): a transfer, kept once."""
+    if po["external"] not in pays and po["amount"]:
+        records.create(wid, "payment", {"date": po["date"], "amount": -po["amount"], "label": po["label"], "account": by,
+                                        "external": po["external"], "transfer": True}, by, commit=False)
+        out["payouts"] += 1
+
+
 def take(wid: str, got: dict, by: str) -> dict:
     """Store what a service gave (`{"invoices", "payouts"}`), each once by its `external` id. An invoice met again
     is brought up to date where the service speaks (`OWNED`); what the owner added (category, note, people) stays.
@@ -415,38 +453,11 @@ def take(wid: str, got: dict, by: str) -> dict:
     out = {"added": 0, "changed": 0, "paid": 0, "removed": 0, "payouts": 0}
     mine = {r["fields"]["external"]: r for r in records.find(wid, "invoice") if r["fields"]["external"]}
     pays = {r["fields"]["external"]: r for r in records.find(wid, "payment") if r["fields"]["external"]}
+    one, payout = _invoice_in, _payout_in
     for inv in got.get("invoices", []):
-        ext, r, p = inv["external"], mine.get(inv["external"]), pays.get(inv["external"])
-        if inv["gone"]:
-            if r:
-                try:
-                    if p:
-                        records.remove(wid, "payment", p["id"], by, commit=False)
-                    records.remove(wid, "invoice", r["id"], by, commit=False)
-                    out["removed"] += 1
-                except records.Refused:  # something else points to it: it stays, for the owner to look at
-                    pass
-            continue
-        fields = {**{k: inv[k] for k in OWNED}, "confirmed": True}  # also one an agent had proposed from a mail
-        if not r:
-            r = records.create(wid, "invoice", {**fields, "direction": "in", "external": ext, "note": inv.get("note", "")}, by, commit=False)
-            out["added"] += 1
-        elif any(r["fields"][k] != v for k, v in fields.items()):
-            r = records.update(wid, "invoice", r["id"], fields, by, commit=False)
-            out["changed"] += 1
-        paid = inv["paid"]
-        if paid and not p:
-            records.create(wid, "payment", {**{k: v for k, v in paid.items() if k in ("date", "amount", "label")}, "account": by, "invoice": r["id"], "external": ext, "source": inv["source"]}, by, commit=False)
-            out["paid"] += 1
-        elif paid and (p["fields"]["amount"], p["fields"]["date"]) != (paid["amount"], paid["date"]):
-            records.update(wid, "payment", p["id"], {"amount": paid["amount"], "date": paid["date"]}, by, commit=False)
-        elif p and not paid:  # refunded or reopened there
-            records.remove(wid, "payment", p["id"], by, commit=False)
+        one(wid, inv, mine, pays, out, by)
     for po in got.get("payouts", []):
-        if po["external"] not in pays and po["amount"]:
-            records.create(wid, "payment", {"date": po["date"], "amount": -po["amount"], "label": po["label"], "account": by,
-                                            "external": po["external"], "transfer": True}, by, commit=False)
-            out["payouts"] += 1
+        payout(wid, po, mine, pays, out, by)
     out["transfers"] = _pair(wid)
     store.commit(wid, f"{by}: {out['added']} invoices added, {out['changed']} changed, {out['paid']} paid, {out['payouts']} payouts")
     return out

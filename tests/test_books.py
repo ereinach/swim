@@ -135,7 +135,7 @@ def test_the_panel_over_the_api_and_what_an_agent_may_not_do(home):
         me = {**H, "X-Swim-Agent": permissions.badge("zero", t["id"])}
         assert c.patch("/api/ws/zero", json={"panels": ["books"]}, headers=H).json()["panels"] == ["books"]
         assert c.put("/api/ws/zero/books/settings", json={"regime": "qc"}, headers=me).status_code == 403
-        assert {k: v for k, v in c.put("/api/ws/zero/books/settings", json={"regime": "qc"}, headers=H).json().items() if k != "chart"} == {"regime": "qc", "fiscal": 1, "every": 3}
+        assert {k: v for k, v in c.put("/api/ws/zero/books/settings", json={"regime": "qc"}, headers=H).json().items() if k in ("regime", "fiscal", "every")} == {"regime": "qc", "fiscal": 1, "every": 3}
         fields = {"title": "Site redesign", "party": "Acme", "issued": "2026-02-10", "subtotal": 100000, "taxes": {"gst": 5000, "qst": 9975}}
         r = c.post("/api/ws/zero/records/invoice", json={"fields": {**fields, "confirmed": True}, "by": "you"}, headers=me).json()
         assert r["created"]["by"] == agent.AGENT and r["fields"]["confirmed"] is False  # whatever it says

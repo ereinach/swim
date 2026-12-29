@@ -427,7 +427,9 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   `web/rings.js` shows each above the message box, on the screensaver and as a Mac notification; a click opens the event
   in its workspace's Calendar (`cal:open`), Join opens the meeting in that workspace's projector browser.
 - `swim/clock.py`: the clock. Every 30 seconds it fires the events that came due: an alert for the owner
-  (`web/calendar.js` shows it and makes it a notification), a message and a turn for an agent.
+  (`web/calendar.js` shows it and makes it a notification), a message and a turn for an agent. An agent's series runs
+  apart (`apart` on the event, `_run`): each date in a light run thread that reports to the event's thread
+  (`agent._report`, told at that thread's next turn, `_reported`), listed under it (`reports`, `threadUp`).
 - `swim/habits.py`: habits, "when this Swim action happens, do that" (`docs/HABITS.md`). Each action is
   announced by `habits.happened` from where it is made (server routes, the end of a turn, the clock, the records
   gate, and the agent's shell commands through `gate.py did`). A habit is a record that runs a command, reminds

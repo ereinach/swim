@@ -715,6 +715,7 @@ function browserState(s) {
 function initProjector() {
   /* A middle click on a tab closes it, as in a browser. */
   $('#projtabs').onauxclick = (e) => { const b = e.button === 1 && e.target.closest('[data-proj]'); if (b) { e.preventDefault(); closeTab(b.dataset.proj); } };
+  wheelSideways($('#projtabs'));
   $('#projtabs').onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };   /* no autoscroll */
   $('#projbar').onclick = (e) => guard(async () => {
     const x = e.target.closest('[data-close]'), u = e.target.closest('[data-unpin]'), mk = e.target.closest('[data-mark]');

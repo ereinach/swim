@@ -166,3 +166,50 @@ def test_a_series_that_cannot_fire_stops_no_other(home, monkeypatch):
     monkeypatch.setattr(clock.series, "occur", occur)
     assert clock.tick(at("2026-11-14T10:00")) == 1
     assert clock.tick(at("2026-11-14T10:01")) == 0  # the broken one is not tried again for the same date
+
+
+def test_a_series_runs_each_date_apart_and_reports_to_its_thread(home, monkeypatch):
+    """Each date of an agent's series runs in a light thread of its own; its reply comes back to the series' thread as a
+    report, which the next run is given and that thread's agent is told at its next turn."""
+    started = []
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: started.append(tid))
+    monkeypatch.setattr(store, "now", lambda: at("2026-11-14T09:00").isoformat(timespec="seconds"))
+    t = store.create_thread("zero", "Marketplace watch", model="claude-fable-5-2")
+    s = records.create("zero", "event", {"title": "Watch", "start": "2026-11-14T10:00", "owner": "agent", "alert": None,
+                                         "rrule": "FREQ=DAILY;COUNT=3", "note": "Look for a plotter.", "thread": t["id"]})
+    assert clock.tick(at("2026-11-14T10:00")) == 1
+    [run] = started
+    r = store.get_thread("zero", run)
+    assert run != t["id"] and r["reports"] == {"thread": t["id"], "series": s["id"]} and r["background"]
+    assert r["model"] == "claude-fable-5-2" and not r.get("parent")  # its branch merges into the folder, not into the series' thread
+    assert "Look for a plotter." in r["messages"][0]["text"] and "no report of this series yet" in r["messages"][0]["text"]
+    assert len(store.get_thread("zero", t["id"])["messages"]) == 1  # nothing added to the long thread, no turn there
+
+    reply = store.add_message("zero", run, "Main", "agent", "Nothing new: the HP at 100 $ is still listed.")["messages"][-1]
+    agent._report("zero", store.get_thread("zero", run), reply)
+    home_ = store.get_thread("zero", t["id"])
+    m = home_["messages"][-1]
+    assert m["role"] == "agent" and m["report"]["run"] == run and "HP at 100" in m["text"] and f"/{run})" in m["text"]
+    assert store.get_thread("zero", run)["suggest_archive"]
+
+    assert clock.tick(at("2026-11-15T10:00")) == 1  # the next date is given the last report
+    assert "HP at 100" in store.get_thread("zero", started[-1])["messages"][0]["text"]
+
+    told = agent._reported(home_)
+    assert "HP at 100" in told and agent._reported(home_) == ""  # told once
+
+
+def test_apart_false_keeps_a_series_in_its_thread_and_a_series_with_no_thread_gets_one(home, monkeypatch):
+    started = []
+    monkeypatch.setattr(agent, "start", lambda wid, tid, port: started.append(tid))
+    monkeypatch.setattr(store, "now", lambda: at("2026-11-14T09:00").isoformat(timespec="seconds"))
+    t = store.create_thread("zero", "Contacts")
+    records.create("zero", "event", {"title": "Pass", "start": "2026-11-14T10:00", "owner": "agent", "alert": None,
+                                     "rrule": "FREQ=DAILY;COUNT=3", "apart": False, "thread": t["id"]})
+    clock.tick(at("2026-11-14T10:00"))
+    assert started == [t["id"]] and store.get_thread("zero", t["id"])["messages"][-1]["pending"]
+    s = records.create("zero", "event", {"title": "Hourly check", "start": "2026-11-14T11:00", "owner": "agent", "alert": None,
+                                         "rrule": "FREQ=DAILY;COUNT=3"})
+    clock.tick(at("2026-11-14T11:00"))
+    home_ = records.get("zero", "event", s["id"])["fields"]["thread"]
+    assert home_ and store.get_thread("zero", started[-1])["reports"]["thread"] == home_ != started[-1]

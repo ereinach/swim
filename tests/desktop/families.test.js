@@ -25,6 +25,10 @@ test('a quiet background thread shows only under its parent; one that needs the 
   assert.deepStrictEqual(ids(T.threadFamilies([every[3]], every)), ['p b:1'], 'under its parent even when the list left it out');
   assert.deepStrictEqual(ids(T.threadFamilies(every, every, (x) => x.id === 'lone')), ['lone', 'asks', 'p b:1']);
 });
+test('a run of a series sits under the thread it reports to, as a quiet sub-thread', () => {
+  const every = [t('r', 10, null, { background: true, reports: { thread: 'h' } }), t('h', 1, null, { background: true, needs_you: true })];
+  assert.deepStrictEqual(ids(T.threadFamilies(every)), ['h r:1']);
+});
 test('sections: a family goes whole to the most pressing section of its members', () => {
   const every = [t('c', 10, 'p', { run: true }), t('x', 9), t('p', 1)];
   const [work, rest] = T.familySections(every, [(x) => x.run, () => true]);

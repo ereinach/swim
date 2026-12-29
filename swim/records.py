@@ -178,6 +178,8 @@ class Event(Linked):
     occurrence: str | None = None  # the date of the series it stands for, as the series wrote it
     cancelled: bool = False  # that date was taken off the series
     agent: str | None = None  # the specialist it belongs to: its runs are that agent's, and it goes with it
+    apart: bool | None = None  # an agent's date runs in a run thread of its own that reports to `thread` (clock.py);
+    # None: a series apart, a single event in its thread
 
     @staticmethod
     def shape(wid: str, rid: str, f: dict) -> None:
@@ -681,7 +683,7 @@ def _happened(wid: str, r: dict, was: dict | None, by: str) -> None:
 def remove(wid: str, kind: str, rid: str, by: str = "you", commit: bool = True) -> None:
     by = _who(by)
     with store.lock:
-        get(wid, kind, rid)
+        gone = get(wid, kind, rid)
         for other, model in TYPES.items():
             names = [n for n, f in model.model_fields.items() if (f.json_schema_extra or {}).get("link") == kind]
             for r in find(wid, other) if names else []:

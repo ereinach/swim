@@ -157,6 +157,9 @@ def _fire(wid: str, r: dict, port: int) -> None:
     from . import agent  # agent imports much of Swim; the clock is read by it too
     text = f"{WHO}: **{f['title']}**, set for {f['start']}." + (f"\n\n{f['note']}" if f["note"] else "")
     try:
+        if apart(f):  # a run of its own, light, that reports to the event's thread
+            agent.start(wid, _run(wid, r, text), port)
+            return
         if tid:
             store.add_message(wid, tid, WHO, "user", text, pending=True)
         else:
@@ -175,6 +178,49 @@ def _home(wid: str, r: dict, text: str) -> str:
     if f["series"]:
         records.update(wid, "event", f["series"], {"thread": tid}, by=WHO)
     return tid
+
+
+REPORTS = 3  # the last reports of its series a run is given
+RUN = ("\n\n(From Swim: this is one date of a series, run in a thread of its own so that it starts light, with none of "
+       "the past runs' conversation. When your turn ends, Swim adds your reply to the series' thread, {ref}, as a report: the "
+       "owner reads it there and follows up there. So write your reply as that report: what you found or did, what changed "
+       "since the last report, in a few lines; when nothing changed, one line. Cards for the owner (an email, a question) "
+       "stay here, and this thread shows to them while they wait. {past})")
+PAST = ("The last reports of this series, newest last, are below; for anything older, read the series' thread "
+        "(`GET $SWIM_URL/api/ws/{wid}/source?ref={ref}`).\n\n{reports}")
+
+
+def apart(f: dict) -> bool:
+    """Whether an agent's event runs in a run thread of its own: `apart` when set, else every date of a series."""
+    return f["apart"] if f.get("apart") is not None else bool(f.get("series") or f.get("rrule"))
+
+
+def _run(wid: str, r: dict, text: str) -> str:
+    """A run thread for one date of an agent's event: started from the event's note alone, with the last reports of its
+    series, and reporting to the event's thread (`reports`, agent._report), made the first time when it has none.
+    Its branch starts from the folder and merges there, as any thread's: the thread it reports to holds no work."""
+    f = r["fields"]
+    home = None
+    if f["thread"]:
+        try:
+            home = store.get_thread(wid, f["thread"])
+        except KeyError:
+            pass
+    if home is None:
+        home = store.create_thread(wid, f"{f['title']}\n\nEach date of this runs in a thread of its own, which reports here.",
+                                   who=WHO, agent_id=f["agent"] or "", background=True, empty=True)
+        store.add_message(wid, home["id"], WHO, "user", f["title"] + "\n\nEach date of this runs in a thread of its own, which reports here.")
+        records.update(wid, "event", r["id"], {"thread": home["id"]}, by=WHO)
+        if f["series"]:
+            records.update(wid, "event", f["series"], {"thread": home["id"]}, by=WHO)
+    key, ref = f["series"] or r["id"], f"swim:thread/{wid}/{home['id']}"
+    last = [m for m in home["messages"] if (m.get("report") or {}).get("series") == key][-REPORTS:]
+    past = PAST.format(wid=wid, ref=ref, reports="\n\n---\n\n".join(f"{m['time'][:16]}:\n{m['text']}" for m in last)) if last else \
+        f"There is no report of this series yet: what came before may be in the series' thread, `GET $SWIM_URL/api/ws/{wid}/source?ref={ref}`."
+    run = store.create_thread(wid, text + RUN.format(ref=ref, past=past), who=WHO, agent_id=home.get("agent_id") or f["agent"] or "",
+                              model=home.get("model") or "", effort=home.get("effort") or "", background=True)
+    store.update_thread(wid, run["id"], reports={"thread": home["id"], "series": key})
+    return run["id"]
 
 
 # ------------------------------------------------------------------- the owner's alerts

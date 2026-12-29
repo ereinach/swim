@@ -459,6 +459,7 @@ function dock() {
     ${!w ? '' : `<button class="plus ${D.add ? 'on' : ''}" id="dockplus" aria-label="Add a shortcut" aria-expanded="${D.add}" title="Add a shortcut">+</button>`}`;
   if (html !== D.bar) { $('#dockbar').innerHTML = html; D.bar = html; }
 }
+wheelSideways($('#dockbar'));
 /* On a Mac, Ctrl+click is a right click: no click event comes, so the menu's event does it. */
 $('#dockbar').addEventListener('contextmenu', (e) => {
   const c = e.target.closest('[data-ctl]');

@@ -191,7 +191,13 @@ Built (`swim/rings.py`, `web/rings.js`).
    and a browser notification, which the desktop app shows as a Mac one. Missed alerts fire once, late;
    ones more than a day old are skipped.
 2. Built, simply: an agent's event becomes a pending message in its thread, signed Calendar, and the thread's
-   agent takes a turn on it. With no thread, it starts one with Main. Not yet a report run apart from the thread.
+   agent takes a turn on it. With no thread, it starts one with Main.
+3. Runs apart (`apart`, on by default for an agent's series): each date runs in a run thread of its own, started from
+   the note and the series' last reports (`clock._run`), so a run never reloads the past runs' conversation. Its reply
+   goes to the event's thread as a report (`agent._report`, a message with no turn, `report` on it), where the owner
+   follows up; that thread's agent is told the reports it has not seen at its next turn (`agent._reported`). The run
+   shows under that thread (`reports` on the run, `threadUp` in `web/inbox.js`), branches from the folder and merges
+   there, and is suggested for archiving once it reported, unless it waits on the owner.
 3. Built: series (above), with this / following / all for the owner and the agents alike.
 4. Built: the Calendar panel, a week and the agenda, with Zero's view across workspaces.
 5. Built: reading Google calendars through Composio, per calendar whole or by rule. Writing the owner's events there is

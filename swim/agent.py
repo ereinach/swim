@@ -258,7 +258,7 @@ This workspace's tasks are records in Swim. The owner sees them in the Backlog p
 An event is a dated thing, for the owner or for you. A deadline is not an event: it is a task's `due`.
 - **The owner's events** (a meeting, "remind me Thursday at 10 to call Paul"): if this workspace has a calendar among its apps (Google Calendar or another), write the event there and nowhere else: its own app does the alerts. Only when there is none, keep it in Swim, which then alerts the owner on their computer.
 - **Your own events** ("Thursday: check whether the client answered", "recheck the build in 10 minutes") are always kept in Swim: when one comes due, its note comes back to you as a message in its thread, and you take a turn on it. Write the note as the instruction to your future self. Say in your reply what you set and when.
-- Add one: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/records/event" -d '{{"fields": {{"title": "<title>", "start": "YYYY-MM-DDTHH:MM", "owner": "you" or "agent", "alert": <minutes before the start, 0 at the start, null for none (an agent's event with none runs at its start)>, "note": "<what it is about, or what to do>"{thread_field}}}}}'`. Times are in the computer's time zone ({clock_now}; `date` gives the time); a day alone (`"YYYY-MM-DD"`) is the whole day, alerted at 9. Also: end, task (a task's id), done, `rrule` (it repeats: an iCalendar RRULE, such as `FREQ=WEEKLY;BYDAY=SU`, `FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR`, `FREQ=MONTHLY;BYDAY=1MO`, with `COUNT` or `UNTIL` to end it), and `agent` (a specialist's id: the event is its own, runs with it, and is removed with it). Read them with GET at the same address; change one with `-X PATCH` to `…/records/event/<id>`, remove one with `-X DELETE`.
+- Add one: `curl -s -X POST -H "X-Swim-Agent: $SWIM_AGENT" -H 'X-Swim: 1' -H 'Content-Type: application/json' "$SWIM_URL/api/ws/{wid}/records/event" -d '{{"fields": {{"title": "<title>", "start": "YYYY-MM-DDTHH:MM", "owner": "you" or "agent", "alert": <minutes before the start, 0 at the start, null for none (an agent's event with none runs at its start)>, "note": "<what it is about, or what to do>"{thread_field}}}}}'`. Times are in the computer's time zone ({clock_now}; `date` gives the time); a day alone (`"YYYY-MM-DD"`) is the whole day, alerted at 9. Also: end, task (a task's id), done, `rrule` (it repeats: an iCalendar RRULE, such as `FREQ=WEEKLY;BYDAY=SU`, `FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR`, `FREQ=MONTHLY;BYDAY=1MO`, with `COUNT` or `UNTIL` to end it), and `agent` (a specialist's id: the event is its own, runs with it, and is removed with it). An agent's series runs each date in a run thread of its own, started light from the note and the series' last reports, and its reply goes to the event's thread as a report, where the owner follows up: write the note so that it stands alone. `"apart": false` runs the dates in the event's thread instead (only when each run needs the whole past conversation); `true` runs a single event apart too. Read them with GET at the same address; change one with `-X PATCH` to `…/records/event/<id>`, remove one with `-X DELETE`.
 - For something that repeats, one event with an `rrule`: Swim works out its dates. A series you make ends (`COUNT`, `UNTIL`) unless it belongs to an agent. To change or remove a repeating event, say which dates, as the owner would in their calendar: `"scope": "this"` (only that date), `"following"` (that date and the ones after) or `"all"`, beside `"fields"`, with `"occurrence"` (the date, written as the series' start is) for this and following; on DELETE, as `?scope=…&occurrence=…`.
 """
     people = f"""
@@ -618,12 +618,13 @@ def start(wid: str, tid: str, port: int, now: bool = False) -> dict:
         late = guardian.for_agent(wid)  # the owner is past their time here: what they said must be done before they leave
         goals = day.for_agent(wid)  # Zero's Main: the owner's goals for today and where they stood on the hour
         edits = compose.told(t)  # the emails of its replies the owner changed since: the agent builds on their text
+        reported = "" if any(m.get("compact") for m in pending) else _reported(t)  # what runs of its series reported here (clock.py)
         saved = files.told(t)  # the files the owner edited in the thread's copy since: the agent reads them again
         squeeze = any(m.get("compact") for m in pending)  # a manual compaction: Claude Code's /compact, alone in the prompt
         moved = [SWITCHED.format(runner=runner.NAME, ref=f"swim:thread/{wid}/{tid}")] if switched else []
         (runs / f"{stem}.in").write_text(
             "\n".join(m["text"] for m in pending if m.get("compact")) if squeeze else
-            "\n\n".join([*moved, *([edits] if edits else []), *([saved] if saved else []), *(_said(wid, m, cwd) for m in pending), *([kept] if kept else []),
+            "\n\n".join([*moved, *([reported] if reported else []), *([edits] if edits else []), *([saved] if saved else []), *(_said(wid, m, cwd) for m in pending), *([kept] if kept else []),
                           *([again.get("note") or AGAIN] if again else []), *([late] if late else []), *([goals] if goals else [])]), encoding="utf-8")
         add_dirs = []
         if t.get("branch"):  # the knowledge base and the history are outside the worktree
@@ -1470,6 +1471,11 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     said = store.add_message(wid, tid, name, "agent", body or achieved or ("A few questions." if asks.get("questions") else "A decision to make." if waits else "A habit to review." if asks.get("habits") else "Projected." if shown else "Launch buttons updated." if buttons and tasks is None else "Plan updated."),
                              extra=extra)
     at_reply = said["messages"][-1]["id"]  # what rubbed in this turn, for Noctambulist to learn from (friction.py)
+    if not on.get("say"):  # a run of a series (clock.py): its reply goes to the thread it reports to, once it is done
+        try:
+            _report(wid, t, said["messages"][-1])
+        except Exception:
+            pass  # never leave a thread stuck as "working" over a report
     if any(not c.get("ok") for c in asks.get("checks") or []):
         friction.note(wid, tid, "check", "; ".join(f"{c['name']}: {c.get('detail', '')}" for c in asks["checks"] if not c.get("ok")), at_reply)
     if on.get("stalled"):
@@ -1501,6 +1507,35 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
     if t.get("merge_held") or store.held_merges(wid, tid):  # merges held while a parent worked: made now if they can be
         threading.Thread(target=merge_held, args=(wid, tid), daemon=True, name="merge-held").start()
     return said
+
+
+REPORTED = ("(From Swim: since your last turn, runs of this thread's series reported here. You have not seen them yet; "
+            "they are part of this conversation:\n\n{reports}\n\nEach run's own thread is named under its report.)")
+
+
+def _report(wid: str, t: dict, msg: dict) -> None:
+    """A run's reply, added to the thread it reports to (`reports` on it, clock.py), as a message with no turn: the owner
+    reads it there and follows up there, and that thread's agent is told it at its next turn (`_reported`)."""
+    rep = t.get("reports") or {}
+    if not rep.get("thread"):
+        return
+    text = f"{msg['text']}\n\n[This run's thread](swim:thread/{wid}/{t['id']})"
+    try:
+        store.add_message(wid, rep["thread"], who(t), "agent", text,
+                          extra={"report": {"run": t["id"], "series": rep.get("series"), "at": msg["id"]}})
+        store.update_thread(wid, rep["thread"], unread=True)
+    except KeyError:
+        return  # the thread it reports to is gone
+    if not t.get("needs_you"):
+        store.update_thread(wid, t["id"], suggest_archive="Reported to its thread.")  # Noctambulist archives it in a week
+
+
+def _reported(t: dict) -> str:
+    """The runs' reports its agent has not been told yet, marked told (`t` is saved by the caller)."""
+    new = [m for m in t["messages"] if m.get("report") and not m["report"].get("told")]
+    for m in new:
+        m["report"]["told"] = True
+    return REPORTED.format(reports="\n\n---\n\n".join(f"{m['time'][:16]}, {m['who']}:\n{m['text']}" for m in new)) if new else ""
 
 
 HELD_FAILED = ("Your merge waited for the parent thread's turn to end, then could not be made: {why}\n\n"

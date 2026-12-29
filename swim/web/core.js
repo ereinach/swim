@@ -5,6 +5,15 @@
 if (!window.swimDesktop && window.swarmyDesktop) window.swimDesktop = window.swarmyDesktop;   // legacy-name
 
 const $ = (sel, el = document) => el.querySelector(sel);
+/* A strip that scrolls sideways only (the dock's bar, the projector's tabs): a mouse's wheel turns up and down, so its
+   turn scrolls the strip across. A trackpad's sideways swipe (deltaX), or a strip with nothing hidden, is left alone. */
+function wheelSideways(el) {
+  el.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || el.scrollWidth <= el.clientWidth) return;
+    e.preventDefault();
+    el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientWidth : e.deltaY;
+  }, { passive: false });
+}
 /* A sign-in page opens in the owner's own browser: in the desktop app, not in its pane. A desktop app started before
    it knew how (its window outlives a page reload) refuses, and the page opens in its pane rather than not at all. */
 const outside = (url, via) => {

@@ -36,14 +36,15 @@ function whyIcon(t) {
 function bgQuiet(t) { return !!t.background && !t.approval && !t.needs_you; }
 function bgTag(t) { return t.background ? '<span class="bgtag" title="Only agents talk there: it shows in your lists when it needs you">background</span>' : ''; }
 function threadFamilies(rows, every = rows, loud = () => false) {
+  const threadUp = (t) => t.parent || t.reports?.thread || null; // a run of a series (clock.py) sits under the thread it reports to
   const hush = (t) => bgQuiet(t) && !loud(t);
   const by = new Map(every.map((t) => [t.id, t])), keep = new Set(rows.filter((t) => !hush(t)));
-  for (const t of [...keep]) for (let p = by.get(t.parent), n = 0; p && n < 10; p = by.get(p.parent), n++) keep.add(p);
+  for (const t of [...keep]) for (let p = by.get(threadUp(t)), n = 0; p && n < 10; p = by.get(threadUp(p)), n++) keep.add(p);
   const all = [...keep].sort((a, b) => (b.updated > a.updated ? 1 : b.updated < a.updated ? -1 : 0));
   const ids = new Set(all.map((t) => t.id)), mine = new Map(all.map((t) => [t.id, t]));
   const quiet = every.filter(hush);
-  const kids = (id) => [...all.filter((t) => t.parent === id && t.id !== id), ...quiet.filter((t) => t.parent === id && !ids.has(t.id))];
-  const top = (t) => { for (let n = 0; t.parent && ids.has(t.parent) && n < 10; n++) t = mine.get(t.parent); return t; };
+  const kids = (id) => [...all.filter((t) => threadUp(t) === id && t.id !== id), ...quiet.filter((t) => threadUp(t) === id && !ids.has(t.id))];
+  const top = (t) => { for (let n = 0; threadUp(t) && ids.has(threadUp(t)) && n < 10; n++) t = mine.get(threadUp(t)); return t; };
   const seen = new Set(), out = [];
   for (const t of all) {
     const r = top(t);

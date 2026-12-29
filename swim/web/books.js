@@ -8,6 +8,8 @@
 const BOOKS = { data: null, agents: [] };
 const BKTABS = [['in', 'Money in'], ['out', 'Money out'], ['pay', 'Payments'], ['filings', 'Filings'], ['facts', 'Facts']];
 const BKSTATE = { open: 'Open', part: 'Part paid', late: 'Late', paid: 'Paid' };
+/* what draws each tab; a tab drawn by a file of its own is added here */
+const BKDRAW = { in: (t) => bkInvoices(t), out: (t) => bkInvoices(t), pay: () => bkPayments(), filings: () => bkFilings(), facts: () => bkFacts() };
 const bkPath = (rest = '') => `/ws/${S.route.wid}/books${rest}`;
 const bkRec = (kind, id = '') => `/ws/${S.route.wid}/records/${kind}${id ? '/' + id : ''}`;
 const bkMoney = (c) => `${c < 0 ? '-' : ''}${Math.floor(Math.abs(c) / 100).toLocaleString('en-CA')}.${String(Math.abs(c) % 100).padStart(2, '0')}`;
@@ -46,7 +48,7 @@ async function books() {
       ${(data.remit || []).slice(0, 1).map((x) => `<div><span class="mu">${x.left > 0 ? 'Remittance to pay' : 'Refund to come'}${data.remit.length > 1 ? ` (${data.remit.length})` : ''}</span><b>${bkMoney(Math.abs(x.left))}</b><span class="${x.left > 0 && x.due < bkToday() ? 'late' : 'mu'}">${x.left > 0 ? `Due ${esc(bkDay(x.due))}` : `${esc(bkDay(x.start))} to ${esc(bkDay(x.end))}`}</span></div>`).join('')}</div>
     <div class="panels" role="tablist" style="padding-left:0">${BKTABS.map(([t, label]) => `<button role="tab" aria-selected="${t === tab}" class="${t === tab ? 'on' : ''}" data-go="${base()}/books/${t}">${label}${count[t] ? `<span class="cond" title="Waiting for you">${count[t]}</span>` : ''}</button>`).join('')}</div>
     <div id="bkbody"></div></div>`;
-  ({ in: bkInvoices, out: bkInvoices, pay: bkPayments, filings: bkFilings, facts: bkFacts })[tab](tab);
+  BKDRAW[tab](tab);
 }
 const bkAgain = () => guard(books);
 
