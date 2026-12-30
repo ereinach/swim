@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, focus, goallink, guardian, h2h, habits, history, mail, noctambulist, office, permissions, projector, records, replan, reports, rewind, store, terminal, tidy
+from .. import actions, agent, agents, backlog, branchoff, commands, dashboard, experiment, focus, goallink, guardian, h2h, habits, history, mail, noctambulist, office, permissions, projector, race, records, replan, reports, rewind, store, terminal, tidy
 from .common import PORT, Text, fast
 
 router = APIRouter()
@@ -267,6 +267,7 @@ def new_thread(wid: str, body: NewThread, request: Request):
         agents.get(wid, aid)  # KeyError if there is no such agent here
     if body.mail:
         mail.conversation(wid, body.mail, read=False)  # KeyError if there is no such conversation here
+    modes = _modes(wid, text, cmds, body.model.strip())  # !!race and !!experiment, checked before anything is kept
     asker = _asker(wid, request)  # an agent of this workspace starts it: signed with its name, in the background by default
     signed = {"who": agent.FROM_ZERO, "origin": body.origin} if body.origin else {"who": _signed(asker)[0]} if asker else {}
     t = store.create_thread(wid, text, body.parent, files, body.model.strip(), body.effort, agent_id=aid, mail=body.mail or "", empty=empty,
@@ -279,10 +280,25 @@ def new_thread(wid: str, body: NewThread, request: Request):
     if empty:  # the first message comes from the voice session (ask_main), which starts the agent
         return full(t)
     habits.happened(wid, "thread.started", text, t["id"])
-    return full(_send(wid, t, cmds, go=commands.given(text, cmds, getattr(request.state, "agent", None)), soon=True))
+    return full(_send(wid, t, cmds, go=commands.given(text, cmds, getattr(request.state, "agent", None)), soon=True, modes=modes))
 
 
-def _send(wid: str, t: dict, cmds: list[str], now: bool = False, go: bool = False, soon: bool = False) -> dict:
+def _modes(wid: str, text: str, cmds: list[str], model: str = "") -> dict | None:
+    """What !!race and !!experiment say in a message (race.py, experiment.py), checked before the message is kept: a race
+    of one is refused with why. The brief, the entrants, the most tries and the measure when the owner gave it."""
+    if "race" not in cmds and "experiment" not in cmds:
+        return None
+    brief, found = race.entrants(text, model) if "race" in cmds else (text, [])
+    if "race" in cmds:
+        race.check(found)
+    goal, budget, cfg = experiment.given(brief) if "experiment" in cmds else (brief, None, None)
+    out = {"brief": goal, "found": found, "budget": budget, "cfg": cfg, "experiment": "experiment" in cmds}
+    if found:
+        out["estimate"] = race.estimate(wid, len(found))
+    return out
+
+
+def _send(wid: str, t: dict, cmds: list[str], now: bool = False, go: bool = False, soon: bool = False, modes: dict | None = None) -> dict:
     """Start the agent on the message just added, or, with !!later, leave it for the window to have room.
 
     While the agent works, the message waits for the turn to end (the queue), unless it is sent `now`.
@@ -302,7 +318,22 @@ def _send(wid: str, t: dict, cmds: list[str], now: bool = False, go: bool = Fals
             t["local"] = store.now()
         if "server" in cmds:
             t.pop("local", None)
+        held = measure = False
+        if modes and modes["found"]:  # !!race: nothing starts before the owner's go-ahead on the card (race.py)
+            race.ask(t, modes["brief"], modes["found"], {"budget": modes["budget"], "cfg": modes["cfg"]} if modes["experiment"] else None,
+                     modes["estimate"])
+            t["messages"][-1].pop("pending", None)
+            held = True
+        elif modes and modes["experiment"]:  # !!experiment: the agent proposes the measure, or Swim takes the baseline first
+            experiment.begin(t, modes["brief"], modes["budget"], modes["cfg"])
+            measure = bool(modes["cfg"])
+        elif (t.get("experiment") or {}).get("state") == "running" and t["messages"][-1].get("who") == "You":
+            t["experiment"].update(state="paused", why="You wrote in the thread: the loop waits for you. Resume when you are done.")
         store.save_thread(t)
+    if held:
+        return t
+    if measure:  # the baseline is measured, then the turn starts with the owner's message (experiment.py)
+        return experiment.start(wid, t["id"], PORT)
     if t["later"]:
         return t
     if soon:  # a new thread: opening its Composio session, its worktree and its prompt took seconds before the page saw it;
@@ -330,9 +361,13 @@ def reply(wid: str, tid: str, body: Message, request: Request):
     via = body.via == "zero" and not getattr(request.state, "agent", None) and bool(store.get_thread(wid, tid).get("origin"))
     asker = _asker(wid, request)  # an agent of this workspace reporting here (to its parent thread): signed with its name
     who, extra = _signed(asker) if asker else (agent.FROM_ZERO if zero else "You", {"via": "zero"} if via else None)
+    here = store.get_thread(wid, tid)
+    if asker and (asker.get("racer") or {}).get("race") == tid:
+        raise HTTPException(403, "an entrant of a race does not post to the race's thread")
+    modes = _modes(wid, text, cmds, here.get("model") or "")
     t = store.add_message(wid, tid, who, "user", text, pending=True, files=files, extra=extra)
     habits.happened(wid, "thread.replied", text, tid)
-    return full(_send(wid, t, cmds, body.now, go=commands.given(text, cmds, getattr(request.state, "agent", None))))
+    return full(_send(wid, t, cmds, body.now, go=commands.given(text, cmds, getattr(request.state, "agent", None)), modes=modes))
 
 
 @router.post("/api/ws/{wid}/threads/{tid}/branch")
@@ -701,6 +736,8 @@ def merge(wid: str, tid: str, request: Request):
     own, into_own = held == (wid, tid), bool(parent) and held == (wid, parent["id"])
     if shown and not (own or into_own):
         raise HTTPException(403, "an agent merges its own thread, or a sub-thread of its own")
+    if shown and t.get("racer"):
+        raise HTTPException(403, "an entrant of a race is merged by the owner's pick, never by an agent (race.py)")
     if agent.running(t) and not own:
         raise ValueError("Main is still working here. Merge when it has finished.")
     if parent and parent.get("branch") and agent.running(parent) and not into_own:

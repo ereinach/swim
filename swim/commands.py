@@ -4,7 +4,8 @@ Each command is one entry of COMMANDS. Most tell the agent what to do with the m
 `fast` and `go` change how its turn runs (`go`: no approvals for that turn, see `given`), and `later` holds the message until the subscription has room to
 spare (see `due`). The same check wakes a specialist that asked for it when the five-hour window is
 underused (see `idle`). `local` marks the thread (`local` on it, until `server`): each of its turns is told to run what is heavy on the
-workspace's build machine (buildhost.py), not on this computer. The web app completes a command as it is typed, from `GET /api/commands`.
+workspace's build machine (buildhost.py), not on this computer. `experiment` and `race` start the modes of experiment.py and
+race.py (routes/threads.py `_send`), told to the agent by their own prompt sections. The web app completes a command as it is typed, from `GET /api/commands`.
 """
 
 import re
@@ -41,6 +42,10 @@ COMMANDS = [
     {"name": "local", "aliases": ["mac"], "about": "From now on, this thread's heavy work runs on your build machine, not here",
      "ask": ""},
     {"name": "server", "about": "Back to running all of this thread's work here (undoes !!local)",
+     "ask": ""},
+    {"name": "experiment", "about": "Loop on this: one change a turn, kept when a measured number gets better, else reverted",
+     "ask": ""},
+    {"name": "race", "about": "Give this to several agents at once (!!race opus codex …, !!race 3 …) and merge the best",
      "ask": ""},
     {"name": "agent", "about": "Hand this to the right specialist",
      "ask": "Do not answer this yourself: hand it to the specialist agent best suited to it, in a sub-thread with its id, "

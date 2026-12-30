@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, auth, shellkeys, backlog, budget, blocks, bookmarks, books, buildhost, kbhistory, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, friction, guardian, h2h, habits, hire, history, leftover, lessons, legacy, onward, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
+from . import agents, auth, experiment, race, shellkeys, backlog, budget, blocks, bookmarks, books, buildhost, kbhistory, cards, clis, commands, compose, composio, confine, connect, consulted, contribute, day, files, friction, guardian, h2h, habits, hire, history, leftover, lessons, legacy, onward, permissions, pilot, projector, quick, ram, records, replan, reports, runners, settings, shop, store, surfaces, terminal, titles, usage, waitline
 
 AGENT = "Main"  # what replies written before agents had names are signed with (see `named`)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort levels
@@ -305,7 +305,7 @@ History is the index: search it (grep the entries and digests) before anything e
 
 ## Resources attached to this workspace
 {resources}
-{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{leftover.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid, t)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{shellkeys.prompt(ws)}{team}{agents.workflows()}
+{projects(wid, t)}{quick.prompt(t)}{people}{tasks}{books.prompt(wid)}{web(ws)}{pilot.prompt(wid) if books.on(wid) else pilot.dev_prompt(wid)}{projector.prompt(wid, t)}{''.join(more(wid) for more in MORE)}{terminal.prompt(wid, (t or {}).get('id', ''))}{leftover.prompt(wid, (t or {}).get('id', ''))}{buildhost.prompt(wid, t)}{experiment.prompt(t)}{race.prompt(t)}{habits.prompt(wid)}{apps}{clis.prompt(settings.effective(ws)['env'])}{shellkeys.prompt(ws)}{team}{agents.workflows()}
 ## How to reply
 - Write short, plain markdown for the owner. Lead with the outcome.
 - When the work has several steps, track it with a plan block. Resend the whole block every time it changes:
@@ -576,7 +576,7 @@ def start(wid: str, tid: str, port: int, now: bool = False) -> dict:
         auto = not now and waitline.automated(pending)
         ws = store.workspace(wid)
         eff = settings.effective(ws)  # global settings, fine-tuned by the workspace
-        name = "claude" if t.get("fix") else settings.runner(ws)  # a fix of Swim is Claude Code's: Opus or Fable only
+        name = "claude" if t.get("fix") else t.get("runs_on") or settings.runner(ws)  # a fix of Swim is Claude Code's: Opus or Fable only; a racer may run on another (race.py)
         runner = runners.get(name)
         program = shutil.which(runner.PROGRAM)
         if not program:
@@ -1186,6 +1186,11 @@ def _tail(wid: str, tid: str, port: int, proc: subprocess.Popen | None) -> None:
         if result is not None:
             try:
                 budget.spent(wid, store.get_thread(wid, tid).get("agent_id") or "", result.get("total_cost_usd"))
+                with store.lock:  # what the thread cost so far, and its turns: what a race's estimate reads (race.py)
+                    tc = store.get_thread(wid, tid)
+                    tc["cost"] = round(float(tc.get("cost") or 0) + float(result.get("total_cost_usd") or 0), 4)
+                    tc["turns"] = int(tc.get("turns") or 0) + 1
+                    store.save_thread(tc)
             except Exception as exc:  # what it cost is a measure, never a reason to lose the reply
                 print(f"The cost of a run was not written down: {exc}", file=sys.stderr)
             window = ((result.get("modelUsage") or {}).get(ctx.get("model")) or {}).get("contextWindow")
@@ -1332,6 +1337,10 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
             pass  # never leave a thread stuck as "working" over a button
     body, items = projector.parse_project(body)
     body, asks = blocks.parse(body)  # questions and decisions the owner answers with a click
+    if before.get("experiment"):  # the measure an experiment's agent proposes, Started by the owner (experiment.py)
+        body, measure = experiment.parse(body)
+        if measure:
+            asks["experiment"] = measure
     body, emails = compose.parse_email(body)  # emails the owner edits, then saves as drafts or sends
     if emails:
         asks["emails"] = compose.channel(wid, compose.files(wid, emails))
@@ -1429,13 +1438,18 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
             asks["approve"]["steps"] = [k["title"] for k in plan]
             extra["approve"] = asks["approve"]
         blocked = any(k["status"] == "block" for k in plan)
+        ran = [m for i, m in enumerate(before["messages"]) if i in ((before.get("run") or {}).get("sent") or [])]
+        looping = (t.get("experiment") or {}).get("state") == "running"  # an experiment's loop follows its turns, not onward
+        stop_loop = ("" if not looping else "The agent stopped: the turn ended on an error." if needs_you
+                     else "The agent said the goal is met." if achieved
+                     else "The agent asks you something: answer it, then Resume." if blocks.waits({k: v for k, v in asks.items() if k != "checks"})
+                     else "The session limit was hit." if t.get("limit") else "")
         try:  # what follows by itself: the next step of the plan, or a failed check fixed once (onward.py)
-            ran = [m for i, m in enumerate(before["messages"]) if i in ((before.get("run") or {}).get("sent") or [])]
-            on = onward.decide(before, t, asks, onward.steps(wid, tid),
+            on = {} if looping else onward.decide(before, t, asks, onward.steps(wid, tid),
                                stopped=needs_you or bool(achieved) or bool(before.get("setup")) or any(m.get("compact") for m in ran))
         except Exception:
             on = {}  # never leave a thread stuck as "working" over its next turn
-        t["needs_you"] = needs_you or blocked or bool(on.get("stalled")) or (blocks.waits(asks) and not on.get("say"))
+        t["needs_you"] = needs_you or (blocked and not (looping and not stop_loop)) or bool(on.get("stalled")) or (blocks.waits(asks) and not on.get("say"))
         t["why"] = (why or ("stalled" if on.get("stalled") else "blocked" if blocked else blocks.why(asks) if blocks.waits(asks) else "reply")) if t["needs_you"] else ""
         by_agents = sent_by_agents(before)  # a turn only other agents asked for: the owner is not called for it
         t["unread"] = t["needs_you"] or not by_agents or bool(t.get("unread"))
@@ -1494,6 +1508,11 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
             replan.start(wid, tid, said["messages"][-1]["id"])
         except Exception:
             pass
+    if looping:  # its work committed and its reply in place: measured, kept or reset to the best (experiment.py)
+        try:
+            experiment.after(wid, t, ran, stop_loop, habits.PORT)
+        except Exception as exc:
+            print(f"An experiment's turn was not judged: {exc}", file=sys.stderr)
     if on.get("say"):
         try:
             onward.say(wid, tid, on["say"], on.get("mark"))  # the turn's follower starts it (`_tail`), in its place in the line
@@ -1503,6 +1522,11 @@ def _finish(wid: str, tid: str, text: str, needs_you: bool = False, session_id: 
         titles.start(wid, tid)  # after its 1st, 5th and 15th exchange, the thread is named again
     except Exception:
         pass
+    if t.get("racer"):  # once no entrant is at work, the race asks the owner to pick (race.py)
+        try:
+            race.ended(wid, store.get_thread(wid, tid))
+        except Exception:
+            pass
     ram.wake_soon(habits.PORT)  # this turn's memory is free again: the queued turns there is room for start
     if t.get("merge_held") or store.held_merges(wid, tid):  # merges held while a parent worked: made now if they can be
         threading.Thread(target=merge_held, args=(wid, tid), daemon=True, name="merge-held").start()

@@ -84,6 +84,20 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   automated ones (`waitline._by_itself`) and wait for the reserve whoever the agent (`budget.holds`). The page draws
   its message as one muted line (`m.onward` in `web/thread.js`). Agents are told in "How to reply": a plan is carried
   out, dated work is an event, an approve block only when asked or costly to undo. Standard library only.
+- `swim/experiment.py`, `swim/race.py`, `routes/experiment.py`, `web/experiment.js`: experiments and races (CONCEPTS.md,
+  Thread), after karpathy/autoresearch. `!!experiment <goal>` (a number first: the most tries; `cmd: <command> | lower`
+  gives the measure): `experiment` on the thread; the agent proposes the measure in an `experiment` block (`parse`, kept on
+  the reply, a go-ahead card, `experimentProposal`), the owner Starts it (`start`: the baseline, measured by Swim). Then each
+  turn that ends well is judged by Swim, never the agent (`after` from `agent._finish`, after the commit, in place of
+  onward; `judge`: the command run in the worktree under `confine.wrap`, its last number or `pattern`'s; better kept, else
+  `git reset --hard` to `best_sha`; no number, a crash), and the next turn starts with an `onward` message marked
+  `experiment` (automated, waitline.py). Ends at `budget` or `PATIENCE`; a card, an error, an archive block or the owner's
+  message pauses it (`paused`, Resume). `!!race <models or a count> <brief>` (`entrants`: opus, sonnet, haiku, fable,
+  codex): `race` on the thread, held for a confirm card with `estimate` (the median `cost` and `turns` of the workspace's
+  recent threads, counted per thread by agent.py, beside `budget.left`); Go ahead (`go`) makes one background sub-thread
+  each (`racer` on it, `runs_on` for Codex: the runner `agent.start` uses), with `!!experiment` too each one an experiment.
+  A racer never merges itself nor posts to the race (the routes refuse); once none is at work (`ended`) the owner picks
+  (`standing`, `pick`: merged, every entrant archived). Writes the owner's only. Standard library only.
 - `swim/budget.py`: the specialists' budget. A reserve, not a cap: a specialist's turn that no message of the owner's asked
   for (its calendar, a habit, Swim) waits while less than `agent_reserve` % (Zero's preference, 30) of the five-hour or
   weekly window is left (`holds`, in `agent.start`; `reserve` on the thread), and `wake` starts it, from the later routine
@@ -579,8 +593,8 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
 - `swim/mailboxes.py`: the services mail is fetched from (Gmail, Outlook, a web session as `Session`), one class each
   in `SERVICES`, read through Composio's API. mail.py keeps and sorts what they bring.
 - `swim/sessions.py`: web sessions, services read through a sign-in in the desktop app's browser where no API reaches
-  (LinkedIn's, X's and Instagram's messages, each asked as the site's own page asks; Facebook signed in to for browsing only, `reads` False:
-  shared like the others so the workspace's browser and the pilot open it as the owner, nothing read). Each workspace has its own browser profile. Zero's are apps like the others: a button in
+  (LinkedIn's, X's and Instagram's messages, each asked as the site's own page asks; Messenger's 1:1 chats on Facebook's session, end-to-end
+  encrypted, read from the page as drawn, an unread chat never opened so no "Seen" goes, a reply opened in the owner's browser with its text on the clipboard). Each workspace has its own browser profile. Zero's are apps like the others: a button in
   Settings → Apps (`WEB_PICKS`), listed with the accounts (`sessions.accounts`), ticked under Apps in Preferences
   (`web:<service>:zero` in `accounts`); one signed in to in another workspace stays its own (`web/sessions.js`). Read once, where
   signed in, kept in that workspace's `runs/sessions/`. A push that brought the same as the last look fetches no Inbox (`push`
@@ -960,6 +974,15 @@ CONCEPTS.md too. The design reference is `design/Main.dc.html`.
   layers in `base.css` (`--z-page`, `--z-pop`, `--z-cover`, `--z-float`), never a number of its own.
 - `swim/web/soup.js`: two easter eggs (VISION, "2% unhinged"): the screensaver, a Life soup after two idle minutes,
   and the Life board a double click on the wordmark opens.
+- `swim/web/storybook.html`, `web/storybook/`: the storybook, every design choice on one page (`/storybook.html`, opened in the
+  projector to annotate a piece): the palette worked out for any workspace colour, light and dark, the type, the layers, the Life
+  icons, the controls, the conversation and every card, each drawn by the app's own code (its stylesheets read from index.html,
+  its renderers loaded as the phone's page loads them; `api` replaced, so no button acts). Each story is a `[data-story]` that
+  names the file drawing it. The cards are sample replies run through the real parsers by `scripts/storybook.py` into
+  `storybook/samples.json` (run it again when a block changes; `tests/test_storybook.py` says when). A new card gets a story there.
+  The screens outside a thread (the bar and rail, the Inbox, a mail, the calendar, Knowledge, Preferences, My day, the projector) are
+  `storybook/pages.js`: each drawn by its own page function (`chrome`, `inbox`, `mail`, `calendar`, `knowledge`, `dayPage`…) into its
+  story's box, given the id `main` while it draws (`sbPage`), the server's answers made up there (`SB_FIX`). A new screen gets an entry of `SCREENS`.
 - `swim/web/devtools/`: tools for working on Swim, not part of the product. `palette.js`, the palette lab (Ctrl+Option+P):
   a floating panel: pick an origin colour, see its palette as a swatch and on the app, change any colour, read each
   in HSL, HSV, HWB and as the difference from the origin. Hooked

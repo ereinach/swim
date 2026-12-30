@@ -115,7 +115,7 @@ test('instagram: a query\'s number, found in a script of the page', () => {
 
 test('instagram: a graphql answer, its data or what went wrong', () => {
   assert.deepEqual(ig.answer('for (;;);{"data":{"a":1}}'), { a: 1 });
-  assert.equal((() => { try { ig.answer('{"error":1357001}'); } catch (e) { return e.kind; } })(), 'signedout');
+  assert.equal((() => { try { ig.answer('{"error":1357001}'); } catch (e) { return e.kind; } })(), '');   /* the page opened signed in: no sign-out */
   assert.equal((() => { try { ig.answer('{"errors":[{"code":1675004}]}'); } catch (e) { return e.kind; } })(), 'pushback');
   assert.equal((() => { try { ig.answer('{"errors":[{"message":"bad doc"}]}'); } catch (e) { return e.kind; } })(), 'refused');
   assert.match(ig.otid(), /^\d{18,}$/);
@@ -128,7 +128,17 @@ test('instagram: errors tell a sign-out, a check and a push back apart', () => {
   assert.equal(ig.trouble({ status: 200, url: 'https://www.instagram.com/api/graphql' }), null);
 });
 
-test('facebook: signed in to by its cookie, and nothing to read', () => {
+test('facebook: signed in to by its cookie, and read (Messenger, tests/desktop/facebook.test.js)', () => {
   assert.equal(facebook.cookie, 'c_user');
-  assert.equal(facebook.read, undefined);
+  assert.equal(typeof facebook.read, 'function');
+});
+
+test('instagram: a query posted as the Messages page posts it', () => {
+  const f = ig.form({ page: { dtsg: 'ab', lsd: 'L', eimu: '1784' }, me: { urn: '42' }, state: {} }, 'PolarisDirectInboxQuery', { a: 1 });
+  assert.equal(f.av, '1784');
+  assert.equal(f.__user, '0');
+  assert.equal(f.jazoest, '2' + (97 + 98));
+  assert.equal(f.variables, '{"a":1}');
+  assert.ok(f.doc_id);
+  assert.equal(ig.form({ page: { dtsg: '', lsd: '' }, me: { urn: '42' }, state: {} }, 'x', {}).av, '42');
 });

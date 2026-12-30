@@ -124,7 +124,9 @@ function answer(text) {
   try { json = JSON.parse(String(text || '').replace(/^for \(;;\);/, '')); } catch { throw fail('Instagram answered something that is not JSON', ''); }
   const codes = [json.error, ...(json.errors || []).map((e) => e && e.code)].filter(Boolean).map(Number);
   const said = json.errorSummary || json.errorDescription || ((json.errors || [])[0] || {}).message || '';
-  if (codes.includes(1357001)) throw fail('Signed out of Instagram', 'signedout');
+  /* "Please log in" to a query, though the Messages page just opened signed in (page()): the request lacks what the
+     page sends (its account in `av`), never a sign-out: a real one sends the page to the login first. */
+  if (codes.includes(1357001)) throw fail(`Instagram refused the query as not signed in (1357001)${said ? ': ' + String(said).slice(0, 120) : ''}`, '');
   if (codes.includes(1675004)) throw fail('Instagram asked to slow down', 'pushback');
   if (codes.includes(1357004)) throw fail('Instagram asked to reload the page', 'stale');
   if (!json.data || codes.length) throw fail(`Instagram refused the query${said ? ': ' + String(said).slice(0, 120) : ''}`, 'refused');
@@ -252,13 +254,22 @@ async function discover(wc, names) {
   })()`, true), 'reading the page\'s scripts', 3 * LIMIT);
 }
 
+/* A query's form, as the Messages page posts it: the account in `av` (its IG_USER_EIMU, else the ds_user_id cookie),
+   `__user` 0 (the Facebook user, none on Instagram: an Instagram id there is a mismatch, answered "please log in"),
+   `jazoest` worked out from fb_dtsg as the page does. Pure. */
+function form(ctx, name, variables) {
+  const dtsg = ctx.page.dtsg || '';
+  return {
+    av: ctx.page.eimu || ctx.me.urn || '', __user: '0', __a: '1', __d: 'www', __comet_req: '7',
+    fb_dtsg: dtsg, jazoest: '2' + [...dtsg].reduce((n, c) => n + c.charCodeAt(0), 0), lsd: ctx.page.lsd,
+    fb_api_caller_class: 'RelayModern', fb_api_req_friendly_name: name, variables: JSON.stringify(variables),
+    server_timestamps: 'true', doc_id: (ctx.state.docs || {})[name] || DOCS[name],
+  };
+}
+
 /* One query, by its name: with the number kept, else known; refused, the page's own number is looked for once. */
 async function gql(wc, ctx, name, variables) {
-  const ask = () => fetchIn(wc, BASE + '/api/graphql', {
-    __a: '1', __d: 'www', __user: ctx.me.urn, fb_dtsg: ctx.page.dtsg, lsd: ctx.page.lsd, fb_api_caller_class: 'RelayModern',
-    fb_api_req_friendly_name: name, variables: JSON.stringify(variables), server_timestamps: 'true',
-    doc_id: (ctx.state.docs || {})[name] || DOCS[name],
-  }, { 'X-IG-App-ID': ctx.page.app, 'X-FB-LSD': ctx.page.lsd, 'X-FB-Friendly-Name': name, 'X-ASBD-ID': '129477' }).then(answer);
+  const ask = () => fetchIn(wc, BASE + '/api/graphql', form(ctx, name, variables), { 'X-IG-App-ID': ctx.page.app, 'X-FB-LSD': ctx.page.lsd, 'X-FB-Friendly-Name': name, 'X-ASBD-ID': '129477' }).then(answer);
   try { return await ask(); } catch (err) {
     if (err.kind === 'stale') { ctx.page = await page(wc); return ask(); }
     if (err.kind !== 'refused' || ctx.looked) throw err;
@@ -344,4 +355,4 @@ async function send(wc, state, item, { pause }) {
   });
 }
 
-module.exports = { cookie: 'sessionid', signedIn, read, send, conversations, messages, viewer, trouble, iso, settings, entry, docIn, answer, textOf, otid, discover, DOCS };
+module.exports = { cookie: 'sessionid', signedIn, read, send, conversations, messages, viewer, trouble, iso, settings, entry, docIn, answer, form, textOf, otid, discover, DOCS };

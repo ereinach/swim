@@ -20,12 +20,13 @@ const WHATSAPP_MARK = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidd
 const X_MARK = brandIcon('M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z');
 /* Instagram's: a rounded square, a lens and a dot, drawn here. */
 const INSTAGRAM_MARK = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="12" height="12" rx="3.5"/><circle cx="8" cy="8" r="2.8"/><circle cx="11.6" cy="4.4" r=".6" fill="currentColor" stroke="none"/></svg>';
-const SESSION_MARKS = { linkedin: LINKEDIN_MARK, whatsapp: WHATSAPP_MARK, x: X_MARK, instagram: INSTAGRAM_MARK };
+const MESSENGER_MARK = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.5C4.3 1.5 1.5 4.2 1.5 7.7c0 1.9.8 3.5 2.2 4.6v2.2l2-1.1c.7.2 1.5.3 2.3.3 3.7 0 6.5-2.7 6.5-6.1S11.7 1.5 8 1.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M4.3 9.6 6.9 6.8l1.4 1.4 2.4-1.4-2.6 2.8-1.4-1.4z" fill="currentColor"/></svg>';
+const SESSION_MARKS = { linkedin: LINKEDIN_MARK, whatsapp: WHATSAPP_MARK, x: X_MARK, instagram: INSTAGRAM_MARK, facebook: MESSENGER_MARK };
 const mailIcon = (c) => SESSION_MARKS[c.app] || (c.app === 'outlook' ? OUTLOOK_ICON : GMAIL_ICON);
 const MAIL_WHY = { contact: 'In your contacts', reply: 'Replies to you', 'placed:you': 'Placed here by you', 'placed:step': 'Placed here by the sort', rest: 'Not taken by another workspace' };
 const mailWhy = (w) => MAIL_WHY[w] || (String(w).startsWith('filter:') ? 'Let in by a filter' : '');
 const mailWho = (p) => p.name ? `${esc(p.name)} <span class="mu">&lt;${esc(p.address)}&gt;</span>` : esc(p.address);
-const mailService = (m) => ({ outlook: 'Outlook', linkedin: 'LinkedIn', whatsapp: 'WhatsApp', x: 'X', instagram: 'Instagram' })[m.app] || 'Gmail';
+const mailService = (m) => ({ outlook: 'Outlook', linkedin: 'LinkedIn', whatsapp: 'WhatsApp', x: 'X', instagram: 'Instagram', facebook: 'Messenger' })[m.app] || 'Gmail';
 
 const FUNNEL_ICON = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></svg>';
 
@@ -429,7 +430,7 @@ function mailReplyWire(c) {
 function mailDraftBar(c, last) {
   const d = c.draft, waiting = (c.outbox || []).filter((o) => o.state === 'waiting'), failed = (c.outbox || []).filter((o) => o.state === 'failed');
   return `<div class="mailreply maildraft">
-    ${waiting.map((o) => `<div class="mu">Sending: “${esc(o.text.slice(0, 120))}”. ${last.app === 'whatsapp' ? 'WhatsApp opens on the Mac with it typed in: press Enter there.' : 'The desktop app sends it within a minute.'}</div>`).join('')}
+    ${waiting.map((o) => `<div class="mu">Sending: “${esc(o.text.slice(0, 120))}”. ${last.app === 'whatsapp' ? 'WhatsApp opens on the Mac with it typed in: press Enter there.' : last.app === 'facebook' ? 'Messenger opens in your browser with the text on the clipboard: paste it and press Enter.' : 'The desktop app sends it within a minute.'}</div>`).join('')}
     ${failed.slice(-1).map((o) => `<div style="color:var(--adv)">Not sent: ${esc(o.error || 'the service refused it')}. It is back as a draft below.</div>`).join('')}
     <form class="mailform"><textarea name="text" rows="5" placeholder="Write a reply to ${esc(mailService(last))}" aria-label="Reply">${esc(d ? d.text : '')}</textarea>
       <div class="inline"><button class="pill" type="submit">Send</button><span class="mu mailerr">${d ? (d.by === 'agent' ? `Drafted by ${esc(agentName())}: read it before sending.` : 'Draft saved.') : ''}</span></div></form></div>`;

@@ -17,7 +17,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SERVICES = ['linkedin', 'whatsapp', 'x', 'instagram', 'facebook'];   /* one reader each, in readers/ */
-/* A reader with no `read` (Facebook) is for browsing only: its sign-in is said and shared, nothing is read. */
+/* A reader with no `read` is for browsing only: its sign-in is said and shared, nothing is read. */
 /* A service's reader, as its file is now: one that changed since it was loaded (a fix merged while Swim runs) is
    loaded again, so it does not wait for the owner to quit and reopen the window. One that no longer loads keeps the last. */
 const loaded = {};

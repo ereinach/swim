@@ -1,5 +1,25 @@
 'use strict';
 
+/* ---------------------------------------------------------------- following the end */
+/* Whether the page follows the conversation's end as it grows: yes until the owner scrolls up, and again once they come
+   back down to the end. A distance alone ("within 80 px of the end") held the owner there: a trackpad scrolls a few
+   pixels at a time, and the next word of an agent at work took the page back down before it got past 80. Pure: given
+   whether it followed, the last place and this one, it says whether it follows now. */
+function followsEnd(was, before, top, client, height) {
+  if (top + client >= height - 1) return true;   /* at the end, to the pixel (a page that shrank is put there too) */
+  if (top < before - 0.5) return false;          /* scrolled up: what grows below no longer brings the page down */
+  return was;
+}
+const FOLLOW = { on: true, top: 0 };
+/* The thread page asks it before following its end; a page just opened follows it unless it opened scrolled up (app.js). */
+const mainFollows = () => FOLLOW.on;
+function followFrom(m) { FOLLOW.top = m.scrollTop; FOLLOW.on = m.scrollTop + m.clientHeight >= m.scrollHeight - 1; }
+if ($('#main')) $('#main').addEventListener('scroll', (e) => {
+  const m = e.target;
+  FOLLOW.on = followsEnd(FOLLOW.on, FOLLOW.top, m.scrollTop, m.clientHeight, m.scrollHeight);
+  FOLLOW.top = m.scrollTop;
+}, { passive: true });
+
 /* ---------------------------------------------------------------- thread */
 function newThread() {
   const parent = S.route.arg;
@@ -28,7 +48,7 @@ function wrote(t, m, i) {
 /* One message of the thread. */
 function message(t, m, i, last) {
   if (m.call) return callChat(t, m, last);
-  if (m.onward) return `<div class="msg onward mu ${last}" data-i="${i}" title="${esc(m.text)}">${m.onward.fix ? 'Sent back by Swim to fix a failed check' : `Carried on by itself${m.onward.n ? `, turn ${m.onward.n} of ${m.onward.of}` : ''}`} · ${hour(m.time)}</div>`;   /* swim/onward.py */
+  if (m.onward) return `<div class="msg onward mu ${last}" data-i="${i}" title="${esc(m.text)}">${m.onward.experiment ? xonward(m.onward) : m.onward.fix ? 'Sent back by Swim to fix a failed check' : `Carried on by itself${m.onward.n ? `, turn ${m.onward.n} of ${m.onward.of}` : ''}`} · ${hour(m.time)}</div>`;   /* swim/onward.py */
   if (m.role === 'user') return `<div class="msg you ${last}" data-i="${i}">${cmdTags(m.commands, m.off)}${m.text ? `<div class="body">${md(m.text)}</div>` : ''}${attached(m.files)}
     <div class="who mu">${typeof youActs === 'function' ? youActs(t, m, i) : ''}${esc(acrossWho(t, m, acrossSeat(t), zeroName()))} · ${hour(m.time)}${m.edited ? ' · edited' : ''}</div></div>`;   /* rewind.js: fork, edit, delete */
   return `<div class="msg agent ${isMain(t, m.who) ? 'main' : ''} ${last}" data-i="${i}" style="--rail:${rail(m.who, isMain(t, m.who))}">
@@ -73,7 +93,8 @@ function threadParts(t) {
     (t.approvals || []).filter((a) => !a.decision).map(approval).join(''),
     (t.running ? `<div class="working" role="status">${Life.icon((t.approvals || []).some((a) => !a.decision) ? 'asking' : 'working', { size: 12 })}<span>${esc(who)}${on ? ' · ' + esc(on) : ''} · ${(t.approvals || []).some((a) => !a.decision) ? 'Waiting for your answer' : esc(t.activity || 'Working')}</span><button id="stop" data-layer="ctrl" data-key="s">Stop</button></div>` : ''),
     (!t.running && (t.auth_retry || []).length ? signin('thread') : ''),
-    limitCard(t), failedCard(t), stalledCard(t), contextCard(t));   /* blocks.js */
+    limitCard(t), failedCard(t), stalledCard(t), contextCard(t),   /* blocks.js */
+    typeof experimentCard === 'function' ? experimentCard(t) + raceCard(t) : '');   /* experiment.js */
   const msgs = pieces.join('');
   const done = t.tasks.filter((k) => k.status === 'done').length;
   const note = { run: who, block: 'Needs you' };
@@ -334,7 +355,7 @@ async function thread(fresh, given) {   /* given: the thread as the page holds i
   const { msgs, pieces, plan } = threadParts(t);
   if (msgs + plan === S.last) return;
   const grew = S.last !== '', main = $('#main');
-  const end = main.scrollTop + main.clientHeight >= main.scrollHeight - 80;   /* scrolled up to read: left there */
+  const end = mainFollows();   /* scrolled up to read, even a little: left there */
   if (!S.last.trim()) $('#msgs').pieces = null;   /* asked to draw it all again: what is on screen was changed in place */
   S.last = msgs + plan;
   const keep = typing();

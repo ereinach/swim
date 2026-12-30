@@ -408,15 +408,13 @@ def test_x_and_instagram_are_read_and_shared_like_linkedin(home):
     assert [m["text"] for m in sessions.messages(sessions.account("zero", "instagram"))] == ["Hello"]
 
 
-def test_facebook_is_signed_in_to_for_browsing_only(home):
-    """Facebook's sign-in is said and shared, so the workspace's browser opens Facebook as the owner, but nothing is read."""
+def test_facebook_is_read_and_shared(home):
+    """Facebook's sign-in is said and shared like the others, and read in Zero: Messenger's 1:1 chats."""
     acme = store.add_workspace(home / "acme", "Acme")["id"]
     sessions.report("zero", "facebook", True)
     plan = sessions.plan()
-    assert "facebook" not in plan["profiles"]["zero"]["read"] and plan["services"]["facebook"]["reads"] is False
+    assert "facebook" in plan["profiles"]["zero"]["read"] and plan["services"]["facebook"]["reads"] is True
     row = next(a for a in sessions.accounts() if a["app"] == "facebook")
-    assert row["status"] == "ACTIVE" and row["reads"] is False
+    assert row["status"] == "ACTIVE" and row["reads"] is True
     access.grant(acme, "account", [sessions.account("zero", "facebook")], True)
     assert sessions.plan()["profiles"][acme]["copy"] == ["facebook"]
-    own = next(r["own"] for r in sessions.public(acme)["services"] if r["own"]["service"] == "facebook")
-    assert own["reads"] is False

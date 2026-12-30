@@ -1,0 +1,15 @@
+/* Experiments and races (experiment.js) */
+.block.xprop .xfield { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.block.xprop .xfield span { color: var(--mu); }
+.block.xprop .xfield input, .block.xprop .xfield select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; }
+.block.xprop .xfield input[data-x="cmd"] { font-family: var(--mono, ui-monospace, monospace); }
+.block.xprop .xrow { display: flex; gap: 12px; flex-wrap: wrap; }
+.block .xout { max-height: 160px; overflow: auto; font-size: 12px; margin: 0; white-space: pre-wrap; }
+.block.xcard { border-color: var(--line); background: transparent; padding: 12px 16px; gap: 8px; }
+.block.xcard .xsum { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+.block.xcard .xtries { width: 100%; border-collapse: collapse; font-size: 13px; }
+.block.xcard .xtries td, .block.xcard .xtries th { padding: 3px 8px 3px 0; text-align: left; vertical-align: baseline; }
+.block.xcard .xtries th { color: var(--mu); font-weight: normal; }
+.block.xcard .xtries tr.reverted td:nth-child(2) { opacity: .6; }
+.block.xcard .xtries tr.kept td:nth-child(3) { color: var(--ac); }
+.block.xcard .xtries tr.said td { padding-top: 0; }

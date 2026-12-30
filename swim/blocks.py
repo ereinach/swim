@@ -223,7 +223,7 @@ def waits(extra: dict) -> bool:
 
 
 WHY = ("reply", "blocked", "lock", "waiting", "error", "stalled")  # what the owner is needed for: a thread's `why`, one icon each
-GO_AHEAD = ("confirm", "approve")  # a decision made ready: it waits for the owner's go-ahead, not for words
+GO_AHEAD = ("confirm", "approve", "experiment")  # a decision made ready: it waits for the owner's go-ahead, not for words
 
 
 def why(extra: dict) -> str:

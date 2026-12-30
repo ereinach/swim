@@ -18,7 +18,7 @@ Replies: a draft is kept on its conversation (`drafts`), written by the owner or
 Send, confirmed, puts it in the outbox (`outbox`); the desktop app sends it at its next look, through the sign-in
 the conversation was read with, and says how it went. An agent never sends.
 
-A session may be for browsing only (`reads` False in SERVICES: Facebook): signed in to and shared like the others, so
+A session may be for browsing only (`reads` False in SERVICES; none is now): signed in to and shared like the others, so
 the workspace's browser and its agent open the service's pages as the owner, with nothing read into the Inbox.
 
 A local session (`local` in SERVICES: WhatsApp, read from WhatsApp Desktop's own database on the Mac) has no
@@ -46,11 +46,9 @@ SERVICES = {
     "x": {"name": "X", "domains": [".x.com", "x.com"], "signin": "https://x.com/i/flow/login", "label": "X"},
     "instagram": {"name": "Instagram", "domains": [".instagram.com", "www.instagram.com", "instagram.com"],
                   "signin": "https://www.instagram.com/accounts/login/", "label": "INSTAGRAM"},
-    # Signed in to for browsing only: its pages are open to the workspace's browser and its agent (the pilot), with the
-    # owner's sign-in, and nothing is read into the Inbox yet (Messenger's chats are end-to-end encrypted: a reader of
-    # the page as drawn is its own piece of work).
+    # Messenger's 1:1 chats, read from the page as drawn: they are end-to-end encrypted (desktop/readers/facebook.js).
     "facebook": {"name": "Facebook", "domains": [".facebook.com", "www.facebook.com", "facebook.com"],
-                 "signin": "https://www.facebook.com/login/", "label": "FACEBOOK", "reads": False},
+                 "signin": "https://www.facebook.com/messages", "label": "MESSENGER"},
 }
 DAYS = 90  # days of messages kept
 HOME = "zero"  # the only workspace whose sessions may be granted to others

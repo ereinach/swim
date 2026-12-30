@@ -99,7 +99,21 @@ to Main in a few lines, and nothing reaches you; the week a renewal needs a yes,
 *Example: "Add a dark mode to the settings page." The agent plans, edits, runs the tests on its branch, merges, and
 suggests archiving. Meanwhile another thread in the same project is rewriting the onboarding.*
 
-Code: `swim/store.py`, `swim/agent.py`, `swim/onward.py`, `swim/branchoff.py`.
+An **experiment** is a thread that is judged by a number (`!!experiment`). The agent's first turn proposes a command
+that measures the work, and you start the loop once from its card. Swim takes the baseline, then after each turn runs
+the command itself: a better number keeps the commit, anything else puts the branch back at the best commit. It ends
+after its tries, or after five in a row with no gain; a card or a message of yours pauses it.
+
+*Example: "!!experiment Bring the state refresh under 50 ms." The agent proposes `uv run python scripts/bench_state.py`,
+lower is better, 72 now. You click Start. Over the evening, 14 tries: 5 kept, 9 reverted, best 41 ms. The card shows
+each one.*
+
+A **race** gives the same brief to several agents at once (`!!race opus sonnet codex …`, or `!!race 3 …`), each in a
+background sub-thread on its own branch. Nothing starts before you say go ahead on a card that says what it may cost.
+No entrant merges itself. When all of them are done, the card shows each branch's commits, lines, checks and cost
+(and its best score, with `!!experiment`), and the one you pick is merged; the others are archived without merging.
+
+Code: `swim/store.py`, `swim/agent.py`, `swim/onward.py`, `swim/branchoff.py`, `swim/experiment.py`, `swim/race.py`.
 
 
 ## Agent

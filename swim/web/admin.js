@@ -86,7 +86,7 @@ const PICKS = [['gmail', 'Gmail'], ['googlecalendar', 'Google Calendar'], ['goog
 /* Composio's own logo for an app; offline, its first letter. */
 const appIcon = (slug, name) => `<span class="appicon" data-letter="${esc(name[0])}"><img src="https://logos.composio.dev/api/${encodeURIComponent(slug)}" alt="" loading="lazy" onerror="this.remove()"></span>`;
 /* Apps reached through the desktop app rather than Composio (sessions.py): [slug, name, sign-in page]. One with no
-   sign-in page is read from the Mac's own app (WhatsApp). Facebook is signed in to for browsing only (`reads` false). */
+   sign-in page is read from the Mac's own app (WhatsApp). Facebook's is Messenger's 1:1 chats, read from the page. */
 const WEB_PICKS = [['linkedin', 'LinkedIn', 'https://www.linkedin.com/login'], ['x', 'X', 'https://x.com/i/flow/login'],
   ['instagram', 'Instagram', 'https://www.instagram.com/accounts/login/'], ['facebook', 'Facebook', 'https://www.facebook.com/login/'], ['whatsapp', 'WhatsApp', '']];
 const appName = (slug) => ([...PICKS, ...WEB_PICKS].find(([s]) => s === slug) || [, slug])[1];

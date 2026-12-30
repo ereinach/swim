@@ -8,3 +8,5 @@ from . import kbhistory  # the history of the knowledge base and the principles
 ROUTERS.append(kbhistory.router)
 from . import mailfolders  # Sent and Drafts beside the Inbox's panels
 ROUTERS.append(mailfolders.router)
+from . import experiment  # !!experiment and !!race: the owner's clicks on their cards
+ROUTERS.append(experiment.router)

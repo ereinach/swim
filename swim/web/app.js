@@ -59,6 +59,7 @@ async function render() {
   projArrive(); projector(); dock(); dockAdd(); chat(true);   /* the projector as this place left it (projector.js) */
   const at = SCROLL[location.hash], main = $('#main');   /* a thread opens at its end, unless it was left scrolled up */
   main.scrollTo(0, typeof at === 'number' ? at : S.route.page === 'thread' ? main.scrollHeight : 0);
+  followFrom(main);   /* the page just opened: at its end it follows it (thread.js) */
   S.shown = location.hash;
 }
 $('#main').addEventListener('scroll', (e) => {

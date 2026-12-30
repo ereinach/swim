@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swim · Storybook</title>
+<!-- The storybook: every design choice of Swim on one page, drawn by the app's own styles and renderers, never copies
+     of them. Open it at /storybook.html (in the projector, to annotate a piece). The stylesheets are the ones index.html
+     links, read from it as the page starts (storybook/storybook.js), so a new part's styles show here by themselves.
+     The replies are sample replies run through Swim's own parsers (scripts/storybook.py writes storybook/samples.json). -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500&family=IBM+Plex+Mono:wght@400;500&family=Kode+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="storybook/storybook.css">
+</head>
+<body class="storybook">
+<header id="sbbar"></header>
+<div id="sbwrap">
+  <nav id="sbnav" aria-label="Stories"></nav>
+  <main id="sbmain"></main>
+</div>
+<!-- What the renderers expect to find on the page; none is shown. -->
+<div hidden><div id="main"></div><textarea id="say"></textarea><div id="alerts"></div></div>
+<!-- The renderers, as index.html loads them, less what runs the app (the router, the dock, the pulse, the clocks).
+     storybook/pages.js draws the screens outside a thread with their own page functions, on made-up data. -->
+<script src="life.js"></script>
+<script src="sources.js"></script>
+<script src="consulted.js"></script>
+<script src="commands.js"></script>
+<script src="projector.js"></script>
+<script src="figures.js"></script>
+<script src="compose.js"></script>
+<script src="post.js"></script>
+<script src="cards.js"></script>
+<script src="shop.js"></script>
+<script src="connect.js"></script>
+<script src="reports.js"></script>
+<script src="contribute.js"></script>
+<script src="held.js"></script>
+<script src="blocks.js"></script>
+<script src="actions.js"></script>
+<script src="replan.js"></script>
+<script src="experiment.js"></script>
+<script src="codeblock.js"></script>
+<script src="calls.js"></script>
+<script src="calpanel.js"></script>
+<script src="mail.js"></script>
+<script src="mailtriage.js"></script>
+<script src="day.js"></script>
+<script src="daypeek.js"></script>
+<script src="core.js"></script>
+<script src="inbox.js"></script>
+<script src="projects.js"></script>
+<script src="knowledge.js"></script>
+<script src="admin.js"></script>
+<script src="access.js"></script>
+<script src="screens.js"></script>
+<script src="sliders.js"></script>
+<script src="prefs.js"></script>
+<script src="agents.js"></script>
+<script src="lessons.js"></script>
+<script src="signin.js"></script>
+<script src="approvals.js"></script>
+<script src="thread.js"></script>
+<script src="rewind.js"></script>
+<script src="reply.js"></script>
+<script src="across.js"></script>
+<script src="archive.js"></script>
+<script src="attachments.js"></script>
+<script src="a2ui.js"></script>
+<script src="storybook/pages.js"></script>
+<script src="storybook/storybook.js"></script>
+</body>
+</html>

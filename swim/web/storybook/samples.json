@@ -1,0 +1,553 @@
+{
+ "stories": [
+  {
+   "id": "s0",
+   "group": "conversation",
+   "title": "Markdown",
+   "source": "web/core.js · md()",
+   "note": "What every reply is drawn with: headings, lists, tables, code, paths and pointers.",
+   "message": {
+    "text": "## A heading of the reply\n\nA paragraph with **bold**, *italic*, `inline code`, a path `swim/web/core.js:151` and a [pointer to a source](swim:thread/demo/20261201-100000-abcd#4-6).\n\n- a list item\n- another, with a [web link](https://example.com)\n\n1. a numbered step\n2. and the next\n\n| Option | Cost | Speed |\n|---|---|---|\n| Files | none | slow past 5,000 |\n| SQLite | a binary | fast |\n\n```python\ndef hello():\n    return \"a code block, with Copy\"\n```"
+   }
+  },
+  {
+   "id": "s1",
+   "group": "cards",
+   "title": "Questions",
+   "source": "web/blocks.js · questionsCard (drawn as A2UI, web/a2ui.js)",
+   "note": "Questions asked one at a time, each with options.",
+   "message": {
+    "text": "Two things to settle before I start.",
+    "questions": [
+     {
+      "q": "Where should the tasks be kept?",
+      "many": false,
+      "options": [
+       {
+        "label": "One JSON file per task",
+        "note": "readable, merges well in git",
+        "recommended": true
+       },
+       {
+        "label": "SQLite",
+        "note": "fast queries, one binary file"
+       }
+      ]
+     },
+     {
+      "q": "Which systems must it run on?",
+      "many": true,
+      "options": [
+       {
+        "label": "macOS",
+        "note": ""
+       },
+       {
+        "label": "Linux",
+        "note": ""
+       },
+       {
+        "label": "Windows",
+        "note": ""
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "s2",
+   "group": "cards",
+   "title": "Tradeoff",
+   "source": "web/blocks.js · tradeoffCard",
+   "note": "Options side by side, the problems each one marries us to first.",
+   "message": {
+    "text": "",
+    "tradeoff": {
+     "question": "Where should the tasks be kept?",
+     "options": [
+      {
+       "name": "One JSON file per task",
+       "recommended": true,
+       "pros": [
+        "no new dependency"
+       ],
+       "cons": [
+        "slow past a few thousand tasks"
+       ],
+       "problems": [
+        "we write our own filters and never get queries"
+       ]
+      },
+      {
+       "name": "SQLite",
+       "recommended": false,
+       "pros": [
+        "fast queries"
+       ],
+       "cons": [
+        "a binary file"
+       ],
+       "problems": [
+        "a database that git cannot merge between branches"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "s3",
+   "group": "cards",
+   "title": "Confirm",
+   "source": "web/blocks.js · confirmCard",
+   "note": "An action that leaves the computer or cannot be undone.",
+   "message": {
+    "text": "",
+    "confirm": {
+     "action": "Publish swim 0.4.0 to PyPI",
+     "details": "Built from the branch at 3f2a1c, with the changelog below."
+    }
+   }
+  },
+  {
+   "id": "s4",
+   "group": "cards",
+   "title": "Approve a plan",
+   "source": "web/blocks.js · approveCard",
+   "note": "The plan, before costly work starts.",
+   "message": {
+    "text": "",
+    "approve": {
+     "summary": "Three steps: the parser, then the cards, then the tests. Nothing outside swim/web changes.",
+     "steps": [
+      "The parser",
+      "The cards",
+      "The tests"
+     ]
+    }
+   }
+  },
+  {
+   "id": "s5",
+   "group": "cards",
+   "title": "Checks, passed",
+   "source": "web/blocks.js · checksCard",
+   "note": "What the agent ran to check its work.",
+   "message": {
+    "text": "",
+    "checks": [
+     {
+      "name": "uv run pytest",
+      "ok": true,
+      "detail": "142 passed"
+     },
+     {
+      "name": "node --check swim/web/app.js",
+      "ok": true,
+      "detail": "no error"
+     }
+    ]
+   }
+  },
+  {
+   "id": "s6",
+   "group": "cards",
+   "title": "Checks, failed",
+   "source": "web/blocks.js · checksCard",
+   "note": "A failed check, with Fix it.",
+   "message": {
+    "text": "",
+    "checks": [
+     {
+      "name": "uv run pytest",
+      "ok": true,
+      "detail": "142 passed"
+     },
+     {
+      "name": "node --check swim/web/app.js",
+      "ok": false,
+      "detail": "SyntaxError at line 40"
+     }
+    ]
+   }
+  },
+  {
+   "id": "s7",
+   "group": "cards",
+   "title": "For later",
+   "source": "web/blocks.js · laterCard",
+   "note": "What is worth doing, but not now: added to the backlog with a click.",
+   "message": {
+    "text": "",
+    "later": [
+     {
+      "title": "A Calendar panel",
+      "note": "the owner's and the agents' events by week",
+      "warnings": [],
+      "similar": [],
+      "check": "ok"
+     },
+     {
+      "title": "Dark mode for the explorer",
+      "note": "its thumbnails are too bright at night",
+      "warnings": [],
+      "similar": [],
+      "check": "ok"
+     }
+    ]
+   }
+  },
+  {
+   "id": "s8",
+   "group": "cards",
+   "title": "Habit",
+   "source": "web/blocks.js · habitCard",
+   "note": "A habit proposed, with Add to habits and Dismiss.",
+   "message": {
+    "text": "",
+    "habits": [
+     {
+      "title": "Rehash pyenv after an install",
+      "when": "command.run",
+      "match": "\\b(pip3?|pipx)\\s+install\\b",
+      "do": "run",
+      "what": "pyenv rehash",
+      "note": "A new command is found by the terminals right away.",
+      "warnings": [],
+      "problems": [],
+      "diff": [],
+      "check": "ok",
+      "state": "",
+      "when_text": "a command runs",
+      "home": "demo"
+     }
+    ]
+   }
+  },
+  {
+   "id": "s9",
+   "group": "cards",
+   "title": "Actions",
+   "source": "web/actions.js · actionsCard",
+   "note": "Changes to apply, one click each, with Discuss and Skip.",
+   "message": {
+    "text": "",
+    "actions": [
+     {
+      "kind": "task",
+      "title": "File the 2026 taxes",
+      "due": "2027-05-01"
+     },
+     {
+      "kind": "change",
+      "title": "Re-run setup from an agent's page",
+      "id": "t-6602b09ed95ef76",
+      "status": "done",
+      "do": "Mark done"
+     },
+     {
+      "kind": "event",
+      "title": "Gather the tax papers",
+      "start": "2027-04-20T10:00",
+      "alert": "60"
+     }
+    ]
+   }
+  },
+  {
+   "id": "s10",
+   "group": "cards",
+   "title": "Email",
+   "source": "web/compose.js · emailCard",
+   "note": "A mail written for the owner, edited in place, then drafted or sent.",
+   "message": {
+    "text": "",
+    "emails": [
+     {
+      "to": [
+       "Jean Martin <jean@example.com>"
+      ],
+      "cc": [],
+      "bcc": [],
+      "subject": "The pricing grid",
+      "from": "",
+      "reply": "",
+      "body": "Hi Jean,\n\nHere is the grid we talked about. The free tier stops at ten a month.\n\nBest,"
+     }
+    ]
+   }
+  },
+  {
+   "id": "s11",
+   "group": "cards",
+   "title": "Post",
+   "source": "web/post.js · postCard",
+   "note": "A text for the owner to publish, with its length against the site's limit.",
+   "message": {
+    "text": "```post LinkedIn\nCan I guess where you are from the sound of your video?\n\nWe tried it on a hundred clips. Here is what we learned.\n```"
+   }
+  },
+  {
+   "id": "s12",
+   "group": "cards",
+   "title": "Event",
+   "source": "web/cards.js · eventCard",
+   "note": "A meeting to put on the calendar.",
+   "message": {
+    "text": "",
+    "events": [
+     {
+      "title": "Pricing review with Jean",
+      "start": "2027-01-07T14:00",
+      "end": "2027-01-07T14:30",
+      "where": "Video call",
+      "guests": "",
+      "alert": "10",
+      "note": "Go over the free cap and the paid tier.",
+      "google": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "s13",
+   "group": "cards",
+   "title": "Person",
+   "source": "web/cards.js · contactCard",
+   "note": "Someone to add to People.",
+   "message": {
+    "text": "",
+    "contacts": [
+     {
+      "name": "Jane Park",
+      "company": "Example Co",
+      "role": "Head of product",
+      "emails": "jane@example.com",
+      "phones": "",
+      "linkedin": "",
+      "note": "Met on the pricing call; follows up on the paid tier.",
+      "known": []
+     }
+    ]
+   }
+  },
+  {
+   "id": "s14",
+   "group": "cards",
+   "title": "Compare",
+   "source": "web/cards.js · compareCard (drawn as A2UI)",
+   "note": "Options in a table, sorted and picked from.",
+   "message": {
+    "text": "",
+    "compare": {
+     "title": "Where to host",
+     "head": [
+      "Option",
+      "Price a month",
+      "Setup"
+     ],
+     "rows": [
+      {
+       "cells": [
+        "Hetzner",
+        "5 €",
+        "an hour"
+       ],
+       "recommended": true
+      },
+      {
+       "cells": [
+        "Fly.io",
+        "10 $",
+        "ten minutes"
+       ],
+       "recommended": false
+      },
+      {
+       "cells": [
+        "A Mac mini at home",
+        "0",
+        "a day"
+       ],
+       "recommended": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "s15",
+   "group": "cards",
+   "title": "Revise",
+   "source": "web/cards.js · reviseCard",
+   "note": "A text before and after, each change accepted or turned down.",
+   "message": {
+    "text": "",
+    "revise": {
+     "title": "The welcome line",
+     "parts": [
+      {
+       "same": "Swim runs your projects with agents."
+      },
+      {
+       "before": "It is local and free.",
+       "after": "It runs on your own computer, and it is free."
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "s16",
+   "group": "cards",
+   "title": "Products",
+   "source": "web/shop.js · shopCard",
+   "note": "Things to buy, compared within a group.",
+   "message": {
+    "text": "",
+    "products": [
+     {
+      "group": "Taro powder",
+      "name": "Taro powder, pure",
+      "link": "https://www.amazon.ca/dp/B000000001",
+      "image": "",
+      "price_text": "18.99 CAD",
+      "size_text": "500 g",
+      "store": "Amazon",
+      "delivery_text": "",
+      "why": "The most per gram, no sugar added.",
+      "pick": true,
+      "price": {
+       "amount": 18.99,
+       "currency": "CAD"
+      },
+      "size": {
+       "amount": 500.0,
+       "dim": "mass"
+      },
+      "unit": {
+       "value": 3.798,
+       "per": "100 g",
+       "dim": "mass"
+      },
+      "rating": {
+       "stars": 4.5,
+       "reviews": 1203
+      },
+      "by": "",
+      "amazon": "ca",
+      "asin": "B000000001",
+      "seen": "2026-12-28",
+      "seen_how": "web search",
+      "best": true
+     },
+     {
+      "group": "Taro powder",
+      "name": "Taro latte mix",
+      "link": "https://www.amazon.ca/dp/B000000002",
+      "image": "",
+      "price_text": "12.49 CAD",
+      "size_text": "250 g",
+      "store": "Amazon",
+      "delivery_text": "",
+      "why": "Sweetened, ready to drink.",
+      "pick": false,
+      "price": {
+       "amount": 12.49,
+       "currency": "CAD"
+      },
+      "size": {
+       "amount": 250.0,
+       "dim": "mass"
+      },
+      "unit": {
+       "value": 4.996,
+       "per": "100 g",
+       "dim": "mass"
+      },
+      "rating": {
+       "stars": 4.1,
+       "reviews": 310
+      },
+      "by": "",
+      "amazon": "ca",
+      "asin": "B000000002",
+      "seen": "2026-12-28",
+      "seen_how": "web search"
+     }
+    ]
+   }
+  },
+  {
+   "id": "s17",
+   "group": "cards",
+   "title": "Connect",
+   "source": "web/connect.js · connectCard",
+   "note": "An outside service the work needs, connected in the thread.",
+   "message": {
+    "text": "",
+    "connect": [
+     {
+      "id": "railway",
+      "why": "to deploy the API and read its logs"
+     }
+    ]
+   }
+  },
+  {
+   "id": "s18",
+   "group": "cards",
+   "title": "Report to Swim's makers",
+   "source": "web/reports.js · reportCard",
+   "note": "A bug in Swim, sent as an issue on the owner's click.",
+   "message": {
+    "text": "",
+    "reports": [
+     {
+      "kind": "bug",
+      "title": "The desktop window crashes when a pane's page is gone",
+      "where": "desktop/main.js:228",
+      "body": "**What happened:** an uncaught TypeError in the main process.\n**Steps:** close a pane while it loads.",
+      "taken": {},
+      "context": [
+       "Swim 0.1.0",
+       "macOS 15",
+       "Python 3.13"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "s19",
+   "group": "figures",
+   "title": "SVG drawing",
+   "source": "web/figures.js · figure('svg')",
+   "note": "A drawing in the page's colours.",
+   "message": {
+    "text": "```svg Two agents and what they share\n<svg viewBox=\"0 0 360 120\" xmlns=\"http://www.w3.org/2000/svg\" font-size=\"13\" text-anchor=\"middle\">\n  <rect x=\"10\" y=\"10\" width=\"140\" height=\"44\" rx=\"10\" fill=\"var(--tint)\" stroke=\"var(--ac)\"/><text x=\"80\" y=\"37\" fill=\"currentColor\">Front-end</text>\n  <rect x=\"210\" y=\"10\" width=\"140\" height=\"44\" rx=\"10\" fill=\"var(--tint)\" stroke=\"var(--ac)\"/><text x=\"280\" y=\"37\" fill=\"currentColor\">Back-end</text>\n  <path d=\"M150 32h60\" stroke=\"var(--mu)\"/><rect x=\"90\" y=\"80\" width=\"180\" height=\"32\" rx=\"8\" fill=\"none\" stroke=\"var(--line)\" stroke-dasharray=\"4 3\"/><text x=\"180\" y=\"101\" fill=\"var(--mu)\">Shared memory</text>\n</svg>\n```"
+   }
+  },
+  {
+   "id": "s20",
+   "group": "figures",
+   "title": "Mind map",
+   "source": "web/figures.js · figure('mindmap')",
+   "note": "An indented list, laid out.",
+   "message": {
+    "text": "```mindmap What a thread holds\nA thread\n- Messages\n  - the owner's\n  - the agent's\n- Its branch\n- Projections\n```"
+   }
+  },
+  {
+   "id": "s21",
+   "group": "figures",
+   "title": "Chart",
+   "source": "web/figures.js · figure('chart')",
+   "note": "Data drawn in the page's colours.",
+   "message": {
+    "text": "```chart Sales by month\ntype: bar\nMonth,2025,2026\nJan,12,18\nFeb,9,21\nMar,14,17\n```"
+   }
+  }
+ ]
+}

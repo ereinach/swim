@@ -30,7 +30,7 @@ function blockCard(t, m, i) {
   return (m.setup ? setupCard(t, m) : '') + (m.checks ? checksCard(t, m, i) : '') + (m.changed ? changedCard(t, m) : '')
     + (m.questions ? decideCard(t, m, i, 'questions', () => questionsCard(t, m, i)) : '') + (m.tradeoff ? decideCard(t, m, i, 'tradeoff', () => tradeoffCard(t, m, i)) : '')
     + (m.approve ? decideCard(t, m, i, 'approve', () => approveCard(t, m, i)) : '') + (m.confirm ? decideCard(t, m, i, 'confirm', () => confirmCard(t, m, i)) : '') + (m.later ? laterCard(t, m) : '')
-    + (m.actions ? actionsCard(t, m) : '') + (m.replan ? replanCard(t, m) : '')
+    + (m.actions ? actionsCard(t, m) : '') + (m.replan ? replanCard(t, m) : '') + (m.experiment && typeof experimentProposal === 'function' ? experimentProposal(t, m, i) : '')
     + (m.emails ? m.emails.map((e, k) => emailCard(t, m, e, k)).join('') : '')
     + (m.events ? m.events.map((e, k) => eventCard(t, m, e, k)).join('') : '') + (m.contacts ? m.contacts.map((c, k) => contactCard(t, m, c, k)).join('') : '')
     + (m.compare ? decideCard(t, m, i, 'compare', () => compareCard(t, m, i)) : '') + (m.revise ? decideCard(t, m, i, 'revise', () => reviseCard(t, m, i)) : '')

@@ -84,7 +84,7 @@ window.addEventListener('resize', place);
 /* The page leaves room under its end for the chat, however tall the box grows: the last
    message can always be scrolled above it. At the end, the page stays at the end. */
 new ResizeObserver(() => {
-  const m = $('#main'), end = m.scrollTop + m.clientHeight >= m.scrollHeight - 40;
+  const m = $('#main'), end = mainFollows();
   m.style.paddingBottom = Math.max(136, $('#dockrow').offsetHeight + 56) + 'px';
   document.documentElement.style.setProperty('--dockh', $('#dockrow').offsetHeight + 'px');   /* .tlist.under ends above it */
   if (end) m.scrollTop = m.scrollHeight;

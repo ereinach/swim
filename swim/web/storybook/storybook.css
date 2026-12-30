@@ -1,0 +1,43 @@
+/* The storybook's own frame (storybook.html): the bar, the list of stories, and a box around each. Everything inside a
+   story is styled by the app's own stylesheets; nothing here reaches into them, so what shows is what the app shows. */
+body.storybook { height: auto; min-height: 100%; }
+#sbbar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 32px;
+  padding: 12px 24px; background: var(--bg); border-bottom: .5px solid var(--frame); }
+.sb-title { display: flex; align-items: center; gap: 14px; } .sb-title b { font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
+.sb-tools { display: flex; align-items: center; gap: 16px; }
+#sbwrap { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 32px; padding: 0 24px; }
+#sbnav { position: sticky; top: 66px; align-self: start; max-height: calc(100vh - 66px); overflow-y: auto; padding: 24px 0 40px; font-size: 13px; }
+#sbnav a { display: block; padding: 3px 0; color: var(--mu); text-decoration: none; } #sbnav a:hover { color: var(--fg); }
+#sbnav a.on { color: var(--fg); padding-top: 14px; }
+#sbmain { padding: 8px 0 120px; min-width: 0; max-width: 1000px; }
+.sb-gtitle { margin: 48px 0 16px; font-size: 22px; font-weight: 500; letter-spacing: -.02em; }
+.sb-story { margin: 0 0 20px; padding: 18px 22px 22px; border: .5px solid var(--frame); border-radius: 14px; scroll-margin-top: 80px; }
+.sb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.sb-head h3 { margin: 0; font-size: 15px; font-weight: 500; }
+.sb-src { font-size: 12px; color: var(--mu); }
+.sb-note { margin: 4px 0 0; font-size: 13px; color: var(--mu); max-width: 680px; }
+.sb-body { padding-top: 16px; }
+.sb-body > p { margin: 6px 0; }
+.sb-msgs { padding-top: 0; max-width: 680px; }
+.sb-err { color: var(--adv); }
+.sb-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.sb-swatch { display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto auto; column-gap: 10px; font-size: 12px; }
+.sb-swatch span { grid-row: 1 / 4; width: 34px; height: 34px; border-radius: 8px; border: .5px solid var(--frame); }
+.sb-swatch b { font-weight: 500; } .sb-swatch small { font-size: 11px; }
+.sb-minis { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.sb-mini { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 10px; background: var(--bg); color: var(--fg); border: .5px solid var(--frame); }
+.sb-dots { display: flex; gap: 4px; } .sb-dots i { width: 18px; height: 18px; border-radius: 50%; border: .5px solid var(--line); }
+.sb-row { display: flex; flex-wrap: wrap; gap: 22px; margin-bottom: 14px; }
+.sb-row figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.sb-layers { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+#sbtoast { position: fixed; bottom: 20px; left: 50%; transform: translate(-50%, 20px); padding: 10px 16px; border-radius: 10px;
+  background: var(--fg); color: var(--bg); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 4; }
+#sbtoast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (max-width: 760px) { #sbwrap { grid-template-columns: 1fr; } #sbnav { display: none; } }
+/* A screen outside a thread (pages.js): the page as the app draws it, in a box of its own that scrolls. */
+.sb-story.sb-wide { padding-bottom: 14px; }
+.sb-screen { position: relative; max-height: 620px; overflow: auto; border: .5px dashed var(--line); border-radius: 12px; }
+.sb-app { display: grid; grid-template-columns: 74px minmax(0, 1fr); grid-template-rows: auto 300px; }
+.sb-app #bar, .sb-app [data-sbid="bar"] { grid-column: 1 / -1; }
+.sb-appmain { padding: 32px; font-size: 13px; }
+.sb-proj { width: auto !important; height: 420px; margin: 12px !important; }
